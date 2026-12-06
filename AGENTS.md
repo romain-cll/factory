@@ -47,6 +47,12 @@ Quand tu vois un agent (ou un humain) faire une erreur :
 2. Ne rajoute jamais "ne fais pas ça" en prose dans ce fichier — ce n'est pas exécutable.
 3. Nettoie aussi l'existant qui viole la règle (les agents copient les patterns établis : le codebase est un jardin, zéro anti-pattern, zéro workaround, zéro dette technique laissée).
 
+## Priorisation (comment on construit, ordre acté dans docs/priorisation.md)
+
+1. On ne pose une table/un bloc que si son contenu est stable à ~90% : les migrations sont additives, ce qui enferme c'est les renommages et les FK posées tôt vers des concepts flous. On pose le stable, on reporte le flou.
+2. Le MCD (`docs/modele-de-donnees.md`) est la carte de tout : aucune table ne sort du MCD sans y être documentée d'abord, chaque table garde son statut (`fait` / `bêta` / `après bêta` / `plus tard`).
+3. On sert le but, pas le MCD : jalon 1 = un appel modèle journalisé avec son coût, jalon 2 = un agent qui tourne seul.
+
 ## Git : trunk-based, `main` protégée
 
 Jamais de push direct sur `main` (protection GitHub : PR obligatoire, CI `check` requise et à jour, force-push interdit, historique linéaire).
