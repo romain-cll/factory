@@ -1,0 +1,5 @@
+#!/bin/sh
+cargo run -p xtask -- check || {
+    echo "push refusé : cargo xtask check en échec (voir ci-dessus)" >&2
+    exit 1
+}
