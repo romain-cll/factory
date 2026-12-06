@@ -66,17 +66,29 @@ fn run_check() -> ExitCode {
     let mut ok = true;
 
     ok &= run("cargo", &["fmt", "--all", "--check"]);
-    ok &= run(
-        "cargo",
-        &[
+
+    let skip_desktop = std::env::var("XTASK_SKIP_DESKTOP").is_ok();
+    let mut clippy_args = vec![
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ];
+    if skip_desktop {
+        clippy_args = vec![
             "clippy",
             "--workspace",
+            "--exclude",
+            "desktop",
             "--all-targets",
             "--",
             "-D",
             "warnings",
-        ],
-    );
+        ];
+    }
+    ok &= run("cargo", &clippy_args);
     if no_comments::run(&root).is_err() {
         ok = false;
     }
