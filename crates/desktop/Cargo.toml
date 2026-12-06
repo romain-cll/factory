@@ -7,6 +7,7 @@ authors.workspace = true
 
 [dependencies]
 shared = { path = "../shared" }
+app-design = { path = "../app-design" }
 
 tokio.workspace = true
 serde.workspace = true
@@ -18,9 +19,6 @@ tracing-subscriber.workspace = true
 reqwest.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-
-# GPUI (moteur UI natif de Zed) — cross-platform macOS / Linux / Windows
-gpui.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Sur macOS, GPUI s'appuie sur Metal ; aucune dépendance supplémentaire requise

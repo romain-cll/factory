@@ -22,6 +22,9 @@ pub enum AppError {
     #[error("forbidden: {0}")]
     Forbidden(String),
 
+    #[error("crypto error: {0}")]
+    Crypto(String),
+
     #[error("internal error: {0}")]
     Internal(String),
 

@@ -19,7 +19,13 @@ Source de vérité design : [modele-de-donnees.md](./modele-de-donnees.md) (MCD 
 | 5 | Secrets chiffrés | `secrets` (`ciphertext`, `key_version`) | ✅ fait (`1001_metier_v2.sql`) |
 | 6 | Agents (version simple) | `agents` sans `config_id`/`config_snapshot_id` | ✅ fait (`1001_metier_v2.sql`) — **en dernier car dépend des clés provider** |
 
-Prochaine étape prévue : brancher une clé provider (Anthropic/Mistral) via `secrets`, puis premier appel modèle journalisé dans `events` (jalon 1).
+✅ Fait (2026-12-06) : endpoints `POST`/`GET /api/v1/secrets` — chiffrement AES-256-GCM, clé maîtresse lue depuis `FACTORY_SECRETS_MASTER_KEY` (hors base, hors repo), valeur jamais renvoyée ni journalisée. Migration `1002` : colonnes de niveau de `secrets` nullables (niveau workspace = ligne sans `group_id`, cf. MCD).
+
+✅ Fait (2026-12-06) : client GPUI — login OTP (email → code → session persistée dans `~/.factory/session.json`), écran « secrets » pour enregistrer une clé provider (ex. `mistral_api_key`) via `POST /api/v1/secrets`, liste masquée. Note : avec `RESEND_API_KEY` posée, l'OTP part par email (compte Resend) ; sans elle, il est loggé par l'API (mode dev).
+
+✅ Fait (2026-12-06) : migration UI vers **gpui-kit 0.12.0** (pin exact) + design system `crates/app-design` (seul crate autorisé à importer gpui-kit, lint xtask `ui_isolation` : règles R1/R4/R5 dans `docs/ui.md`). Login + écran secrets migrés, champ texte natif (`AppInput`), thème dark via semantic tokens. Référence vendored : `docs/reference/gpui-kit` (submodule).
+
+Prochaine étape : premier appel modèle journalisé dans `events` (jalon 1) — le serveur déchiffre le secret provider au moment de l'appel, le client ne le voit jamais.
 
 ## Reporté explicitement (statuts dans le MCD)
 

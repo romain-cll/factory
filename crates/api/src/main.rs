@@ -42,10 +42,17 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "dev-only-access-secret-change-me".to_string());
     let hash_pepper = std::env::var("FACTORY_HASH_PEPPER")
         .unwrap_or_else(|_| "dev-only-pepper-change-me".to_string());
+    let master_key_hex = std::env::var("FACTORY_SECRETS_MASTER_KEY").unwrap_or_else(|_| {
+        tracing::warn!(
+            "FACTORY_SECRETS_MASTER_KEY absente : clé maîtresse de dev, ne pas utiliser en production"
+        );
+        "0".repeat(64)
+    });
+    let master_key = shared::crypto::MasterKey::from_hex(&master_key_hex)?;
 
     let email_sender = build_email_sender();
 
-    let app = routes::router(pool, email_sender, access_secret, hash_pepper);
+    let app = routes::router(pool, email_sender, access_secret, hash_pepper, master_key);
 
     let addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port).parse()?;
     tracing::info!(%addr, "API Factory démarrée");

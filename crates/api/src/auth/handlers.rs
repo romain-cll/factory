@@ -1,24 +1,16 @@
 use axum::{extract::State, Json};
 use chrono::{Duration, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 use validator::Validate;
 
-use shared::error::{AppError, AppResult};
+use shared::{
+    error::{AppError, AppResult},
+    types::{RequestCode, RequestCodeResponse, VerifyCode, VerifyCodeResponse},
+};
 
 use crate::auth::otp;
 use crate::routes::AppState;
-
-#[derive(Debug, Deserialize, Validate)]
-pub struct RequestCode {
-    #[validate(email)]
-    pub email: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct RequestCodeResponse {
-    pub ok: bool,
-}
 
 pub async fn request_code(
     State(state): State<AppState>,
@@ -46,25 +38,6 @@ pub async fn request_code(
     state.email_sender.send_otp(&payload.email, &code).await?;
 
     Ok(Json(RequestCodeResponse { ok: true }))
-}
-
-#[derive(Debug, Deserialize, Validate)]
-pub struct VerifyCode {
-    #[validate(email)]
-    pub email: String,
-    #[validate(length(equal = 6))]
-    pub code: String,
-    pub platform: String,
-    pub public_key: String,
-    pub push_token: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct VerifyCodeResponse {
-    pub access_token: String,
-    pub refresh_token: String,
-    pub account_id: Uuid,
-    pub workspace_id: Uuid,
 }
 
 pub async fn verify_code(

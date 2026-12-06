@@ -93,3 +93,53 @@ pub struct HealthResponse {
     pub status: String,
     pub version: String,
 }
+
+/// Demande d'un code OTP de connexion (login par email, sans mot de passe).
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct RequestCode {
+    #[validate(email)]
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestCodeResponse {
+    pub ok: bool,
+}
+
+/// Vérification du code OTP : émet la paire de tokens et crée compte / workspace / device au besoin.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct VerifyCode {
+    #[validate(email)]
+    pub email: String,
+    #[validate(length(equal = 6))]
+    pub code: String,
+    pub platform: String,
+    pub public_key: String,
+    pub push_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyCodeResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub account_id: AccountId,
+    pub workspace_id: TenantId,
+}
+
+/// Écriture d'un secret (niveau workspace). La valeur en clair n'est jamais
+/// journalisée et n'est jamais renvoyée ensuite par l'API.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CreateSecret {
+    #[validate(length(min = 1, max = 200))]
+    pub name: String,
+    #[validate(length(min = 1, max = 16_384))]
+    pub value: String,
+}
+
+/// Métadonnées d'un secret enregistré (table `secrets`). Le ciphertext ne sort jamais.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecretMeta {
+    pub name: String,
+    pub key_version: i32,
+    pub updated_at: DateTime<Utc>,
+}

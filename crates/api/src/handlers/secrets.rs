@@ -1,0 +1,66 @@
+//! Secrets chiffrés (clés provider, tokens) : écriture et liste masquée, niveau workspace.
+
+use axum::{
+    extract::{Extension, State},
+    Json,
+};
+use validator::Validate;
+
+use shared::{
+    crypto,
+    error::{AppError, AppResult},
+    types::{CreateSecret, SecretMeta},
+};
+
+use crate::middleware::auth::{resolve_tenant, AuthAccount};
+use crate::routes::AppState;
+
+pub async fn create_secret(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Json(payload): Json<CreateSecret>,
+) -> AppResult<Json<SecretMeta>> {
+    payload
+        .validate()
+        .map_err(|e| AppError::Validation(e.to_string()))?;
+
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+    let ciphertext = crypto::encrypt(payload.value.as_bytes(), &state.master_key)?;
+
+    let meta = sqlx::query_as!(
+        SecretMeta,
+        r#"INSERT INTO secrets (tenant_id, name, ciphertext, key_version)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (tenant_id, group_id, agent_id, workflow_id, step_key, name)
+           DO UPDATE SET ciphertext = EXCLUDED.ciphertext,
+                         key_version = EXCLUDED.key_version,
+                         updated_at = now()
+           RETURNING name, key_version, updated_at"#,
+        tenant_id,
+        payload.name,
+        ciphertext,
+        crypto::KEY_VERSION
+    )
+    .fetch_one(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(Json(meta))
+}
+
+pub async fn list_secrets(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+) -> AppResult<Json<Vec<SecretMeta>>> {
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+
+    let secrets = sqlx::query_as!(
+        SecretMeta,
+        r#"SELECT name, key_version, updated_at FROM secrets
+           WHERE tenant_id = $1 ORDER BY name"#,
+        tenant_id
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(Json(secrets))
+}
