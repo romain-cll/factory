@@ -47,6 +47,12 @@ Quand tu vois un agent (ou un humain) faire une erreur :
 2. Ne rajoute jamais "ne fais pas ça" en prose dans ce fichier — ce n'est pas exécutable.
 3. Nettoie aussi l'existant qui viole la règle (les agents copient les patterns établis : le codebase est un jardin, zéro anti-pattern, zéro workaround, zéro dette technique laissée).
 
+## Git : trunk-based, `main` protégée
+
+Jamais de push direct sur `main` (protection GitHub : PR obligatoire, CI `check` requise et à jour, force-push interdit, historique linéaire).
+
+Workflow : branche `feat/xxx` (ou `fix/`, `ci/`) → `cargo xtask check` en local → push → `gh pr create --base main --head <branche>` → attendre le check CI vert → `gh pr merge --squash --delete-branch` → `git checkout main && git pull --rebase origin main`.
+
 ## Commandes
 
 ```bash
