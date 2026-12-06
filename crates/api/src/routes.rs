@@ -10,6 +10,8 @@ use axum::{
 use sqlx::PgPool;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
+use shared::crypto::MasterKey;
+
 use crate::{auth, handlers, middleware::auth::require_auth};
 
 pub fn router(
@@ -17,12 +19,14 @@ pub fn router(
     email_sender: Arc<dyn auth::EmailSender>,
     access_secret: String,
     hash_pepper: String,
+    master_key: MasterKey,
 ) -> Router {
     let state = AppState {
         pool,
         email_sender,
         access_secret,
         hash_pepper,
+        master_key,
     };
 
     let public = Router::new()
@@ -41,6 +45,10 @@ pub fn router(
             get(handlers::list_agents).post(handlers::create_agent),
         )
         .route("/agents/{id}", get(handlers::get_agent))
+        .route(
+            "/secrets",
+            get(handlers::list_secrets).post(handlers::create_secret),
+        )
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state);
 
@@ -58,4 +66,5 @@ pub struct AppState {
     pub email_sender: Arc<dyn auth::EmailSender>,
     pub access_secret: String,
     pub hash_pepper: String,
+    pub master_key: MasterKey,
 }

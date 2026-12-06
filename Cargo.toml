@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/api",
+    "crates/app-design",
     "crates/desktop",
     "crates/shared",
     "crates/xtask",
@@ -46,6 +47,8 @@ config = { version = "0.15", default-features = false, features = ["toml"] }
 base64 = "0.22"
 sha2 = "0.10"
 rand = "0.9"
+aes-gcm = "0.10"
+hex = "0.4"
 jsonwebtoken = "9"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -54,8 +57,9 @@ validator = { version = "0.20", features = ["derive"] }
 # HTTP client (for connectors later)
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
-# GPUI (desktop) — publié sur crates.io par l'équipe de Zed
-gpui = "0.2.2"
+# GPUI Kit (umbrella : gpui-pre + gpui-component + gpui-core) — version épinglée exacte,
+# seul crates/app-design a le droit d'y toucher (lint xtask ui_isolation)
+gpui-kit = "=0.12.0"
 
 [profile.release]
 opt-level = 3

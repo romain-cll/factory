@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO secrets (tenant_id, name, ciphertext, key_version)\n           VALUES ($1, $2, $3, $4)\n           ON CONFLICT (tenant_id, group_id, agent_id, workflow_id, step_key, name)\n           DO UPDATE SET ciphertext = EXCLUDED.ciphertext,\n                         key_version = EXCLUDED.key_version,\n                         updated_at = now()\n           RETURNING name, key_version, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "key_version",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bytea",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "21d3dc5f5fc286b7450576272ae47f65f524f54718f7916b979a926eb9abd5c3"
+}

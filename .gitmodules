@@ -1,0 +1,3 @@
+[submodule "docs/reference/gpui-kit"]
+	path = docs/reference/gpui-kit
+	url = https://github.com/longbridge/gpui-kit

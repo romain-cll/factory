@@ -11,6 +11,7 @@ use std::{
 
 mod module_isolation;
 mod no_comments;
+mod ui_isolation;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -95,10 +96,13 @@ fn run_check() -> ExitCode {
     if module_isolation::run(&root).is_err() {
         ok = false;
     }
+    if ui_isolation::run(&root).is_err() {
+        ok = false;
+    }
     ok &= run("cargo", &["nextest", "run", "-p", "shared", "-p", "api"]);
 
     if ok {
-        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + nextest shared/api)");
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest shared/api)");
         ExitCode::SUCCESS
     } else {
         eprintln!("xtask check: ÉCHEC");
@@ -115,7 +119,7 @@ pub fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             if path
                 .file_name()
-                .is_some_and(|n| n == "target" || n == ".git")
+                .is_some_and(|n| n == "target" || n == ".git" || n == "reference")
             {
                 continue;
             }

@@ -3,7 +3,9 @@
 mod agents;
 mod groups;
 mod health;
+mod secrets;
 
 pub use agents::{create_agent, get_agent, list_agents};
 pub use groups::{create_group, get_group, list_groups};
 pub use health::health;
+pub use secrets::{create_secret, list_secrets};
