@@ -2,6 +2,8 @@
 
 Orchestrateur d'agents IA autonomes qui tournent 24 h/24. Monorepo Rust (Cargo workspace) + mobile React Native (V1).
 
+Design : [docs/priorisation.md](docs/priorisation.md) (ordre de construction) et [docs/modele-de-donnees.md](docs/modele-de-donnees.md) (MCD complet).
+
 ## Architecture
 
 ```
