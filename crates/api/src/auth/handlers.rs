@@ -1,0 +1,265 @@
+use axum::{extract::State, Json};
+use chrono::{Duration, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use validator::Validate;
+
+use shared::error::{AppError, AppResult};
+
+use crate::auth::otp;
+use crate::routes::AppState;
+
+#[derive(Debug, Deserialize, Validate)]
+pub struct RequestCode {
+    #[validate(email)]
+    pub email: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RequestCodeResponse {
+    pub ok: bool,
+}
+
+pub async fn request_code(
+    State(state): State<AppState>,
+    Json(payload): Json<RequestCode>,
+) -> AppResult<Json<RequestCodeResponse>> {
+    payload
+        .validate()
+        .map_err(|e| AppError::Validation(e.to_string()))?;
+
+    let code = otp::generate_code();
+    let code_hash = otp::hash_code(&code, &state.hash_pepper);
+    let expires_at = Utc::now() + Duration::seconds(otp::CODE_TTL_SECS);
+
+    sqlx::query!(
+        r#"INSERT INTO auth_codes (email, code_hash, purpose, expires_at)
+           VALUES ($1, $2, 'login', $3)"#,
+        payload.email,
+        code_hash,
+        expires_at
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    state.email_sender.send_otp(&payload.email, &code).await?;
+
+    Ok(Json(RequestCodeResponse { ok: true }))
+}
+
+#[derive(Debug, Deserialize, Validate)]
+pub struct VerifyCode {
+    #[validate(email)]
+    pub email: String,
+    #[validate(length(equal = 6))]
+    pub code: String,
+    pub platform: String,
+    pub public_key: String,
+    pub push_token: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VerifyCodeResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub account_id: Uuid,
+    pub workspace_id: Uuid,
+}
+
+pub async fn verify_code(
+    State(state): State<AppState>,
+    Json(payload): Json<VerifyCode>,
+) -> AppResult<Json<VerifyCodeResponse>> {
+    payload
+        .validate()
+        .map_err(|e| AppError::Validation(e.to_string()))?;
+
+    let code_row = check_code(
+        &state.pool,
+        &payload.email,
+        &payload.code,
+        &state.hash_pepper,
+    )
+    .await?;
+
+    let account = upsert_account(&state.pool, &payload.email).await?;
+    let workspace_id = ensure_workspace(&state.pool, account.id, &payload.email).await?;
+    let device_id = create_device(&state.pool, account.id, &payload).await?;
+    let refresh_token =
+        create_session(&state.pool, account.id, device_id, &state.hash_pepper).await?;
+    let access_token = make_jwt(&state.access_secret, account.id, &account.email)?;
+
+    let _ = code_row;
+    Ok(Json(VerifyCodeResponse {
+        access_token,
+        refresh_token,
+        account_id: account.id,
+        workspace_id,
+    }))
+}
+
+struct CodeRow {
+    id: Uuid,
+    code_hash: String,
+    attempts: i32,
+}
+
+async fn check_code(
+    pool: &sqlx::PgPool,
+    email: &str,
+    code: &str,
+    pepper: &str,
+) -> AppResult<CodeRow> {
+    let row = sqlx::query_as!(
+        CodeRow,
+        r#"SELECT id, code_hash, attempts FROM auth_codes
+           WHERE email = $1 AND purpose = 'login' AND consumed_at IS NULL
+           ORDER BY created_at DESC LIMIT 1"#,
+        email
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    let Some(row) = row else {
+        return Err(AppError::Unauthorized(
+            "code invalide ou expiré".to_string(),
+        ));
+    };
+    if row.attempts >= otp::MAX_ATTEMPTS {
+        return Err(AppError::Unauthorized("trop de tentatives".to_string()));
+    }
+    sqlx::query!(
+        r#"UPDATE auth_codes SET attempts = attempts + 1 WHERE id = $1"#,
+        row.id
+    )
+    .execute(pool)
+    .await
+    .map_err(AppError::Database)?;
+    if !otp::verify_code(code, &row.code_hash, pepper) {
+        return Err(AppError::Unauthorized(
+            "code invalide ou expiré".to_string(),
+        ));
+    }
+    sqlx::query!(
+        r#"UPDATE auth_codes SET consumed_at = now() WHERE id = $1"#,
+        row.id
+    )
+    .execute(pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(row)
+}
+
+struct AccountRow {
+    id: Uuid,
+    email: String,
+}
+
+async fn upsert_account(pool: &sqlx::PgPool, email: &str) -> AppResult<AccountRow> {
+    sqlx::query_as!(
+        AccountRow,
+        r#"INSERT INTO accounts (email, name) VALUES ($1, $2)
+           ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+           RETURNING id, email"#,
+        email,
+        email
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::Database)
+}
+
+async fn ensure_workspace(pool: &sqlx::PgPool, account_id: Uuid, email: &str) -> AppResult<Uuid> {
+    let existing = sqlx::query_scalar!(
+        r#"SELECT tenant_id FROM workspace_members WHERE account_id = $1 AND archived_at IS NULL LIMIT 1"#,
+        account_id
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(AppError::Database)?;
+    if let Some(t) = existing {
+        return Ok(t);
+    }
+    let ws = sqlx::query_scalar!(
+        r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#,
+        format!("Workspace de {email}")
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::Database)?;
+    sqlx::query!(
+        r#"INSERT INTO workspace_members (tenant_id, account_id, role) VALUES ($1, $2, 'owner')
+           ON CONFLICT (tenant_id, account_id) DO NOTHING"#,
+        ws,
+        account_id
+    )
+    .execute(pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(ws)
+}
+
+async fn create_device(
+    pool: &sqlx::PgPool,
+    account_id: Uuid,
+    payload: &VerifyCode,
+) -> AppResult<Uuid> {
+    let device = sqlx::query_scalar!(
+        r#"INSERT INTO devices (account_id, platform, push_token, public_key)
+           VALUES ($1, $2, $3, $4) RETURNING id"#,
+        account_id,
+        payload.platform,
+        payload.push_token,
+        payload.public_key
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(device)
+}
+
+async fn create_session(
+    pool: &sqlx::PgPool,
+    account_id: Uuid,
+    device_id: Uuid,
+    pepper: &str,
+) -> AppResult<String> {
+    let refresh_token = Uuid::new_v4().to_string();
+    let refresh_hash = otp::hash_code(&refresh_token, pepper);
+    let expires_at = Utc::now() + Duration::days(30);
+    sqlx::query!(
+        r#"INSERT INTO sessions (account_id, device_id, refresh_hash, expires_at)
+           VALUES ($1, $2, $3, $4)"#,
+        account_id,
+        device_id,
+        refresh_hash,
+        expires_at
+    )
+    .execute(pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(refresh_token)
+}
+
+fn make_jwt(secret: &str, account_id: Uuid, email: &str) -> AppResult<String> {
+    use jsonwebtoken::{encode, EncodingKey, Header};
+    #[derive(Serialize)]
+    struct Claims {
+        sub: String,
+        email: String,
+        exp: i64,
+    }
+    let claims = Claims {
+        sub: account_id.to_string(),
+        email: email.to_string(),
+        exp: (Utc::now() + Duration::minutes(15)).timestamp(),
+    };
+    encode(
+        &Header::default(),
+        &claims,
+        &EncodingKey::from_secret(secret.as_bytes()),
+    )
+    .map_err(|e| AppError::Internal(format!("jwt: {e}")))
+}

@@ -1,0 +1,68 @@
+//! Factory API — serveur Axum + Tokio, exécutable sur macOS / Linux / Windows.
+//! Peut tourner embarqué dans le desktop ou standalone (Docker / VPS).
+
+mod auth;
+mod config;
+mod db;
+mod handlers;
+mod middleware;
+mod modules;
+mod routes;
+
+use std::net::SocketAddr;
+
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "api=debug,tower_http=debug,sqlx=warn".into()),
+        )
+        .with(tracing_subscriber::fmt::layer().json())
+        .init();
+
+    let cfg = config::Config::load()?;
+    tracing::info!(host = %cfg.host, port = cfg.port, "configuration chargée");
+
+    tracing::info!(
+        teams_active = modules::teams_active(),
+        enterprise_active = modules::enterprise_active(),
+        "feature flags chargés (aucune licence émise = tout gratuit)"
+    );
+
+    let pool = db::connect(&cfg.database_url).await?;
+    tracing::info!("pool Postgres prêt");
+
+    sqlx::migrate!("../../migrations").run(&pool).await?;
+    tracing::info!("migrations appliquées (core < 1000, metier >= 1000)");
+
+    let access_secret = std::env::var("FACTORY_ACCESS_TOKEN_SECRET")
+        .unwrap_or_else(|_| "dev-only-access-secret-change-me".to_string());
+    let hash_pepper = std::env::var("FACTORY_HASH_PEPPER")
+        .unwrap_or_else(|_| "dev-only-pepper-change-me".to_string());
+
+    let email_sender = build_email_sender();
+
+    let app = routes::router(pool, email_sender, access_secret, hash_pepper);
+
+    let addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port).parse()?;
+    tracing::info!(%addr, "API Factory démarrée");
+
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await?;
+
+    Ok(())
+}
+
+fn build_email_sender() -> std::sync::Arc<dyn auth::EmailSender> {
+    if let Ok(key) = std::env::var("RESEND_API_KEY") {
+        let from = std::env::var("RESEND_FROM")
+            .unwrap_or_else(|_| "Factory <login@localhost>".to_string());
+        std::sync::Arc::new(auth::ResendSender::new(key, from))
+    } else {
+        tracing::warn!("RESEND_API_KEY absente : les OTP ne sont pas envoyés (mode log)");
+        std::sync::Arc::new(auth::LogSender)
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO workspace_members (tenant_id, account_id, role) VALUES ($1, $2, 'owner')\n           ON CONFLICT (tenant_id, account_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a1659192b0af71530269de802d506aaf77701f0f5f58bf7a2ac54c9d98f22fa8"
+}

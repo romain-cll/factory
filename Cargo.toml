@@ -1,0 +1,82 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/api",
+    "crates/desktop",
+    "crates/shared",
+    "crates/xtask",
+    "crates/modules/teams",
+    "crates/modules/enterprise",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Romain"]
+
+[workspace.dependencies]
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# HTTP server
+axum = { version = "0.8", features = ["macros", "ws"] }
+tower = { version = "0.5", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Database
+sqlx = { version = "0.8", default-features = false, features = ["macros", "runtime-tokio", "postgres", "migrate", "uuid", "chrono", "json"] }
+
+# Error handling (typed errors, no unwrap outside tests)
+thiserror = "2"
+anyhow = "1"
+
+# Logging / tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Config
+config = { version = "0.15", default-features = false, features = ["toml"] }
+
+# Utils
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.9"
+jsonwebtoken = "9"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+validator = { version = "0.20", features = ["derive"] }
+
+# HTTP client (for connectors later)
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+# GPUI (desktop) — publié sur crates.io par l'équipe de Zed
+gpui = "0.2.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# Lints stricts, communs à tous les crates (chaque crate déclare `[lints] workspace = true`).
+# Couche déterministe n°2 de la pyramide inversée (conférence Lauren Tan, AI Engineer CODE 2026) :
+# le compilateur et clippy remplacent la prose. Aucun `allow` pour masquer : voir AGENTS.md.
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = "deny"
+pedantic = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+

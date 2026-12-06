@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO auth_codes (email, code_hash, purpose, expires_at)\n           VALUES ($1, $2, 'login', $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddd08715a7f2fa87bb2e81a7f0bc5e7931aabdad04bd0248a8971feb77e2a3f5"
+}

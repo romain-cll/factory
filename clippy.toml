@@ -1,0 +1,5 @@
+# Clippy : les tests sont le seul endroit où unwrap/expect/panic/dbg sont tolérés.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true

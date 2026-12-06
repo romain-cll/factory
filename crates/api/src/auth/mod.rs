@@ -1,0 +1,9 @@
+//! Login par OTP email (Resend). Un compte, un workspace perso, une session, un device.
+
+pub mod email;
+pub mod otp;
+
+mod handlers;
+
+pub use email::{EmailSender, LogSender, ResendSender};
+pub use handlers::{request_code, verify_code};

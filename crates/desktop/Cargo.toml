@@ -1,0 +1,30 @@
+[package]
+name = "desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+shared = { path = "../shared" }
+
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+reqwest.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+
+# GPUI (moteur UI natif de Zed) — cross-platform macOS / Linux / Windows
+gpui.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Sur macOS, GPUI s'appuie sur Metal ; aucune dépendance supplémentaire requise
+# au-delà des frameworks système (Xcode Command Line Tools).
+
+[lints]
+workspace = true

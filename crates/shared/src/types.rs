@@ -1,0 +1,95 @@
+//! Types métier partagés (workspace, group, agent, workflow, etc.)
+//! Chaque ligne porte `tenant_id` (= `workspaces.id`) et `group_id` (modèle `SaaS` multi-clients).
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use validator::Validate;
+
+/// Identifiant de compte (table `accounts`, schéma core).
+pub type AccountId = Uuid;
+
+/// Identifiant de workspace. Le `tenant_id` des lignes métier pointe ici.
+pub type TenantId = Uuid;
+
+/// Identifiant de groupe (frontière de partage des données).
+pub type GroupId = Uuid;
+
+/// Identifiant d'agent.
+pub type AgentId = Uuid;
+
+/// Identifiant de workflow.
+pub type WorkflowId = Uuid;
+
+/// Identifiant d'étape (step).
+pub type StepId = Uuid;
+
+/// Identifiant d'exécution (run).
+pub type RunId = Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct Workspace {
+    pub id: TenantId,
+    pub name: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CreateWorkspace {
+    #[validate(length(min = 1, max = 200))]
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct Group {
+    pub id: GroupId,
+    pub tenant_id: TenantId,
+    pub name: String,
+    /// `shared` (défaut) ou `isolated` : aucun agent d'un autre groupe n'accède à un groupe isolé.
+    pub visibility: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CreateGroup {
+    #[validate(length(min = 1, max = 200))]
+    pub name: String,
+    #[serde(default = "default_shared")]
+    pub visibility: String,
+}
+
+fn default_shared() -> String {
+    "shared".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct Agent {
+    pub id: AgentId,
+    pub tenant_id: TenantId,
+    pub group_id: GroupId,
+    pub name: String,
+    pub mission: String,
+    /// Modèle par défaut de l'agent (cascade : global → groupe → agent → workflow → étape).
+    pub model: Option<String>,
+    /// Modèle de secours en cas de panne.
+    pub fallback_model: Option<String>,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CreateAgent {
+    pub group_id: GroupId,
+    #[validate(length(min = 1, max = 200))]
+    pub name: String,
+    #[validate(length(max = 5000))]
+    pub mission: String,
+    pub model: Option<String>,
+    pub fallback_model: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthResponse {
+    pub status: String,
+    pub version: String,
+}

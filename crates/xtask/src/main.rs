@@ -1,0 +1,115 @@
+//! Tâches maison du monorepo, invoquées via `cargo xtask <commande>`.
+//!
+//! - `cargo xtask check`         : fmt --check + clippy -D warnings + no-comments + nextest (CI locale)
+//! - `cargo xtask lint-comments` : uniquement le linter anti-commentaires
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+mod module_isolation;
+mod no_comments;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let cmd = args.first().map_or("check", String::as_str);
+
+    match cmd {
+        "lint-comments" => match no_comments::run(&workspace_root()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(n) => {
+                eprintln!("{n} commentaire(s) interdit(s) — seuls /// et //! sont autorisés");
+                ExitCode::FAILURE
+            }
+        },
+        "check" => run_check(),
+        other => {
+            eprintln!("usage: cargo xtask [check|lint-comments]  (reçu: {other})");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn workspace_root() -> PathBuf {
+    let cwd = match env::current_dir() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("cwd illisible: {e}");
+            return PathBuf::from(".");
+        }
+    };
+    let mut dir = cwd;
+    loop {
+        if dir.join("Cargo.toml").exists() && dir.join("crates").is_dir() {
+            return dir;
+        }
+        if !dir.pop() {
+            return PathBuf::from(".");
+        }
+    }
+}
+
+fn run(cmd: &str, args: &[&str]) -> bool {
+    match std::process::Command::new(cmd).args(args).status() {
+        Ok(s) if s.success() => true,
+        _ => {
+            eprintln!("ÉCHEC: {cmd} {}", args.join(" "));
+            false
+        }
+    }
+}
+
+fn run_check() -> ExitCode {
+    let root = workspace_root();
+    let mut ok = true;
+
+    ok &= run("cargo", &["fmt", "--all", "--check"]);
+    ok &= run(
+        "cargo",
+        &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    );
+    if no_comments::run(&root).is_err() {
+        ok = false;
+    }
+    if module_isolation::run(&root).is_err() {
+        ok = false;
+    }
+    ok &= run("cargo", &["nextest", "run", "-p", "shared", "-p", "api"]);
+
+    if ok {
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + nextest shared/api)");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("xtask check: ÉCHEC");
+        ExitCode::FAILURE
+    }
+}
+
+pub fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if path
+                .file_name()
+                .is_some_and(|n| n == "target" || n == ".git")
+            {
+                continue;
+            }
+            collect_rs_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}

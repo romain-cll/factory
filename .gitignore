@@ -1,0 +1,26 @@
+# Rust
+target/
+Cargo.lock.bak
+
+# Config locale (peut contenir des secrets)
+config/local.toml
+.env
+.env.local
+
+# sqlx offline data (si utilisé)
+sqlx-data.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Mobile (React Native / Expo)
+mobile/node_modules/
+mobile/.expo/
+mobile/android/
+mobile/ios/
+
+# Logs
+*.log

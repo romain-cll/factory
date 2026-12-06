@@ -1,0 +1,39 @@
+# Factory — déploiement identique en local (PC maison) et sur VPS.
+# Déménager = copier la base et relancer. Rien n'est exposé sur internet (Tailscale en bêta).
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: factory
+      POSTGRES_PASSWORD: factory
+      POSTGRES_DB: factory
+    volumes:
+      # PG18+ : monter le volume sur /var/lib/postgresql (le sous-dossier data est créé automatiquement)
+      - factory_pgdata:/var/lib/postgresql
+    ports:
+      # En bêta, accès local uniquement. Sur VPS : retire le ports et passe par Tailscale.
+      # Port host configurable : PGHOST_PORT=5434 (ex. pour faire tourner PG17 et PG18 côte à côte)
+      - "127.0.0.1:${PGHOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factory -d factory"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FACTORY_ENV: production
+      FACTORY__DATABASE_URL: postgres://factory:factory@postgres:5432/factory
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  factory_pgdata:

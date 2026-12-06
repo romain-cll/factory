@@ -1,0 +1,11 @@
+# Configuration par défaut de l'API Factory.
+# Surchargeable par config/development.toml, config/production.toml,
+# config/local.toml (ignoré par git) et variables d'environnement FACTORY__*
+
+host = "127.0.0.1"
+port = 8080
+workers = 4
+
+# En V1 mono-user, la base tourne en local (Postgres embarqué ou Docker).
+# Même URL que le déploiement Docker/VPS soit identique.
+database_url = "postgres://factory:factory@127.0.0.1:5434/factory"
