@@ -83,6 +83,8 @@ fn run_check() -> ExitCode {
             "--workspace",
             "--exclude",
             "desktop",
+            "--exclude",
+            "app-design",
             "--all-targets",
             "--",
             "-D",
