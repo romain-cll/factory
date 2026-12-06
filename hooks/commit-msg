@@ -1,0 +1,5 @@
+#!/bin/sh
+cargo run -p xtask -- lint-commit "$1" || {
+    echo "commit refusé : message non conforme (Conventional Commits : type(scope): description)" >&2
+    exit 1
+}

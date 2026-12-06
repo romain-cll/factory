@@ -57,13 +57,15 @@ Quand tu vois un agent (ou un humain) faire une erreur :
 
 Jamais de push direct sur `main` (protection GitHub : PR obligatoire, CI `check` requise et à jour, force-push interdit, historique linéaire).
 
-Workflow : branche `feat/xxx` (ou `fix/`, `ci/`) → `cargo xtask check` en local → push → `gh pr create --base main --head <branche>` → attendre le check CI vert → `gh pr merge --squash --delete-branch` → `git checkout main && git pull --rebase origin main`.
+Workflow : branche `feat/xxx` (ou `fix/`, `ci/`) → push (le hook `pre-push` lance `cargo xtask check`, voir ci-dessous) → `gh pr create --base main --head <branche>` → attendre le check CI vert → `gh pr merge --squash --delete-branch` → `git checkout main && git pull --rebase origin main`.
+
+Hooks git versionnés dans `hooks/`, activés par `.envrc` (`git config core.hooksPath`) : `pre-commit` impose Conventional Commits (`type(scope): description`, vérifié par `cargo xtask lint-commit`), `pre-push` lance `cargo xtask check`. `core.hooksPath` est un réglage par clone : sans `.envrc`/direnv, penser à `git config core.hooksPath "$PWD/hooks"` après un clone.
 
 ## Commandes
 
 ```bash
-cargo xtask check        # OBLIGATOIRE avant chaque commit : fmt + clippy -D warnings + no-comments + nextest
-cargo nextest run -p shared -p api   # tests de logique métier
+cargo xtask check        # lancé automatiquement par le hook pre-push : fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest
+cargo nextest run -p shared -p api -p xtask   # tests de logique métier + tests des linters xtask
 cargo run -p api         # API sur http://127.0.0.1:8080 (Postgres sur 127.0.0.1:5434, voir .env)
 cargo run -p desktop     # client GPUI
 ```

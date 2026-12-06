@@ -9,6 +9,7 @@ use std::{
     process::ExitCode,
 };
 
+mod conventional_commit;
 mod module_isolation;
 mod no_comments;
 mod ui_isolation;
@@ -26,8 +27,24 @@ fn main() -> ExitCode {
             }
         },
         "check" => run_check(),
+        "lint-commit" => {
+            let Some(path) = args.get(1) else {
+                eprintln!("usage: cargo xtask lint-commit <fichier-message>");
+                return ExitCode::FAILURE;
+            };
+            match std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())
+                .and_then(|msg| conventional_commit::check(&msg))
+            {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("commit refusé : {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         other => {
-            eprintln!("usage: cargo xtask [check|lint-comments]  (reçu: {other})");
+            eprintln!("usage: cargo xtask [check|lint-comments|lint-commit]  (reçu: {other})");
             ExitCode::FAILURE
         }
     }
@@ -101,10 +118,13 @@ fn run_check() -> ExitCode {
     if ui_isolation::run(&root).is_err() {
         ok = false;
     }
-    ok &= run("cargo", &["nextest", "run", "-p", "shared", "-p", "api"]);
+    ok &= run(
+        "cargo",
+        &["nextest", "run", "-p", "shared", "-p", "api", "-p", "xtask"],
+    );
 
     if ok {
-        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest shared/api)");
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest shared/api/xtask)");
         ExitCode::SUCCESS
     } else {
         eprintln!("xtask check: ÉCHEC");
