@@ -60,7 +60,8 @@ fn build_email_sender() -> std::sync::Arc<dyn auth::EmailSender> {
     if let Ok(key) = std::env::var("RESEND_API_KEY") {
         let from = std::env::var("RESEND_FROM")
             .unwrap_or_else(|_| "Factory <login@localhost>".to_string());
-        std::sync::Arc::new(auth::ResendSender::new(key, from))
+        let to_override = std::env::var("RESEND_TO_OVERRIDE").ok();
+        std::sync::Arc::new(auth::ResendSender::new(key, from, to_override))
     } else {
         tracing::warn!("RESEND_API_KEY absente : les OTP ne sont pas envoyés (mode log)");
         std::sync::Arc::new(auth::LogSender)

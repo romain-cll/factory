@@ -14,14 +14,16 @@ pub trait EmailSender: Send + Sync {
 pub struct ResendSender {
     api_key: String,
     from: String,
+    to_override: Option<String>,
     http: reqwest::Client,
 }
 
 impl ResendSender {
-    pub fn new(api_key: String, from: String) -> Self {
+    pub fn new(api_key: String, from: String, to_override: Option<String>) -> Self {
         Self {
             api_key,
             from,
+            to_override,
             http: reqwest::Client::new(),
         }
     }
@@ -34,6 +36,7 @@ impl EmailSender for ResendSender {
         code: &'a str,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<()>> + Send + 'a>> {
         Box::pin(async move {
+            let to = self.to_override.as_deref().unwrap_or(to);
             let body = serde_json::json!({
                 "from": self.from,
                 "to": [to],
