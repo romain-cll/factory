@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM secrets\n           WHERE tenant_id = $1 AND name = $2\n             AND group_id IS NULL AND agent_id IS NULL\n             AND workflow_id IS NULL AND step_key IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "243b14f8c92cb4cdd4f1e870090bc20b4427a52b32ee22f6fd23d62da381d2f1"
+}

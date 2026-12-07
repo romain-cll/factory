@@ -50,6 +50,10 @@ pub fn router(
             "/secrets",
             get(handlers::list_secrets).post(handlers::create_secret),
         )
+        .route(
+            "/secrets/{name}",
+            axum::routing::delete(handlers::delete_secret),
+        )
         .route("/model/call", post(handlers::call_model))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state);
