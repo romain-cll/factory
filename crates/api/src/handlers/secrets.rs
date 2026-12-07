@@ -23,9 +23,7 @@ pub async fn create_secret(
     Extension(auth): Extension<AuthAccount>,
     Json(payload): Json<CreateSecret>,
 ) -> AppResult<Json<SecretMeta>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
     state.gateway.provider(&payload.provider)?;
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;

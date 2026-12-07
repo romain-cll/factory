@@ -59,9 +59,7 @@ pub async fn create_group(
     Extension(auth): Extension<AuthAccount>,
     Json(payload): Json<CreateGroup>,
 ) -> AppResult<Json<Group>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
     if !matches!(payload.visibility.as_str(), "shared" | "isolated") {
         return Err(AppError::Validation(
             "visibility must be shared or isolated".to_string(),

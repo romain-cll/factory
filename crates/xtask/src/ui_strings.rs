@@ -85,6 +85,19 @@ impl Scanner {
     }
 
     fn flush_string(&mut self) {
+        let content: String = self.str_content.iter().collect();
+        for pat in ["{e}", "{err}", "{error}"] {
+            if content.contains(pat) {
+                let excerpt: String = self.str_content.iter().take(60).collect();
+                self.findings.push((
+                    self.str_start_line,
+                    format!(
+                        "raw error formatting {pat} is forbidden in screens (show i18n text via text::*, log the detail): \"{excerpt}…\""
+                    ),
+                ));
+                return;
+            }
+        }
         if is_sentence(&self.str_content) {
             let excerpt: String = self.str_content.iter().take(60).collect();
             self.findings.push((
@@ -265,6 +278,13 @@ mod tests {
     fn ignores_char_literal_space() {
         let src = "let c = ' ';\nlet s = \"ok\";\n";
         assert_eq!(scan(src), Vec::new());
+    }
+
+    #[test]
+    fn rejects_raw_error_formatting() {
+        assert_eq!(scan("let s = format!(\"Error: {e}\");\n").len(), 1);
+        assert_eq!(scan("let s = format!(\"{err}\");\n").len(), 1);
+        assert_eq!(scan("let s = \"{name}\";\n").len(), 0);
     }
 
     #[test]

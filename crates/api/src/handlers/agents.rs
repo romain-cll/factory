@@ -59,9 +59,7 @@ pub async fn create_agent(
     Extension(auth): Extension<AuthAccount>,
     Json(payload): Json<CreateAgent>,
 ) -> AppResult<Json<Agent>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let account_id = auth.0;
     let tenant_id = resolve_tenant(&state.pool, account_id).await?;

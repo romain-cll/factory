@@ -82,6 +82,17 @@ pub enum AppError {
 }
 
 impl AppError {
+    /// Builds a 422 from a `validator` error, with a clean English detail
+    /// ("invalid email") — never the raw Rust debug of the validator.
+    #[must_use]
+    pub fn validation(err: &validator::ValidationErrors) -> Self {
+        let field = match err.field_errors().keys().next() {
+            Some(k) => k.to_string(),
+            None => "request".to_string(),
+        };
+        AppError::coded(codes::VALIDATION, 422, format!("invalid {field}"))
+    }
+
     /// Builds a coded business error from a compile-time code constant.
     pub fn coded(code: &'static str, status: u16, detail: impl Into<String>) -> Self {
         AppError::coded_owned(code, status, detail)

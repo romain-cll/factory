@@ -271,7 +271,8 @@ impl RootView {
                             workspace_id: resp.workspace_id,
                         };
                         if let Err(e) = session::save(&session) {
-                            this.status = text::login::session_not_saved(&e);
+                            tracing::warn!(error = %e, "session not saved");
+                            this.status = text::login::session_save_failed().to_string();
                         } else {
                             this.status = text::login::signed_in().to_string();
                         }

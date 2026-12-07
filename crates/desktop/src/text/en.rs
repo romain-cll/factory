@@ -64,8 +64,8 @@ pub mod login {
     pub fn signed_in() -> &'static str {
         "Signed in."
     }
-    pub fn session_not_saved<E: std::fmt::Display>(e: E) -> String {
-        format!("Error: session not saved: {e}")
+    pub fn session_save_failed() -> &'static str {
+        "Could not save the session on disk."
     }
 }
 
@@ -276,40 +276,51 @@ pub mod agents {
     }
 }
 
-/// Error translations: the API sends a stable `code` (see `shared::error::codes`);
-/// we translate it here and fall back to the English `detail` for unknown codes.
+/// Error translations: the API sends a stable `code` (see `shared::error::codes`).
+/// The screen shows ONLY the translated text — never the raw `detail` (which may
+/// contain Rust internals): unknown codes log the detail and show a generic message.
 pub mod errors {
     use shared::error::{codes, AppError};
 
-    #[must_use]
-    pub fn display(err: &AppError) -> String {
-        translate(err.code(), &err.to_string())
+    /// Generic fallback shown for untranslated codes (the raw detail goes to the logs).
+    pub fn generic() -> &'static str {
+        "Something went wrong. Please try again."
     }
 
     #[must_use]
-    pub fn translate(code: &str, detail: &str) -> String {
-        match code {
-            codes::AUTH_MISSING_HEADER => "Missing Authorization header.".to_string(),
-            codes::AUTH_BAD_FORMAT => "Expected a Bearer token.".to_string(),
-            codes::AUTH_TOKEN_INVALID | codes::REFRESH_INVALID => {
-                "Session expired, please sign in again.".to_string()
-            }
-            codes::AUTH_NO_WORKSPACE => "No workspace for this account.".to_string(),
-            codes::OTP_TOO_MANY_ATTEMPTS => "Too many attempts, request a new code.".to_string(),
-            codes::OTP_INVALID => "Invalid or expired code.".to_string(),
-            codes::EMAIL_SEND_FAILED => "The login email could not be sent.".to_string(),
-            codes::SECRET_NOT_FOUND => "This key does not exist (anymore).".to_string(),
-            codes::SECRET_INVALID => "This key is invalid.".to_string(),
-            codes::AGENT_NOT_FOUND => "This agent does not exist (anymore).".to_string(),
-            codes::GROUP_NOT_FOUND => "This group does not exist (anymore).".to_string(),
-            codes::RUN_NOT_FOUND => "This run does not exist (anymore).".to_string(),
-            codes::PROVIDER_UNKNOWN => "Unknown provider.".to_string(),
-            codes::PROVIDER_CALL_FAILED => "The provider call failed.".to_string(),
-            codes::VALIDATION => format!("Invalid request: {detail}"),
-            codes::NOT_FOUND => format!("Not found: {detail}"),
-            codes::UNAUTHORIZED => format!("Unauthorized: {detail}"),
-            codes::FORBIDDEN => format!("Forbidden: {detail}"),
-            _ => detail.to_string(),
+    pub fn display(err: &AppError) -> String {
+        if let Some(text) = translate(err.code()) {
+            return text;
         }
+        tracing::warn!(code = err.code(), detail = %err, "untranslated API error code");
+        generic().to_string()
+    }
+
+    #[must_use]
+    pub fn translate(code: &str) -> Option<String> {
+        let text = match code {
+            codes::AUTH_MISSING_HEADER => "Missing Authorization header.",
+            codes::AUTH_BAD_FORMAT => "Expected a Bearer token.",
+            codes::AUTH_TOKEN_INVALID | codes::REFRESH_INVALID => {
+                "Session expired, please sign in again."
+            }
+            codes::AUTH_NO_WORKSPACE => "No workspace for this account.",
+            codes::OTP_TOO_MANY_ATTEMPTS => "Too many attempts, request a new code.",
+            codes::OTP_INVALID => "Invalid or expired code.",
+            codes::EMAIL_SEND_FAILED => "The login email could not be sent.",
+            codes::SECRET_NOT_FOUND => "This key does not exist (anymore).",
+            codes::SECRET_INVALID => "This key is invalid.",
+            codes::AGENT_NOT_FOUND => "This agent does not exist (anymore).",
+            codes::GROUP_NOT_FOUND => "This group does not exist (anymore).",
+            codes::RUN_NOT_FOUND => "This run does not exist (anymore).",
+            codes::PROVIDER_UNKNOWN => "Unknown provider.",
+            codes::PROVIDER_CALL_FAILED => "The provider call failed.",
+            codes::VALIDATION => "Invalid request — check the fields and try again.",
+            codes::NOT_FOUND => "Not found.",
+            codes::UNAUTHORIZED => "Unauthorized.",
+            codes::FORBIDDEN => "Forbidden.",
+            _ => return None,
+        };
+        Some(text.to_string())
     }
 }

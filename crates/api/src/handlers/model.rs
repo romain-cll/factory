@@ -23,9 +23,7 @@ pub async fn call_model(
     Extension(auth): Extension<AuthAccount>,
     Json(payload): Json<ModelCallRequest>,
 ) -> AppResult<Json<ChatResponse>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
 
