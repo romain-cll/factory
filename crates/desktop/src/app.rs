@@ -120,7 +120,8 @@ impl RootView {
             session,
         };
         if let Some(s) = &view.session {
-            view.api.set_token(Some(s.access_token.clone()));
+            view.api
+                .set_session(Some(s.access_token.clone()), Some(s.refresh_token.clone()));
             view.refresh_secrets(cx);
         } else {
             view.email.update(cx, |input, cx| input.focus(window, cx));
@@ -213,7 +214,10 @@ impl RootView {
                         } else {
                             this.status = "Connecté.".to_string();
                         }
-                        this.api.set_token(Some(session.access_token.clone()));
+                        this.api.set_session(
+                            Some(session.access_token.clone()),
+                            Some(session.refresh_token.clone()),
+                        );
                         this.session = Some(session);
                         this.phase = Phase::Home;
                         this.refresh_secrets(cx);
@@ -369,7 +373,7 @@ impl RootView {
 
     fn logout(&mut self, cx: &mut Context<Self>) {
         session::clear();
-        self.api.set_token(None);
+        self.api.set_session(None, None);
         self.session = None;
         self.phase = Phase::LoginEmail;
         self.secrets.clear();

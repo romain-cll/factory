@@ -33,6 +33,7 @@ pub fn router(
     let public = Router::new()
         .route("/auth/request-code", post(auth::request_code))
         .route("/auth/verify-code", post(auth::verify_code))
+        .route("/auth/refresh", post(auth::refresh))
         .with_state(state.clone());
 
     let api = Router::new()
