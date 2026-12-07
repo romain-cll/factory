@@ -5,6 +5,7 @@
 
 mod api;
 mod app;
+mod home;
 mod session;
 
 use std::sync::Arc;

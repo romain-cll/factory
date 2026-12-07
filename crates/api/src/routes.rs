@@ -47,6 +47,9 @@ pub fn router(
             get(handlers::list_agents).post(handlers::create_agent),
         )
         .route("/agents/{id}", get(handlers::get_agent))
+        .route("/agents/{id}/runs", post(handlers::create_run))
+        .route("/runs", get(handlers::list_runs))
+        .route("/runs/{id}", get(handlers::get_run))
         .route(
             "/secrets",
             get(handlers::list_secrets).post(handlers::create_secret),

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO events (tenant_id, group_id, run_id, trace_id, actor_agent_id, category, type, data)\n           VALUES ($1, $2, $3, $4, $5, 'run', $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d20aeb7f334fda645cc890739ff3c477fcc1d1dfd4b23c21f1815eacb63e89bb"
+}

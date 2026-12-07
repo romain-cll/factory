@@ -11,10 +11,12 @@ use shared::{
     jwt,
     model::{ModelCallRequest, ModelCallResponse},
     types::{
-        CreateSecret, HealthResponse, RefreshRequest, RefreshResponse, RequestCode,
-        RequestCodeResponse, SecretMeta, VerifyCode, VerifyCodeResponse,
+        Agent, CreateAgent, CreateGroup, CreateRun, CreateSecret, Group, HealthResponse,
+        RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, Run, RunResponse,
+        SecretMeta, VerifyCode, VerifyCodeResponse,
     },
 };
+use uuid::Uuid;
 
 /// Marge avant expiration du JWT déclenchçant un refresh proactif (le JWT dure 15 min).
 const REFRESH_MARGIN_SECS: i64 = 120;
@@ -173,6 +175,58 @@ impl ApiClient {
             },
         )
         .await
+    }
+
+    pub async fn list_groups(&self) -> AppResult<Vec<Group>> {
+        self.get_json("/api/v1/groups").await
+    }
+
+    pub async fn create_group(&self, name: &str) -> AppResult<Group> {
+        self.post_json(
+            "/api/v1/groups",
+            &CreateGroup {
+                name: name.to_string(),
+                visibility: "shared".to_string(),
+            },
+        )
+        .await
+    }
+
+    pub async fn list_agents(&self) -> AppResult<Vec<Agent>> {
+        self.get_json("/api/v1/agents").await
+    }
+
+    pub async fn create_agent(
+        &self,
+        group_id: Uuid,
+        name: &str,
+        mission: &str,
+    ) -> AppResult<Agent> {
+        self.post_json(
+            "/api/v1/agents",
+            &CreateAgent {
+                group_id,
+                name: name.to_string(),
+                mission: mission.to_string(),
+                model: None,
+                fallback_model: None,
+            },
+        )
+        .await
+    }
+
+    pub async fn create_run(&self, agent_id: Uuid, input: &str) -> AppResult<RunResponse> {
+        self.post_json(
+            &format!("/api/v1/agents/{agent_id}/runs"),
+            &CreateRun {
+                input: input.to_string(),
+            },
+        )
+        .await
+    }
+
+    pub async fn list_runs(&self) -> AppResult<Vec<Run>> {
+        self.get_json("/api/v1/runs").await
     }
 
     pub async fn delete_secret(&self, name: &str) -> AppResult<()> {

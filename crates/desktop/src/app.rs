@@ -1,5 +1,5 @@
-//! Vue racine de l'application : login par code OTP (email → code), puis écran
-//! d'accueil listant les secrets enregistrés et permettant d'en ajouter (clé provider).
+//! Vue racine de l'application : login par code OTP (email → code), puis phase
+//! connectée (Home) rendue dans `home.rs` (secrets, appel modèle, agents, runs).
 //! Toute l'UI passe par `app_design` (règles R1–R4) : pas de `gpui_kit`, pas de `px()`/couleur raw.
 
 use std::sync::Arc;
@@ -9,36 +9,115 @@ use app_design::{
     Context, Entity, FontWeight, IntoElement, ParentElement, Render, Styled, Subscription, Window,
 };
 use shared::error::AppError;
-use shared::types::SecretMeta;
+use shared::types::{Agent, Group, Run, SecretMeta};
 
 use crate::api::ApiClient;
+use crate::home::spawn_home_loads;
 use crate::session::{self, Session};
 
 const BASE_URL: &str = "http://127.0.0.1:8080";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase {
+pub(crate) enum Phase {
     LoginEmail,
     LoginCode,
     Home,
 }
 
 pub struct RootView {
-    api: ApiClient,
-    rt: Arc<tokio::runtime::Runtime>,
-    session: Option<Session>,
-    phase: Phase,
+    pub(crate) api: ApiClient,
+    pub(crate) rt: Arc<tokio::runtime::Runtime>,
+    pub(crate) session: Option<Session>,
+    pub(crate) phase: Phase,
+    pub(crate) email: Entity<AppInput>,
+    pub(crate) code: Entity<AppInput>,
+    pub(crate) secret_name: Entity<AppInput>,
+    pub(crate) secret_value: Entity<AppInput>,
+    pub(crate) prompt: Entity<AppInput>,
+    pub(crate) agent_name: Entity<AppInput>,
+    pub(crate) agent_mission: Entity<AppInput>,
+    pub(crate) run_input: Entity<AppInput>,
+    pub(crate) secrets: Vec<SecretMeta>,
+    pub(crate) groups: Vec<Group>,
+    pub(crate) agents: Vec<Agent>,
+    pub(crate) runs: Vec<Run>,
+    pub(crate) model_answer: String,
+    pub(crate) model_meta: String,
+    pub(crate) run_answer: String,
+    pub(crate) run_meta: String,
+    pub(crate) status: String,
+    pub(crate) busy: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+struct Inputs {
     email: Entity<AppInput>,
     code: Entity<AppInput>,
     secret_name: Entity<AppInput>,
     secret_value: Entity<AppInput>,
     prompt: Entity<AppInput>,
-    secrets: Vec<SecretMeta>,
-    model_answer: String,
-    model_meta: String,
-    status: String,
-    busy: bool,
-    _subscriptions: Vec<Subscription>,
+    agent_name: Entity<AppInput>,
+    agent_mission: Entity<AppInput>,
+    run_input: Entity<AppInput>,
+}
+
+fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
+    Inputs {
+        email: cx.new(|cx| AppInput::new(window, cx, "toi@exemple.com", false)),
+        code: cx.new(|cx| AppInput::new(window, cx, "code à 6 chiffres", false)),
+        secret_name: cx.new(|cx| AppInput::new(window, cx, "mistral_api_key", false)),
+        secret_value: cx.new(|cx| AppInput::new(window, cx, "sk-…", true)),
+        prompt: cx.new(|cx| AppInput::new(window, cx, "Écris un haïku sur Rust", false)),
+        agent_name: cx.new(|cx| AppInput::new(window, cx, "nom de l'agent", false)),
+        agent_mission: cx
+            .new(|cx| AppInput::new(window, cx, "mission (envoyée en system au modèle)", false)),
+        run_input: cx.new(|cx| AppInput::new(window, cx, "input du run", false)),
+    }
+}
+
+fn subscribe_inputs(inputs: &Inputs, cx: &mut Context<RootView>) -> Vec<Subscription> {
+    let mut on_submit =
+        |input: &Entity<AppInput>, action: fn(&mut RootView, &mut Context<RootView>)| {
+            cx.subscribe(input, move |this, _input, event, cx| {
+                if matches!(event, AppInputEvent::Submit) {
+                    action(this, cx);
+                }
+            })
+        };
+    vec![
+        on_submit(&inputs.email, RootView::send_code),
+        on_submit(&inputs.code, RootView::verify),
+        on_submit(&inputs.secret_name, RootView::save_secret),
+        on_submit(&inputs.secret_value, RootView::save_secret),
+        on_submit(&inputs.prompt, RootView::call_model),
+        on_submit(&inputs.agent_name, RootView::create_agent),
+        on_submit(&inputs.agent_mission, RootView::create_agent),
+        cx.subscribe(&inputs.run_input, |this, _input, event, cx| {
+            if matches!(event, AppInputEvent::Submit) {
+                if let Some(agent) = this.agents.first().cloned() {
+                    this.launch_run(cx, agent.id);
+                }
+            }
+        }),
+    ]
+}
+
+fn spawn_health(api: &ApiClient, rt: &Arc<tokio::runtime::Runtime>, cx: &mut Context<RootView>) {
+    let health_api = api.clone();
+    let health_rt = rt.clone();
+    cx.spawn(async move |_this, _cx| {
+        let result = health_rt
+            .spawn(async move { health_api.health().await })
+            .await;
+        match result {
+            Ok(Ok(h)) => {
+                tracing::info!(status = %h.status, version = %h.version, "API connectée");
+            }
+            Ok(Err(e)) => tracing::warn!(error = %e, "API injoignable"),
+            Err(e) => tracing::warn!(error = %e, "requête health interrompue"),
+        }
+    })
+    .detach();
 }
 
 impl RootView {
@@ -48,54 +127,9 @@ impl RootView {
         rt: Arc<tokio::runtime::Runtime>,
     ) -> Self {
         let api = ApiClient::new(BASE_URL);
-        let health_api = api.clone();
-        let health_rt = rt.clone();
-        cx.spawn(async move |_this, _cx| {
-            let result = health_rt
-                .spawn(async move { health_api.health().await })
-                .await;
-            match result {
-                Ok(Ok(h)) => {
-                    tracing::info!(status = %h.status, version = %h.version, "API connectée");
-                }
-                Ok(Err(e)) => tracing::warn!(error = %e, "API injoignable"),
-                Err(e) => tracing::warn!(error = %e, "requête health interrompue"),
-            }
-        })
-        .detach();
-
-        let email = cx.new(|cx| AppInput::new(window, cx, "toi@exemple.com", false));
-        let code = cx.new(|cx| AppInput::new(window, cx, "code à 6 chiffres", false));
-        let secret_name = cx.new(|cx| AppInput::new(window, cx, "mistral_api_key", false));
-        let secret_value = cx.new(|cx| AppInput::new(window, cx, "sk-…", true));
-        let prompt = cx.new(|cx| AppInput::new(window, cx, "Écris un haïku sur Rust", false));
-
-        let mut subscriptions = Vec::new();
-        subscriptions.push(cx.subscribe(&email, |this, _input, event, cx| {
-            if matches!(event, AppInputEvent::Submit) {
-                this.send_code(cx);
-            }
-        }));
-        subscriptions.push(cx.subscribe(&code, |this, _input, event, cx| {
-            if matches!(event, AppInputEvent::Submit) {
-                this.verify(cx);
-            }
-        }));
-        subscriptions.push(cx.subscribe(&secret_name, |this, _input, event, cx| {
-            if matches!(event, AppInputEvent::Submit) {
-                this.save_secret(cx);
-            }
-        }));
-        subscriptions.push(cx.subscribe(&secret_value, |this, _input, event, cx| {
-            if matches!(event, AppInputEvent::Submit) {
-                this.save_secret(cx);
-            }
-        }));
-        subscriptions.push(cx.subscribe(&prompt, |this, _input, event, cx| {
-            if matches!(event, AppInputEvent::Submit) {
-                this.call_model(cx);
-            }
-        }));
+        spawn_health(&api, &rt, cx);
+        let inputs = build_inputs(window, cx);
+        let subscriptions = subscribe_inputs(&inputs, cx);
 
         let session = session::load();
         let mut view = Self {
@@ -106,14 +140,22 @@ impl RootView {
             } else {
                 Phase::LoginEmail
             },
-            email,
-            code,
-            secret_name,
-            secret_value,
-            prompt,
+            email: inputs.email,
+            code: inputs.code,
+            secret_name: inputs.secret_name,
+            secret_value: inputs.secret_value,
+            prompt: inputs.prompt,
+            agent_name: inputs.agent_name,
+            agent_mission: inputs.agent_mission,
+            run_input: inputs.run_input,
             secrets: Vec::new(),
+            groups: Vec::new(),
+            agents: Vec::new(),
+            runs: Vec::new(),
             model_answer: String::new(),
             model_meta: String::new(),
+            run_answer: String::new(),
+            run_meta: String::new(),
             status: String::new(),
             busy: false,
             _subscriptions: subscriptions,
@@ -122,14 +164,14 @@ impl RootView {
         if let Some(s) = &view.session {
             view.api
                 .set_session(Some(s.access_token.clone()), Some(s.refresh_token.clone()));
-            view.refresh_secrets(cx);
+            spawn_home_loads(&mut view, cx);
         } else {
             view.email.update(cx, |input, cx| input.focus(window, cx));
         }
         view
     }
 
-    fn input_value(input: &Entity<AppInput>, cx: &App) -> String {
+    pub(crate) fn input_value(input: &Entity<AppInput>, cx: &App) -> String {
         input.read(cx).value(cx).to_string()
     }
 
@@ -220,7 +262,7 @@ impl RootView {
                         );
                         this.session = Some(session);
                         this.phase = Phase::Home;
-                        this.refresh_secrets(cx);
+                        spawn_home_loads(this, cx);
                     }
                     Err(e) => this.status = format!("Erreur: {e}"),
                 }
@@ -228,157 +270,6 @@ impl RootView {
             });
         })
         .detach();
-    }
-
-    fn save_secret(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        let name = Self::input_value(&self.secret_name, cx).trim().to_string();
-        let value = Self::input_value(&self.secret_value, cx);
-        if name.is_empty() || value.is_empty() {
-            self.status = "Nom et valeur requis.".to_string();
-            cx.notify();
-            return;
-        }
-        self.busy = true;
-        self.status = "Enregistrement (chiffré côté serveur)…".to_string();
-        cx.notify();
-        let api = self.api.clone();
-        let rt = self.rt.clone();
-        let name_spawn = name.clone();
-        cx.spawn(async move |this, cx| {
-            let outcome = match rt
-                .spawn(async move { api.create_secret(&name_spawn, &value).await })
-                .await
-            {
-                Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                match outcome {
-                    Ok(_) => {
-                        this.status =
-                            format!("Secret « {name} » enregistré (chiffré, jamais affiché).");
-                        this.refresh_secrets(cx);
-                    }
-                    Err(e) => this.status = format!("Erreur: {e}"),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn delete_secret(&mut self, cx: &mut Context<Self>, name: String) {
-        if self.busy {
-            return;
-        }
-        self.busy = true;
-        self.status = format!("Suppression de « {name} »…");
-        cx.notify();
-        let api = self.api.clone();
-        let rt = self.rt.clone();
-        let name_req = name.clone();
-        cx.spawn(async move |this, cx| {
-            let outcome = match rt
-                .spawn(async move { api.delete_secret(&name_req).await })
-                .await
-            {
-                Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                match outcome {
-                    Ok(()) => {
-                        this.status = format!("Secret « {name} » supprimé.");
-                        this.refresh_secrets(cx);
-                    }
-                    Err(e) => this.status = format!("Erreur: {e}"),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn refresh_secrets(&mut self, cx: &mut Context<Self>) {
-        let api = self.api.clone();
-        let rt = self.rt.clone();
-        cx.spawn(async move |this, cx| {
-            let outcome = match rt.spawn(async move { api.list_secrets().await }).await {
-                Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
-            };
-            let _ = this.update(cx, |this, cx| {
-                match outcome {
-                    Ok(secrets) => this.secrets = secrets,
-                    Err(e) => this.status = format!("Erreur: {e}"),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn call_model(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        let prompt = Self::input_value(&self.prompt, cx).trim().to_string();
-        if prompt.is_empty() {
-            self.status = "Indique un prompt.".to_string();
-            cx.notify();
-            return;
-        }
-        self.busy = true;
-        self.status = "Appel du modèle via l'API (clé déchiffrée côté serveur)…".to_string();
-        self.model_answer.clear();
-        self.model_meta.clear();
-        cx.notify();
-        let api = self.api.clone();
-        let rt = self.rt.clone();
-        cx.spawn(async move |this, cx| {
-            let outcome = match rt
-                .spawn(async move { api.call_model(&prompt, None).await })
-                .await
-            {
-                Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                match outcome {
-                    Ok(resp) => {
-                        this.model_answer = resp.content;
-                        this.model_meta = format!(
-                            "{} — {} tokens in / {} out — coût ≈ {:.6} € — {} ms",
-                            resp.model,
-                            resp.prompt_tokens,
-                            resp.completion_tokens,
-                            resp.cost_eur.unwrap_or(0.0),
-                            resp.latency_ms
-                        );
-                        this.status = "Appel journalisé dans events (category=model).".to_string();
-                    }
-                    Err(e) => this.status = format!("Erreur: {e}"),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn logout(&mut self, cx: &mut Context<Self>) {
-        session::clear();
-        self.api.set_session(None, None);
-        self.session = None;
-        self.phase = Phase::LoginEmail;
-        self.secrets.clear();
-        self.status = "Déconnecté.".to_string();
-        cx.notify();
     }
 
     fn render_login_email(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -410,108 +301,6 @@ impl RootView {
                     .primary()
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _event, _window, cx| this.verify(cx))),
-            )
-    }
-
-    fn render_home(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let email = Self::input_value(&self.email, cx);
-        let secret_rows: Vec<_> = self
-            .secrets
-            .iter()
-            .map(|s| {
-                let name = s.name.clone();
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .w_full()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().foreground)
-                            .child(format!(
-                                "{} — clé v{}, maj le {}",
-                                s.name,
-                                s.key_version,
-                                s.updated_at.format("%d/%m/%Y %H:%M")
-                            )),
-                    )
-                    .child(
-                        AppButton::new(format!("del-{}", s.name), "Supprimer")
-                            .ghost()
-                            .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
-                                this.delete_secret(cx, name.clone());
-                            })),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .w_96()
-            .child(AppLabel::new(format!("Connecté en tant que {email}")))
-            .child(AppLabel::new(
-                "Secrets enregistrés (les valeurs ne sont jamais affichées)",
-            ))
-            .child(if secret_rows.is_empty() {
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Aucun secret pour l'instant.")
-                    .into_any_element()
-            } else {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(secret_rows)
-                    .into_any_element()
-            })
-            .child(AppLabel::new("Nouveau secret (ex. clé Mistral)"))
-            .child(self.secret_name.clone())
-            .child(self.secret_value.clone())
-            .child(
-                AppButton::new("save-secret", "Enregistrer la clé")
-                    .primary()
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|this, _event, _window, cx| this.save_secret(cx))),
-            )
-            .child(AppLabel::new(
-                "Appel modèle (clé envoyée au serveur, jamais au client)",
-            ))
-            .child(self.prompt.clone())
-            .child(
-                AppButton::new("call-model", "Appeler le modèle")
-                    .primary()
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|this, _event, _window, cx| this.call_model(cx))),
-            )
-            .child(if self.model_answer.is_empty() {
-                div().into_any_element()
-            } else {
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().foreground)
-                    .child(self.model_answer.clone())
-                    .into_any_element()
-            })
-            .child(if self.model_meta.is_empty() {
-                div().into_any_element()
-            } else {
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(self.model_meta.clone())
-                    .into_any_element()
-            })
-            .child(
-                AppButton::new("logout", "Se déconnecter")
-                    .ghost()
-                    .on_click(cx.listener(|this, _event, _window, cx| this.logout(cx))),
             )
     }
 }
