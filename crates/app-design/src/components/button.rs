@@ -4,7 +4,9 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::Disableable;
-use gpui_kit::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window};
+use gpui_kit::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window};
+
+use crate::tokens::tokens;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppButtonVariant {
@@ -23,6 +25,7 @@ pub struct AppButton {
     label: SharedString,
     variant: AppButtonVariant,
     disabled: bool,
+    selected: bool,
     on_click: Option<ClickHandler>,
 }
 
@@ -34,8 +37,16 @@ impl AppButton {
             label: label.into(),
             variant: AppButtonVariant::default(),
             disabled: false,
+            selected: false,
             on_click: None,
         }
+    }
+
+    /// Selected state (e.g. the active provider chip): `fill-active` tint, no border.
+    #[must_use]
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
     }
 
     #[must_use]
@@ -73,7 +84,7 @@ impl AppButton {
 }
 
 impl RenderOnce for AppButton {
-    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let mut button = Button::new(self.id).label(self.label);
         button = match self.variant {
             AppButtonVariant::Default => button,
@@ -83,6 +94,10 @@ impl RenderOnce for AppButton {
         };
         if self.disabled {
             button = button.disabled(true);
+        }
+        if self.selected {
+            let t = tokens(cx);
+            button = button.bg(t.fill_active).text_color(t.ink);
         }
         if let Some(on_click) = self.on_click {
             button = button.on_click(move |event, window, cx| on_click(event, window, cx));

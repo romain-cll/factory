@@ -22,6 +22,13 @@ pub use window::app_window_options;
 pub use gpui_kit::component::ActiveTheme;
 pub use gpui_kit::prelude::*;
 pub use gpui_kit::{
-    application, div, open_window, AnyElement, App, AppContext, ClickEvent, ElementId, Entity,
-    FocusHandle, FontWeight, SharedString, Subscription, WeakEntity, Window, WindowOptions,
+    div, open_window, AnyElement, App, AppContext, ClickEvent, ElementId, Entity, FocusHandle,
+    FontWeight, SharedString, Subscription, WeakEntity, Window, WindowOptions,
 };
+
+/// The gpui-kit application, preconfigured with the bundled Lucide icon assets
+/// (`AllAssets`) so `AppIcon` resolves without any system dependency.
+#[must_use]
+pub fn application() -> gpui_kit::Application {
+    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets)
+}
