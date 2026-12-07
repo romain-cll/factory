@@ -6,7 +6,10 @@ use validator::Validate;
 
 use shared::{
     error::{AppError, AppResult},
-    types::{RequestCode, RequestCodeResponse, VerifyCode, VerifyCodeResponse},
+    types::{
+        RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, VerifyCode,
+        VerifyCodeResponse,
+    },
 };
 
 use crate::auth::otp;
@@ -70,6 +73,36 @@ pub async fn verify_code(
         account_id: account.id,
         workspace_id,
     }))
+}
+
+pub async fn refresh(
+    State(state): State<AppState>,
+    Json(payload): Json<RefreshRequest>,
+) -> AppResult<Json<RefreshResponse>> {
+    payload
+        .validate()
+        .map_err(|e| AppError::Validation(e.to_string()))?;
+
+    let refresh_hash = otp::hash_code(&payload.refresh_token, &state.hash_pepper);
+    let row = sqlx::query!(
+        r#"SELECT s.account_id, s.expires_at, a.email
+           FROM sessions s JOIN accounts a ON a.id = s.account_id
+           WHERE s.refresh_hash = $1 AND s.revoked_at IS NULL"#,
+        refresh_hash
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| AppError::Unauthorized("refresh token invalide ou révoqué".to_string()))?;
+
+    if row.expires_at <= Utc::now() {
+        return Err(AppError::Unauthorized(
+            "session expirée, reconnecte-toi".to_string(),
+        ));
+    }
+
+    let access_token = make_jwt(&state.access_secret, row.account_id, &row.email)?;
+    Ok(Json(RefreshResponse { access_token }))
 }
 
 struct CodeRow {
@@ -235,4 +268,43 @@ fn make_jwt(secret: &str, account_id: Uuid, email: &str) -> AppResult<String> {
         &EncodingKey::from_secret(secret.as_bytes()),
     )
     .map_err(|e| AppError::Internal(format!("jwt: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jsonwebtoken::{decode, DecodingKey, Validation};
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct TestClaims {
+        sub: String,
+        exp: i64,
+    }
+
+    #[test]
+    fn jwt_porte_le_compte_et_expire_dans_15_minutes() {
+        let account_id = Uuid::new_v4();
+        let token = make_jwt("secret-test", account_id, "t@est.dev").unwrap();
+        let data = decode::<TestClaims>(
+            &token,
+            &DecodingKey::from_secret(b"secret-test"),
+            &Validation::default(),
+        )
+        .unwrap();
+        assert_eq!(data.claims.sub, account_id.to_string());
+        let ttl = data.claims.exp - Utc::now().timestamp();
+        assert!((890..=901).contains(&ttl), "ttl inattendu: {ttl}");
+    }
+
+    #[test]
+    fn jwt_rejette_avec_un_autre_secret() {
+        let token = make_jwt("secret-a", Uuid::new_v4(), "t@est.dev").unwrap();
+        assert!(decode::<TestClaims>(
+            &token,
+            &DecodingKey::from_secret(b"secret-b"),
+            &Validation::default(),
+        )
+        .is_err());
+    }
 }

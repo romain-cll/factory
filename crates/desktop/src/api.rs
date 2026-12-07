@@ -1,14 +1,16 @@
 //! Client HTTP vers l'API Factory (Axum). Le desktop ne parle jamais à Postgres directement :
 //! l'API est le seul moyen d'obtenir une connexion à la base.
 
+use std::sync::{Arc, RwLock};
+
 use serde::{de::DeserializeOwned, Serialize};
 
 use shared::{
     error::{AppError, AppResult},
     model::{ModelCallRequest, ModelCallResponse},
     types::{
-        CreateSecret, HealthResponse, RequestCode, RequestCodeResponse, SecretMeta, VerifyCode,
-        VerifyCodeResponse,
+        CreateSecret, HealthResponse, RefreshRequest, RefreshResponse, RequestCode,
+        RequestCodeResponse, SecretMeta, VerifyCode, VerifyCodeResponse,
     },
 };
 
@@ -16,7 +18,8 @@ use shared::{
 pub struct ApiClient {
     base_url: String,
     http: reqwest::Client,
-    token: Option<String>,
+    token: Arc<RwLock<Option<String>>>,
+    refresh_token: Arc<RwLock<Option<String>>>,
 }
 
 impl ApiClient {
@@ -24,12 +27,47 @@ impl ApiClient {
         Self {
             base_url: base_url.trim_end_matches('/').to_string(),
             http: reqwest::Client::new(),
-            token: None,
+            token: Arc::new(RwLock::new(None)),
+            refresh_token: Arc::new(RwLock::new(None)),
         }
     }
 
-    pub fn set_token(&mut self, token: Option<String>) {
-        self.token = token;
+    pub fn set_session(&mut self, access_token: Option<String>, refresh_token: Option<String>) {
+        if let Ok(mut guard) = self.token.write() {
+            *guard = access_token;
+        }
+        if let Ok(mut guard) = self.refresh_token.write() {
+            *guard = refresh_token;
+        }
+    }
+
+    fn current_token(&self) -> Option<String> {
+        self.token.read().ok().and_then(|guard| guard.clone())
+    }
+
+    fn authed(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match self.current_token() {
+            Some(token) => req.bearer_auth(token),
+            None => req,
+        }
+    }
+
+    /// Échange le refresh token contre un nouvel access token (session restaurée
+    /// au démarrage de l'app, ou après expiration du JWT).
+    pub async fn refresh_access(&self) -> AppResult<()> {
+        let refresh_token = self
+            .refresh_token
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+            .ok_or_else(|| AppError::Unauthorized("pas de refresh token".to_string()))?;
+        let resp: RefreshResponse = self
+            .post_public("/auth/refresh", &RefreshRequest { refresh_token })
+            .await?;
+        if let Ok(mut guard) = self.token.write() {
+            *guard = Some(resp.access_token);
+        }
+        Ok(())
     }
 
     pub async fn health(&self) -> AppResult<HealthResponse> {
@@ -88,27 +126,13 @@ impl ApiClient {
     }
 
     pub async fn delete_secret(&self, name: &str) -> AppResult<()> {
-        let mut req = self
-            .http
-            .delete(format!("{}/api/v1/secrets/{name}", self.base_url));
-        if let Some(token) = &self.token {
-            req = req.bearer_auth(token);
-        }
-        let resp = req.send().await.map_err(AppError::Http)?;
-        let status = resp.status();
-        if !status.is_success() {
-            let body = resp.text().await.unwrap_or_default();
-            return Err(http_error(status.as_u16(), &body));
-        }
-        Ok(())
+        let url = format!("{}/api/v1/secrets/{name}", self.base_url);
+        self.send_json(move || self.http.delete(url.clone())).await
     }
 
     async fn get_json<R: DeserializeOwned>(&self, path: &str) -> AppResult<R> {
-        let mut req = self.http.get(format!("{}{}", self.base_url, path));
-        if let Some(token) = &self.token {
-            req = req.bearer_auth(token);
-        }
-        self.send_json(req).await
+        let url = format!("{}{}", self.base_url, path);
+        self.send_json(move || self.http.get(url.clone())).await
     }
 
     async fn post_json<B: Serialize, R: DeserializeOwned>(
@@ -116,22 +140,49 @@ impl ApiClient {
         path: &str,
         body: &B,
     ) -> AppResult<R> {
-        let mut req = self
+        let url = format!("{}{}", self.base_url, path);
+        self.send_json(move || self.http.post(url.clone()).json(body))
+            .await
+    }
+
+    async fn post_public<B: Serialize, R: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> AppResult<R> {
+        let req = self
             .http
             .post(format!("{}{}", self.base_url, path))
             .json(body);
-        if let Some(token) = &self.token {
-            req = req.bearer_auth(token);
-        }
-        self.send_json(req).await
+        let resp = req.send().await.map_err(AppError::Http)?;
+        Self::parse(resp).await
     }
 
-    async fn send_json<R: DeserializeOwned>(&self, req: reqwest::RequestBuilder) -> AppResult<R> {
-        let resp = req.send().await.map_err(AppError::Http)?;
+    /// Envoie la requête avec le bearer courant ; sur un 401 (JWT expiré),
+    /// tente un refresh du token puis rejoue la requête une seule fois.
+    async fn send_json<R, F>(&self, build: F) -> AppResult<R>
+    where
+        R: DeserializeOwned,
+        F: Fn() -> reqwest::RequestBuilder,
+    {
+        let resp = self.authed(build()).send().await.map_err(AppError::Http)?;
+        if resp.status() == reqwest::StatusCode::UNAUTHORIZED && self.current_token().is_some() {
+            self.refresh_access().await?;
+            let resp = self.authed(build()).send().await.map_err(AppError::Http)?;
+            return Self::parse(resp).await;
+        }
+        Self::parse(resp).await
+    }
+
+    async fn parse<R: DeserializeOwned>(resp: reqwest::Response) -> AppResult<R> {
         let status = resp.status();
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
             return Err(http_error(status.as_u16(), &body));
+        }
+        if status == reqwest::StatusCode::NO_CONTENT {
+            return serde_json::from_str("null")
+                .map_err(|e| AppError::Internal(format!("réponse 204 non désérialisable: {e}")));
         }
         resp.json::<R>().await.map_err(AppError::Http)
     }

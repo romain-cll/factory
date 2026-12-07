@@ -126,6 +126,20 @@ pub struct VerifyCodeResponse {
     pub workspace_id: TenantId,
 }
 
+/// Échange d'un refresh token (valide 30 jours, stocké hashé côté serveur) contre
+/// un nouvel access token JWT (15 min). Permet au client de restaurer sa session
+/// au démarrage sans redemander de code OTP.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct RefreshRequest {
+    #[validate(length(min = 1, max = 200))]
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RefreshResponse {
+    pub access_token: String,
+}
+
 /// Écriture d'un secret (niveau workspace). La valeur en clair n'est jamais
 /// journalisée et n'est jamais renvoyée ensuite par l'API.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
