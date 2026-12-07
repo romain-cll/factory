@@ -39,6 +39,8 @@ When you fix or add something, invest in this order:
 - All incoming data is validated: `serde` + `validator` before use.
 - Business logic tests only, in `shared` and `api` (`cargo nextest run -p shared -p api`). Never UI tests: `desktop` is excluded from the test suite.
 - English only: the whole codebase (code, comments, error messages, logs, docs) is in English — this is an open source project. Enforced by the `english_only` xtask linter on `.rs` / `.md` / `.sql` / `.toml` / `.yml` / `.yaml` / `.env.example` files, excluding `docs/reference/` and `target/`.
+- API error wire format is `{"error": {"code": ..., "detail": ...}}`: `code` is a stable machine-readable identifier from `shared::error::codes` (the desktop translates it via `text::errors::*`), `detail` is English, never contains a secret, and serves logs/tests/fallback.
+- UI strings in desktop screens (`crates/desktop/src/screens/`) come only from the i18n layer (`text::*`, language files named by BCP 47 tag, default `en`). Enforced by the `ui_strings` xtask linter (no string literal with a space + a word in screens).
 
 ## Process: a detected problem becomes a written rule
 
@@ -51,7 +53,7 @@ When you see an agent (or a human) make a mistake:
 ## Prioritization (how we build, locked order in docs/priorisation.md)
 
 1. We only create a table/block when its content is ~90% stable: migrations are additive, what locks us in is renames and FKs placed early toward fuzzy concepts. We create the stable, we defer the fuzzy.
-2. The data model (`docs/modele-de-donnees.md`) is the map of everything: no table exists outside the data model without being documented there first, each table keeps its status (`done` / `beta` / `after beta` / `later`).
+2. The data model (`docs/data-model.md`) is the map of everything: no table exists outside the data model without being documented there first, each table keeps its status (`done` / `beta` / `after beta` / `later`).
 3. We serve the goal, not the data model: milestone 1 = a logged model call with its cost, milestone 2 = an agent that runs on its own.
 
 ## Git: trunk-based, protected `main`

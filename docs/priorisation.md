@@ -1,6 +1,6 @@
 # Prioritization — what we build, in what order
 
-Design source of truth: [modele-de-donnees.md](./modele-de-donnees.md) (full data model, per-table statuses).
+Design source of truth: [data-model.md](./data-model.md) (full data model, per-table statuses).
 
 ## Prioritization rules (locked)
 

@@ -319,16 +319,47 @@ impl ApiClient {
     }
 }
 
+/// Parses the API wire error `{"error": {"code": ..., "detail": ...}}` into a coded
+/// `AppError` (the screen translates `code` via `text::errors::*`, `detail` is the
+/// English fallback). Falls back to a class code by HTTP status when absent.
 fn http_error(status: u16, body: &str) -> AppError {
-    let message = serde_json::from_str::<serde_json::Value>(body)
-        .ok()
-        .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
-        .unwrap_or_else(|| body.to_string());
+    #[derive(serde::Deserialize)]
+    struct Wire {
+        error: WireError,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum WireError {
+        Coded {
+            code: Option<String>,
+            detail: Option<String>,
+        },
+        Plain(String),
+    }
+
+    let parsed = serde_json::from_str::<Wire>(body).ok();
+    let (code, detail) = match parsed {
+        Some(Wire {
+            error: WireError::Coded { code, detail },
+        }) => (
+            code.unwrap_or_else(|| class_code(status).to_string()),
+            detail.unwrap_or_else(|| body.to_string()),
+        ),
+        Some(Wire {
+            error: WireError::Plain(msg),
+        }) => (class_code(status).to_string(), msg),
+        None => (class_code(status).to_string(), body.to_string()),
+    };
+    AppError::coded_owned(code, status, detail)
+}
+
+/// Class-level fallback code for an HTTP status.
+fn class_code(status: u16) -> &'static str {
     match status {
-        401 => AppError::Unauthorized(message),
-        403 => AppError::Forbidden(message),
-        404 => AppError::NotFound(message),
-        422 => AppError::Validation(message),
-        _ => AppError::Internal(format!("HTTP {status}: {message}")),
+        401 => shared::error::codes::UNAUTHORIZED,
+        403 => shared::error::codes::FORBIDDEN,
+        404 => shared::error::codes::NOT_FOUND,
+        422 => shared::error::codes::VALIDATION,
+        _ => shared::error::codes::INTERNAL,
     }
 }

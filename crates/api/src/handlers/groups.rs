@@ -6,7 +6,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{AppError, AppResult},
+    error::{codes, AppError, AppResult},
     types::{CreateGroup, Group},
 };
 
@@ -50,7 +50,7 @@ pub async fn get_group(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::NotFound(format!("group {id} not found")))?;
+    .ok_or_else(|| AppError::coded(codes::GROUP_NOT_FOUND, 404, format!("group {id} not found")))?;
     Ok(Json(group))
 }
 

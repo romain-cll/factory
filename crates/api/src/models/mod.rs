@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use shared::crypto::{self, MasterKey};
-use shared::error::{AppError, AppResult};
+use shared::error::{codes, AppError, AppResult};
 use shared::model::{ChatMessage, ChatRequest, ChatResponse, DEFAULT_MAX_TOKENS};
 use shared::types::ProviderInfo;
 
@@ -104,14 +104,18 @@ impl Gateway {
 
     pub fn provider(&self, id: &str) -> AppResult<Arc<dyn ModelProvider>> {
         self.providers.get(id).cloned().ok_or_else(|| {
-            AppError::Validation(format!(
-                "unknown provider \"{id}\" (catalog: {})",
-                self.list()
-                    .iter()
-                    .map(|p| p.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))
+            AppError::coded(
+                codes::PROVIDER_UNKNOWN,
+                422,
+                format!(
+                    "unknown provider \"{id}\" (catalog: {})",
+                    self.list()
+                        .iter()
+                        .map(|p| p.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )
         })
     }
 
@@ -137,7 +141,13 @@ impl Gateway {
         .fetch_optional(pool)
         .await
         .map_err(AppError::Database)?
-        .ok_or_else(|| AppError::NotFound(format!("key {key_id} not found")))?;
+        .ok_or_else(|| {
+            AppError::coded(
+                codes::SECRET_NOT_FOUND,
+                404,
+                format!("key {key_id} not found"),
+            )
+        })?;
 
         let provider = self.provider(&row.provider)?;
         let api_key = String::from_utf8(crypto::decrypt(&row.ciphertext, master_key)?)

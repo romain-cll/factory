@@ -6,7 +6,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{AppError, AppResult},
+    error::{codes, AppError, AppResult},
     types::{Agent, CreateAgent},
 };
 
@@ -50,7 +50,7 @@ pub async fn get_agent(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::NotFound(format!("agent {id} introuvable")))?;
+    .ok_or_else(|| AppError::coded(codes::AGENT_NOT_FOUND, 404, format!("agent {id} not found")))?;
     Ok(Json(agent))
 }
 

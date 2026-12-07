@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
-use shared::error::{AppError, AppResult};
+use shared::error::{codes, AppError, AppResult};
 use shared::model::{self, ChatRequest, ChatResponse};
 
 use super::{Capability, ModelProvider};
@@ -70,9 +70,11 @@ impl ModelProvider for MistralProvider {
             let status = resp.status();
             if !status.is_success() {
                 let err_body = resp.text().await.unwrap_or_default();
-                return Err(AppError::Internal(format!(
-                    "Mistral returned HTTP {status}: {err_body}"
-                )));
+                return Err(AppError::coded(
+                    codes::PROVIDER_CALL_FAILED,
+                    502,
+                    format!("Mistral returned HTTP {status}: {err_body}"),
+                ));
             }
             let parsed: MistralChatResponse = resp.json().await.map_err(AppError::Http)?;
             let usage = parsed.usage;
