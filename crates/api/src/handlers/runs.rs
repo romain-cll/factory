@@ -10,7 +10,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{AppError, AppResult},
+    error::{codes, AppError, AppResult},
     model,
     types::{Agent, CreateRun, Run, RunResponse},
 };
@@ -39,7 +39,13 @@ pub async fn create_run(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::NotFound(format!("agent {agent_id} not found")))?;
+    .ok_or_else(|| {
+        AppError::coded(
+            codes::AGENT_NOT_FOUND,
+            404,
+            format!("agent {agent_id} not found"),
+        )
+    })?;
 
     let run = sqlx::query_as!(
         Run,
@@ -189,7 +195,7 @@ pub async fn get_run(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::NotFound(format!("run {id} not found")))?;
+    .ok_or_else(|| AppError::coded(codes::RUN_NOT_FOUND, 404, format!("run {id} not found")))?;
     Ok(Json(run))
 }
 

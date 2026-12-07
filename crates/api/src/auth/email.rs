@@ -1,7 +1,7 @@
 //! Sending transactional emails (OTP) through a replaceable interface.
 //! Beta implementation: Resend (API key via `RESEND_API_KEY`). No SMTP to maintain.
 
-use shared::error::{AppError, AppResult};
+use shared::error::{codes, AppError, AppResult};
 
 pub trait EmailSender: Send + Sync {
     fn send_otp<'a>(
@@ -56,9 +56,11 @@ impl EmailSender for ResendSender {
             } else {
                 let status = resp.status();
                 let text = resp.text().await.unwrap_or_default();
-                Err(AppError::Internal(format!(
-                    "resend returned {status}: {text}"
-                )))
+                Err(AppError::coded(
+                    codes::EMAIL_SEND_FAILED,
+                    500,
+                    format!("resend returned {status}: {text}"),
+                ))
             }
         })
     }

@@ -11,7 +11,7 @@ use validator::Validate;
 
 use shared::{
     crypto,
-    error::{AppError, AppResult},
+    error::{codes, AppError, AppResult},
     types::{CreateSecret, SecretMeta},
 };
 
@@ -73,7 +73,11 @@ pub async fn delete_secret(
     .map_err(AppError::Database)?;
 
     if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("key {id} not found")));
+        return Err(AppError::coded(
+            codes::SECRET_NOT_FOUND,
+            404,
+            format!("key {id} not found"),
+        ));
     }
     Ok(StatusCode::NO_CONTENT)
 }

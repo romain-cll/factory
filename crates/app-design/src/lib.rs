@@ -11,7 +11,10 @@ mod theme;
 mod tokens;
 mod window;
 
-pub use components::{AppButton, AppButtonVariant, AppInput, AppInputEvent, AppLabel};
+pub use components::{
+    AppButton, AppButtonVariant, AppInput, AppInputEvent, AppLabel, AppNavItem, AppPage, AppShell,
+    AppSidebar,
+};
 pub use theme::init_app;
 pub use tokens::{rem, tokens, FxTokens, StatusToken, TextToken, BASE_FONT_SIZE};
 pub use window::app_window_options;

@@ -2,7 +2,7 @@
 
 Orchestrator of autonomous AI agents that run 24/7. Rust monorepo (Cargo workspace) + mobile React Native (V1).
 
-Design: [docs/priorisation.md](docs/priorisation.md) (build order) and [docs/modele-de-donnees.md](docs/modele-de-donnees.md) (full data model).
+Design: [docs/priorisation.md](docs/priorisation.md) (build order) and [docs/data-model.md](docs/data-model.md) (full data model).
 
 ## Architecture
 

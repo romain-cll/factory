@@ -1,20 +1,22 @@
-//! Root view of the application: OTP code login (email → code), then the signed-in
-//! phase (Home) rendered in `home.rs` (secrets, model call, agents, runs).
-//! All UI goes through `app_design` (rules R1–R4): no `gpui_kit`, no raw `px()`/colors.
+//! Root view of the application: OTP code login (email → code), then the app shell
+//! (sidebar navigation) with pages rendered in `screens/`.
+//! All UI goes through `app_design` (rules R1–R4): no `gpui_kit`, no raw `px()`/colors,
+//! and every display string comes from `text::*`
 
 use std::sync::Arc;
 
 use app_design::{
-    div, ActiveTheme, AnyElement, App, AppButton, AppContext, AppInput, AppInputEvent, AppLabel,
-    Context, Entity, FontWeight, IntoElement, ParentElement, Render, Styled, Subscription, Window,
+    div, tokens, AnyElement, App, AppContext, AppInput, AppInputEvent, AppNavItem, AppShell,
+    AppSidebar, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
 };
 use shared::error::AppError;
 use shared::types::{Agent, Group, ProviderInfo, Run, SecretMeta};
 use uuid::Uuid;
 
 use crate::api::ApiClient;
-use crate::home::spawn_home_loads;
+use crate::screens::{self, Page};
 use crate::session::{self, Session};
+use crate::text;
 
 const BASE_URL: &str = "http://127.0.0.1:8080";
 
@@ -30,6 +32,7 @@ pub struct RootView {
     pub(crate) rt: Arc<tokio::runtime::Runtime>,
     pub(crate) session: Option<Session>,
     pub(crate) phase: Phase,
+    pub(crate) page: Page,
     pub(crate) email: Entity<AppInput>,
     pub(crate) code: Entity<AppInput>,
     pub(crate) secret_name: Entity<AppInput>,
@@ -67,21 +70,16 @@ struct Inputs {
 
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
     Inputs {
-        email: cx.new(|cx| AppInput::new(window, cx, "you@example.com", false)),
-        code: cx.new(|cx| AppInput::new(window, cx, "6-digit code", false)),
-        secret_name: cx.new(|cx| AppInput::new(window, cx, "mistral_api_key", false)),
-        secret_value: cx.new(|cx| AppInput::new(window, cx, "sk-…", true)),
-        prompt: cx.new(|cx| AppInput::new(window, cx, "Write a haiku about Rust", false)),
-        agent_name: cx.new(|cx| AppInput::new(window, cx, "agent name", false)),
-        agent_mission: cx.new(|cx| {
-            AppInput::new(
-                window,
-                cx,
-                "mission (sent as the system prompt to the model)",
-                false,
-            )
-        }),
-        run_input: cx.new(|cx| AppInput::new(window, cx, "run input", false)),
+        email: cx.new(|cx| AppInput::new(window, cx, text::login::email_placeholder(), false)),
+        code: cx.new(|cx| AppInput::new(window, cx, text::login::code_placeholder(), false)),
+        secret_name: cx.new(|cx| AppInput::new(window, cx, text::keys::name_placeholder(), false)),
+        secret_value: cx.new(|cx| AppInput::new(window, cx, text::keys::value_placeholder(), true)),
+        prompt: cx.new(|cx| AppInput::new(window, cx, text::model::prompt_placeholder(), false)),
+        agent_name: cx.new(|cx| AppInput::new(window, cx, text::agents::name_placeholder(), false)),
+        agent_mission: cx
+            .new(|cx| AppInput::new(window, cx, text::agents::mission_placeholder(), false)),
+        run_input: cx
+            .new(|cx| AppInput::new(window, cx, text::agents::run_input_placeholder(), false)),
     }
 }
 
@@ -97,15 +95,15 @@ fn subscribe_inputs(inputs: &Inputs, cx: &mut Context<RootView>) -> Vec<Subscrip
     vec![
         on_submit(&inputs.email, RootView::send_code),
         on_submit(&inputs.code, RootView::verify),
-        on_submit(&inputs.secret_name, RootView::save_secret),
-        on_submit(&inputs.secret_value, RootView::save_secret),
-        on_submit(&inputs.prompt, RootView::call_model),
-        on_submit(&inputs.agent_name, RootView::create_agent),
-        on_submit(&inputs.agent_mission, RootView::create_agent),
+        on_submit(&inputs.secret_name, screens::keys::save_secret),
+        on_submit(&inputs.secret_value, screens::keys::save_secret),
+        on_submit(&inputs.prompt, screens::model::call_model),
+        on_submit(&inputs.agent_name, screens::agents::create_agent),
+        on_submit(&inputs.agent_mission, screens::agents::create_agent),
         cx.subscribe(&inputs.run_input, |this, _input, event, cx| {
             if matches!(event, AppInputEvent::Submit) {
                 if let Some(agent) = this.agents.first().cloned() {
-                    this.launch_run(cx, agent.id);
+                    screens::agents::launch_run(this, cx, agent.id);
                 }
             }
         }),
@@ -150,6 +148,7 @@ impl RootView {
             } else {
                 Phase::LoginEmail
             },
+            page: Page::Home,
             email: inputs.email,
             code: inputs.code,
             secret_name: inputs.secret_name,
@@ -177,7 +176,7 @@ impl RootView {
         if let Some(s) = &view.session {
             view.api
                 .set_session(Some(s.access_token.clone()), Some(s.refresh_token.clone()));
-            spawn_home_loads(&mut view, cx);
+            screens::spawn_home_loads(&mut view, cx);
         } else {
             view.email.update(cx, |input, cx| input.focus(window, cx));
         }
@@ -188,19 +187,27 @@ impl RootView {
         input.read(cx).value(cx).to_string()
     }
 
-    fn send_code(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn set_status(&mut self, status: String, cx: &mut Context<Self>) {
+        self.status = status;
+        cx.notify();
+    }
+
+    pub(crate) fn set_error(&mut self, err: &AppError, cx: &mut Context<Self>) {
+        self.status = text::errors::display(err);
+        cx.notify();
+    }
+
+    pub(crate) fn send_code(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         let email = Self::input_value(&self.email, cx).trim().to_string();
         if email.is_empty() {
-            self.status = "Enter your email.".to_string();
-            cx.notify();
+            self.set_status(text::login::enter_email().to_string(), cx);
             return;
         }
         self.busy = true;
-        self.status = "Sending code…".to_string();
-        cx.notify();
+        self.set_status(text::login::sending_code().to_string(), cx);
         let api = self.api.clone();
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
@@ -208,9 +215,7 @@ impl RootView {
                 .spawn(async move { api.request_code(&email).await })
                 .await
             {
-                Ok(result) => result.map(|_| {
-                    "Code sent — check your mailbox (or the API logs in dev).".to_string()
-                }),
+                Ok(result) => result.map(|_| text::login::code_sent().to_string()),
                 Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
@@ -220,7 +225,7 @@ impl RootView {
                         this.status = message;
                         this.phase = Phase::LoginCode;
                     }
-                    Err(e) => this.status = format!("Error: {e}"),
+                    Err(e) => this.set_error(&e, cx),
                 }
                 cx.notify();
             });
@@ -228,20 +233,18 @@ impl RootView {
         .detach();
     }
 
-    fn verify(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn verify(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         let email = Self::input_value(&self.email, cx).trim().to_string();
         let code = Self::input_value(&self.code, cx).trim().to_string();
         if code.len() != 6 {
-            self.status = "The login code is 6 digits.".to_string();
-            cx.notify();
+            self.set_status(text::login::code_6_digits().to_string(), cx);
             return;
         }
         self.busy = true;
-        self.status = "Verifying code…".to_string();
-        cx.notify();
+        self.set_status(text::login::verifying().to_string(), cx);
         let api = self.api.clone();
         let rt = self.rt.clone();
         let email_spawn = email.clone();
@@ -265,9 +268,9 @@ impl RootView {
                             workspace_id: resp.workspace_id,
                         };
                         if let Err(e) = session::save(&session) {
-                            this.status = format!("Error: session not saved: {e}");
+                            this.status = text::login::session_not_saved(&e);
                         } else {
-                            this.status = "Signed in.".to_string();
+                            this.status = text::login::signed_in().to_string();
                         }
                         this.api.set_session(
                             Some(session.access_token.clone()),
@@ -275,9 +278,9 @@ impl RootView {
                         );
                         this.session = Some(session);
                         this.phase = Phase::Home;
-                        spawn_home_loads(this, cx);
+                        screens::spawn_home_loads(this, cx);
                     }
-                    Err(e) => this.status = format!("Error: {e}"),
+                    Err(e) => this.set_error(&e, cx),
                 }
                 cx.notify();
             });
@@ -285,68 +288,78 @@ impl RootView {
         .detach();
     }
 
-    fn render_login_email(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .w_96()
-            .child(AppLabel::new("Sign in — your email"))
-            .child(self.email.clone())
-            .child(
-                AppButton::new("send-code", "Send code")
-                    .primary()
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|this, _event, _window, cx| this.send_code(cx))),
-            )
+    pub(crate) fn logout(&mut self, cx: &mut Context<Self>) {
+        session::clear();
+        self.api.set_session(None, None);
+        self.session = None;
+        self.phase = Phase::LoginEmail;
+        self.secrets.clear();
+        self.agents.clear();
+        self.runs.clear();
+        self.groups.clear();
+        self.set_status(text::home::signed_out().to_string(), cx);
     }
 
-    fn render_login_code(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .w_96()
-            .child(AppLabel::new("Sign in — 6-digit code"))
-            .child(self.code.clone())
-            .child(
-                AppButton::new("verify", "Sign in")
-                    .primary()
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|this, _event, _window, cx| this.verify(cx))),
-            )
+    fn render_shell(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let nav_item =
+            |id: &'static str, label: &'static str, page: Page, cx: &mut Context<Self>| {
+                AppNavItem::new(id, label, self.page == page).on_click(cx.listener(
+                    move |this, _event, _window, cx| {
+                        this.page = page;
+                        cx.notify();
+                    },
+                ))
+            };
+        let sidebar = AppSidebar::new(text::app::title())
+            .item(nav_item("nav-home", text::nav::home(), Page::Home, cx))
+            .item(nav_item(
+                "nav-agents",
+                text::nav::agents(),
+                Page::Agents,
+                cx,
+            ))
+            .item(nav_item("nav-model", text::nav::model(), Page::Model, cx))
+            .item(nav_item("nav-keys", text::nav::keys(), Page::Keys, cx));
+
+        let page: AnyElement = match self.page {
+            Page::Home => screens::home::render(self, cx).into_any_element(),
+            Page::Agents => screens::agents::render(self, cx).into_any_element(),
+            Page::Model => screens::model::render(self, cx).into_any_element(),
+            Page::Keys => screens::keys::render(self, cx).into_any_element(),
+        };
+
+        let status = self.status.clone();
+        let t = tokens(cx);
+        let status_color = if self.status.starts_with("Error") {
+            t.blocked.ink
+        } else {
+            t.muted
+        };
+        AppShell::new(
+            sidebar,
+            div().flex().flex_col().size_full().child(page).child(
+                div()
+                    .w_full()
+                    .px(t.space_7)
+                    .py(t.space_3)
+                    .border_t_1()
+                    .border_color(t.border_subtle)
+                    .text_size(t.small.size)
+                    .line_height(t.small.leading)
+                    .text_color(status_color)
+                    .child(status),
+            ),
+        )
     }
 }
 
 impl Render for RootView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content: AnyElement = match self.phase {
-            Phase::LoginEmail => self.render_login_email(cx).into_any_element(),
-            Phase::LoginCode => self.render_login_code(cx).into_any_element(),
-            Phase::Home => self.render_home(cx).into_any_element(),
-        };
-        let status = self.status.clone();
-        let status_color = if status.starts_with("Error") {
-            cx.theme().danger
-        } else {
-            cx.theme().muted_foreground
-        };
-        div()
-            .size_full()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_4()
-            .child(
-                div()
-                    .text_2xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child("Factory"),
-            )
-            .child(content)
-            .child(div().text_sm().text_color(status_color).child(status))
+        match self.phase {
+            Phase::LoginEmail | Phase::LoginCode => {
+                screens::login::render(self, cx).into_any_element()
+            }
+            Phase::Home => self.render_shell(cx).into_any_element(),
+        }
     }
 }

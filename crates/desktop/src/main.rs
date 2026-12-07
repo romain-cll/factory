@@ -5,8 +5,9 @@
 
 mod api;
 mod app;
-mod home;
+mod screens;
 mod session;
+mod text;
 
 use std::sync::Arc;
 

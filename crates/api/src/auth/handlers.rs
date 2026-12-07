@@ -5,7 +5,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{AppError, AppResult},
+    error::{codes, AppError, AppResult},
     types::{
         RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, VerifyCode,
         VerifyCodeResponse,
@@ -93,11 +93,19 @@ pub async fn refresh(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::Unauthorized("invalid or revoked refresh token".to_string()))?;
+    .ok_or_else(|| {
+        AppError::coded(
+            codes::REFRESH_INVALID,
+            401,
+            "invalid or revoked refresh token",
+        )
+    })?;
 
     if row.expires_at <= Utc::now() {
-        return Err(AppError::Unauthorized(
-            "session expired, please sign in again".to_string(),
+        return Err(AppError::coded(
+            codes::REFRESH_INVALID,
+            401,
+            "session expired, please sign in again",
         ));
     }
 
@@ -129,12 +137,18 @@ async fn check_code(
     .map_err(AppError::Database)?;
 
     let Some(row) = row else {
-        return Err(AppError::Unauthorized(
-            "invalid or expired code".to_string(),
+        return Err(AppError::coded(
+            codes::OTP_INVALID,
+            401,
+            "invalid or expired code",
         ));
     };
     if row.attempts >= otp::MAX_ATTEMPTS {
-        return Err(AppError::Unauthorized("too many attempts".to_string()));
+        return Err(AppError::coded(
+            codes::OTP_TOO_MANY_ATTEMPTS,
+            401,
+            "too many attempts",
+        ));
     }
     sqlx::query!(
         r#"UPDATE auth_codes SET attempts = attempts + 1 WHERE id = $1"#,
@@ -144,8 +158,10 @@ async fn check_code(
     .await
     .map_err(AppError::Database)?;
     if !otp::verify_code(code, &row.code_hash, pepper) {
-        return Err(AppError::Unauthorized(
-            "invalid or expired code".to_string(),
+        return Err(AppError::coded(
+            codes::OTP_INVALID,
+            401,
+            "invalid or expired code",
         ));
     }
     sqlx::query!(

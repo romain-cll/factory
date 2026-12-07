@@ -17,8 +17,19 @@ const FORBIDDEN_IMPORTS: &[&str] = &[
     "gpui::",
 ];
 
-/// R4: no raw `px`/color values outside the design system (`rem` helpers + `cx.theme()`).
+/// R4: no raw `px`/color literals outside the design system (`rem` helpers + `cx.theme()`).
+/// Only numeric literals are forbidden; `px(variable)` (a token passed through) is fine.
 const FORBIDDEN_LITERALS: &[&str] = &["px(", "rgb(", "rgba(", "hsla("];
+
+fn is_numeric_literal_after(line: &str, pattern: &str) -> bool {
+    let Some(pos) = line.find(pattern) else {
+        return false;
+    };
+    let rest = line[pos + pattern.len()..].trim_start();
+    rest.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '.')
+}
 
 pub fn run(root: &Path) -> Result<(), usize> {
     let mut files = Vec::new();
@@ -50,7 +61,7 @@ pub fn run(root: &Path) -> Result<(), usize> {
                 }
             }
             for pattern in FORBIDDEN_LITERALS {
-                if line.contains(pattern) {
+                if is_numeric_literal_after(line, pattern) {
                     eprintln!(
                         "{}:{}: rule R4: literal `{pattern}` forbidden outside crates/{DESIGN_CRATE} (use cx.theme() or the rem helpers)",
                         file.display(),
@@ -81,7 +92,17 @@ mod tests {
     #[test]
     fn detecte_un_literal_px() {
         let line = "    .w(px(340.0))";
-        assert!(FORBIDDEN_LITERALS.iter().any(|p| line.contains(p)));
+        assert!(FORBIDDEN_LITERALS
+            .iter()
+            .any(|p| super::is_numeric_literal_after(line, p)));
+    }
+
+    #[test]
+    fn autorise_px_avec_une_variable() {
+        let line = "    .px(t.space_7)";
+        assert!(!FORBIDDEN_LITERALS
+            .iter()
+            .any(|p| super::is_numeric_literal_after(line, p)));
     }
 
     #[test]
