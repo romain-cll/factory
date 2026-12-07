@@ -12,7 +12,7 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use shared::crypto::MasterKey;
 
-use crate::{auth, handlers, middleware::auth::require_auth};
+use crate::{auth, handlers, middleware::auth::require_auth, models::Gateway};
 
 pub fn router(
     pool: PgPool,
@@ -27,7 +27,7 @@ pub fn router(
         access_secret,
         hash_pepper,
         master_key,
-        http: reqwest::Client::new(),
+        gateway: Gateway::new(),
     };
 
     let public = Router::new()
@@ -59,6 +59,7 @@ pub fn router(
             axum::routing::delete(handlers::delete_secret),
         )
         .route("/model/call", post(handlers::call_model))
+        .route("/providers", get(handlers::list_providers))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state);
 
@@ -77,5 +78,5 @@ pub struct AppState {
     pub access_secret: String,
     pub hash_pepper: String,
     pub master_key: MasterKey,
-    pub http: reqwest::Client,
+    pub gateway: Gateway,
 }

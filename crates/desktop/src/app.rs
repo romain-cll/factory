@@ -9,7 +9,8 @@ use app_design::{
     Context, Entity, FontWeight, IntoElement, ParentElement, Render, Styled, Subscription, Window,
 };
 use shared::error::AppError;
-use shared::types::{Agent, Group, Run, SecretMeta};
+use shared::types::{Agent, Group, ProviderInfo, Run, SecretMeta};
+use uuid::Uuid;
 
 use crate::api::ApiClient;
 use crate::home::spawn_home_loads;
@@ -38,6 +39,9 @@ pub struct RootView {
     pub(crate) agent_mission: Entity<AppInput>,
     pub(crate) run_input: Entity<AppInput>,
     pub(crate) secrets: Vec<SecretMeta>,
+    pub(crate) providers: Vec<ProviderInfo>,
+    pub(crate) selected_key: Option<Uuid>,
+    pub(crate) selected_provider: Option<String>,
     pub(crate) groups: Vec<Group>,
     pub(crate) agents: Vec<Agent>,
     pub(crate) runs: Vec<Run>,
@@ -149,6 +153,9 @@ impl RootView {
             agent_mission: inputs.agent_mission,
             run_input: inputs.run_input,
             secrets: Vec::new(),
+            providers: Vec::new(),
+            selected_key: None,
+            selected_provider: None,
             groups: Vec::new(),
             agents: Vec::new(),
             runs: Vec::new(),

@@ -5,7 +5,7 @@ use app_design::{
     div, ActiveTheme, AnyElement, AppButton, AppLabel, Context, IntoElement, ParentElement, Styled,
 };
 use shared::error::{AppError, AppResult};
-use shared::types::{Group, Run, SecretMeta};
+use shared::types::{Group, ProviderInfo, Run, SecretMeta};
 use uuid::Uuid;
 
 use crate::app::{Phase, RootView};
@@ -37,6 +37,11 @@ impl RootView {
         }
         let name = Self::input_value(&self.secret_name, cx).trim().to_string();
         let value = Self::input_value(&self.secret_value, cx);
+        let Some(provider) = self.selected_provider.clone() else {
+            self.status = "Choisis d'abord un provider pour cette clé.".to_string();
+            cx.notify();
+            return;
+        };
         if name.is_empty() || value.is_empty() {
             self.status = "Nom et valeur requis.".to_string();
             cx.notify();
@@ -48,9 +53,10 @@ impl RootView {
         let api = self.api.clone();
         let rt = self.rt.clone();
         let name_spawn = name.clone();
+        let provider_req = provider.clone();
         cx.spawn(async move |this, cx| {
             let outcome = match rt
-                .spawn(async move { api.create_secret(&name_spawn, &value).await })
+                .spawn(async move { api.create_secret(&name_spawn, &value, &provider_req).await })
                 .await
             {
                 Ok(result) => result,
@@ -72,21 +78,17 @@ impl RootView {
         .detach();
     }
 
-    pub(crate) fn delete_secret(&mut self, cx: &mut Context<Self>, name: String) {
+    pub(crate) fn delete_secret(&mut self, cx: &mut Context<Self>, id: Uuid) {
         if self.busy {
             return;
         }
         self.busy = true;
-        self.status = format!("Suppression de « {name} »…");
+        self.status = "Suppression de la clé…".to_string();
         cx.notify();
         let api = self.api.clone();
         let rt = self.rt.clone();
-        let name_req = name.clone();
         cx.spawn(async move |this, cx| {
-            let outcome = match rt
-                .spawn(async move { api.delete_secret(&name_req).await })
-                .await
-            {
+            let outcome = match rt.spawn(async move { api.delete_secret(id).await }).await {
                 Ok(result) => result,
                 Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
             };
@@ -94,8 +96,46 @@ impl RootView {
                 this.busy = false;
                 match outcome {
                     Ok(()) => {
-                        this.status = format!("Secret « {name} » supprimé.");
+                        if this.selected_key == Some(id) {
+                            this.selected_key = None;
+                        }
+                        this.status = "Clé supprimée.".to_string();
                         this.refresh_secrets(cx);
+                    }
+                    Err(e) => this.status = format!("Erreur: {e}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn select_key(&mut self, cx: &mut Context<Self>, id: Uuid) {
+        self.selected_key = Some(id);
+        self.status = "Clé sélectionnée pour les prochains appels.".to_string();
+        cx.notify();
+    }
+
+    pub(crate) fn select_provider(&mut self, cx: &mut Context<Self>, provider: String) {
+        self.selected_provider = Some(provider);
+        cx.notify();
+    }
+
+    pub(crate) fn refresh_providers(&mut self, cx: &mut Context<Self>) {
+        let api = self.api.clone();
+        let rt = self.rt.clone();
+        cx.spawn(async move |this, cx| {
+            let outcome = match rt.spawn(async move { api.list_providers().await }).await {
+                Ok(result) => result,
+                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                match outcome {
+                    Ok(providers) => {
+                        if this.selected_provider.is_none() {
+                            this.selected_provider = providers.first().map(|p| p.id.clone());
+                        }
+                        this.providers = providers;
                     }
                     Err(e) => this.status = format!("Erreur: {e}"),
                 }
@@ -110,6 +150,11 @@ impl RootView {
             return;
         }
         let prompt = Self::input_value(&self.prompt, cx).trim().to_string();
+        let Some(key) = self.selected_key else {
+            self.status = "Sélectionne d'abord une clé API dans la section Secrets.".to_string();
+            cx.notify();
+            return;
+        };
         if prompt.is_empty() {
             self.status = "Indique un prompt.".to_string();
             cx.notify();
@@ -124,7 +169,7 @@ impl RootView {
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
             let outcome = match rt
-                .spawn(async move { api.call_model(&prompt, None).await })
+                .spawn(async move { api.call_model(key, &prompt, None).await })
                 .await
             {
                 Ok(result) => result,
@@ -136,11 +181,10 @@ impl RootView {
                     Ok(resp) => {
                         this.model_answer = resp.content;
                         this.model_meta = format!(
-                            "{} — {} tokens in / {} out — coût ≈ {:.6} € — {} ms",
+                            "{} — {} tokens in / {} out — {} ms — coût journalisé dans events (tarifs sur la page officielle du provider)",
                             resp.model,
                             resp.prompt_tokens,
                             resp.completion_tokens,
-                            resp.cost_eur.unwrap_or(0.0),
                             resp.latency_ms
                         );
                         this.status = "Appel journalisé dans events (category=model).".to_string();
@@ -263,6 +307,11 @@ impl RootView {
         if self.busy {
             return;
         }
+        let Some(key) = self.selected_key else {
+            self.status = "Sélectionne d'abord une clé API dans la section Secrets.".to_string();
+            cx.notify();
+            return;
+        };
         let input = Self::input_value(&self.run_input, cx).trim().to_string();
         if input.is_empty() {
             self.status = "Indique un input pour le run.".to_string();
@@ -278,7 +327,7 @@ impl RootView {
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
             let outcome = match rt
-                .spawn(async move { api.create_run(agent_id, &input).await })
+                .spawn(async move { api.create_run(agent_id, key, &input).await })
                 .await
             {
                 Ok(result) => result,
@@ -290,12 +339,11 @@ impl RootView {
                     Ok(resp) => {
                         this.run_answer = resp.answer.unwrap_or_default();
                         this.run_meta = format!(
-                            "run {} — {} — {} tokens in / {} out — coût ≈ {:.6} € — {} ms",
+                            "run {} — {} — {} tokens in / {} out — {} ms (coût journalisé dans events)",
                             resp.run.status,
                             resp.model.unwrap_or_default(),
                             resp.prompt_tokens.unwrap_or(0),
                             resp.completion_tokens.unwrap_or(0),
-                            resp.cost_eur.unwrap_or(0.0),
                             resp.latency_ms.unwrap_or(0),
                         );
                         this.status =
@@ -497,12 +545,12 @@ impl RootView {
             })
     }
 
-    fn render_secrets_section(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let secret_rows: Vec<AnyElement> = self
-            .secrets
+    fn secret_rows(&self, cx: &mut Context<Self>, selected_key: Option<Uuid>) -> Vec<AnyElement> {
+        self.secrets
             .iter()
             .map(|s: &SecretMeta| {
-                let name = s.name.clone();
+                let id = s.id;
+                let is_selected = selected_key == Some(id);
                 div()
                     .flex()
                     .flex_row()
@@ -514,35 +562,84 @@ impl RootView {
                             .text_sm()
                             .text_color(cx.theme().foreground)
                             .child(format!(
-                                "{} — clé v{}, maj le {}",
+                                "{} ({}) — clé v{}, maj le {}{}",
                                 s.name,
+                                s.provider,
                                 s.key_version,
-                                s.updated_at.format("%d/%m/%Y %H:%M")
+                                s.updated_at.format("%d/%m/%Y %H:%M"),
+                                if is_selected {
+                                    " — SÉLECTIONNÉE"
+                                } else {
+                                    ""
+                                }
                             )),
                     )
                     .child(
-                        AppButton::new(format!("del-{}", s.name), "Supprimer")
-                            .ghost()
-                            .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
-                                this.delete_secret(cx, name.clone());
-                            })),
+                        div()
+                            .flex()
+                            .flex_row()
+                            .gap_2()
+                            .child(
+                                AppButton::new(format!("use-{}", s.id), "Utiliser")
+                                    .ghost()
+                                    .disabled(self.busy || is_selected)
+                                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                                        this.select_key(cx, id);
+                                    })),
+                            )
+                            .child(
+                                AppButton::new(format!("del-{}", s.id), "Supprimer")
+                                    .ghost()
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                                        this.delete_secret(cx, id);
+                                    })),
+                            ),
                     )
                     .into_any_element()
             })
-            .collect();
+            .collect()
+    }
+
+    fn provider_buttons(
+        &self,
+        cx: &mut Context<Self>,
+        selected_provider: Option<&str>,
+    ) -> Vec<AnyElement> {
+        self.providers
+            .iter()
+            .map(|p: &ProviderInfo| {
+                let pid = p.id.clone();
+                let is_selected = selected_provider == Some(pid.as_str());
+                AppButton::new(
+                    format!("prov-{}", p.id),
+                    format!("{} ({})", p.name, p.models.join(", ")),
+                )
+                .ghost()
+                .disabled(is_selected)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    this.select_provider(cx, pid.clone());
+                }))
+                .into_any_element()
+            })
+            .collect()
+    }
+
+    fn render_secrets_section(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let secret_rows = self.secret_rows(cx, self.selected_key);
+        let provider_buttons = self.provider_buttons(cx, self.selected_provider.as_deref());
         div()
             .flex()
             .flex_col()
             .gap_3()
             .child(AppLabel::new(
-                "Secrets enregistrés (les valeurs ne sont jamais affichées)",
+                "Clés API enregistrées (la valeur n'est jamais affichée ni renvoyée ; les appels passent par l'id)",
             ))
             .child(if secret_rows.is_empty() {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Aucun secret pour l'instant.")
+                    .child("Aucune clé pour l'instant.")
                     .into_any_element()
             } else {
                 div()
@@ -552,7 +649,14 @@ impl RootView {
                     .children(secret_rows)
                     .into_any_element()
             })
-            .child(AppLabel::new("Nouveau secret (ex. clé Mistral)"))
+            .child(AppLabel::new("Nouvelle clé — choisis le provider (tarifs sur sa page officielle)"))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .children(provider_buttons),
+            )
             .child(self.secret_name.clone())
             .child(self.secret_value.clone())
             .child(
@@ -569,6 +673,7 @@ pub(crate) fn spawn_home_loads(view: &mut RootView, cx: &mut Context<RootView>) 
     view.refresh_agents(cx);
     view.refresh_runs(cx);
     view.refresh_secrets(cx);
+    view.refresh_providers(cx);
 }
 
 async fn ensure_default_group_async(
