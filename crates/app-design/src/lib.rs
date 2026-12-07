@@ -12,8 +12,8 @@ mod tokens;
 mod window;
 
 pub use components::{
-    AppButton, AppButtonVariant, AppInput, AppInputEvent, AppLabel, AppNavItem, AppPage, AppShell,
-    AppSidebar,
+    AppButton, AppButtonVariant, AppIcon, AppIconName, AppInput, AppInputEvent, AppLabel,
+    AppNavItem, AppPage, AppShell, AppSidebar,
 };
 pub use theme::init_app;
 pub use tokens::{rem, tokens, FxTokens, StatusToken, TextToken, BASE_FONT_SIZE};
