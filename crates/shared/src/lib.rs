@@ -4,6 +4,7 @@ pub mod cascade;
 pub mod crypto;
 pub mod error;
 pub mod identity;
+pub mod jwt;
 pub mod license;
 pub mod model;
 pub mod types;

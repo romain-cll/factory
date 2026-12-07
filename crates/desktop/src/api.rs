@@ -2,11 +2,13 @@
 //! l'API est le seul moyen d'obtenir une connexion à la base.
 
 use std::sync::{Arc, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{de::DeserializeOwned, Serialize};
 
 use shared::{
     error::{AppError, AppResult},
+    jwt,
     model::{ModelCallRequest, ModelCallResponse},
     types::{
         CreateSecret, HealthResponse, RefreshRequest, RefreshResponse, RequestCode,
@@ -14,12 +16,23 @@ use shared::{
     },
 };
 
+/// Marge avant expiration du JWT déclenchçant un refresh proactif (le JWT dure 15 min).
+const REFRESH_MARGIN_SECS: i64 = 120;
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs().cast_signed())
+}
+
 #[derive(Clone)]
 pub struct ApiClient {
     base_url: String,
     http: reqwest::Client,
     token: Arc<RwLock<Option<String>>>,
+    token_exp: Arc<RwLock<Option<i64>>>,
     refresh_token: Arc<RwLock<Option<String>>>,
+    refresh_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl ApiClient {
@@ -28,13 +41,19 @@ impl ApiClient {
             base_url: base_url.trim_end_matches('/').to_string(),
             http: reqwest::Client::new(),
             token: Arc::new(RwLock::new(None)),
+            token_exp: Arc::new(RwLock::new(None)),
             refresh_token: Arc::new(RwLock::new(None)),
+            refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
     pub fn set_session(&mut self, access_token: Option<String>, refresh_token: Option<String>) {
+        let exp = access_token.as_deref().and_then(jwt::decode_exp);
         if let Ok(mut guard) = self.token.write() {
             *guard = access_token;
+        }
+        if let Ok(mut guard) = self.token_exp.write() {
+            *guard = exp;
         }
         if let Ok(mut guard) = self.refresh_token.write() {
             *guard = refresh_token;
@@ -45,11 +64,38 @@ impl ApiClient {
         self.token.read().ok().and_then(|guard| guard.clone())
     }
 
+    fn token_expiring_soon(&self) -> bool {
+        match self.token_exp.read().ok().and_then(|guard| *guard) {
+            Some(exp) => now_secs() >= exp - REFRESH_MARGIN_SECS,
+            None => false,
+        }
+    }
+
     fn authed(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         match self.current_token() {
             Some(token) => req.bearer_auth(token),
             None => req,
         }
+    }
+
+    /// Refresh proactif avec single-flight : si le token expire bientôt, une seule
+    /// tâche fait le POST /auth/refresh (les autres attendent le lock puis constatent
+    /// que le token est frais grâce au double-check).
+    async fn ensure_fresh_token(&self) -> AppResult<()> {
+        if !self.token_expiring_soon() {
+            return Ok(());
+        }
+        let _guard = self.refresh_lock.lock().await;
+        if !self.token_expiring_soon() {
+            return Ok(());
+        }
+        self.refresh_access().await
+    }
+
+    /// Refresh forcé (filet de sécurité sur 401) : idem mais sans le check préalable.
+    async fn force_refresh(&self) -> AppResult<()> {
+        let _guard = self.refresh_lock.lock().await;
+        self.refresh_access().await
     }
 
     /// Échange le refresh token contre un nouvel access token (session restaurée
@@ -64,8 +110,12 @@ impl ApiClient {
         let resp: RefreshResponse = self
             .post_public("/auth/refresh", &RefreshRequest { refresh_token })
             .await?;
+        let exp = jwt::decode_exp(&resp.access_token);
         if let Ok(mut guard) = self.token.write() {
             *guard = Some(resp.access_token);
+        }
+        if let Ok(mut guard) = self.token_exp.write() {
+            *guard = exp;
         }
         Ok(())
     }
@@ -158,16 +208,25 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// Envoie la requête avec le bearer courant ; sur un 401 (JWT expiré),
-    /// tente un refresh du token puis rejoue la requête une seule fois.
+    /// Refresh proactif avant l'envoi (silencieux), puis envoi avec le bearer courant.
+    /// Filet de sécurité : sur un 401 (token expiré malgré la marge), refresh forcé
+    /// puis rejoue la requête une seule fois.
     async fn send_json<R, F>(&self, build: F) -> AppResult<R>
     where
         R: DeserializeOwned,
         F: Fn() -> reqwest::RequestBuilder,
     {
+        if self.current_token().is_some() {
+            if let Err(e) = self.ensure_fresh_token().await {
+                tracing::warn!(
+                    error = %e,
+                    "refresh proactif échoué, la requête part avec l'ancien token"
+                );
+            }
+        }
         let resp = self.authed(build()).send().await.map_err(AppError::Http)?;
         if resp.status() == reqwest::StatusCode::UNAUTHORIZED && self.current_token().is_some() {
-            self.refresh_access().await?;
+            self.force_refresh().await?;
             let resp = self.authed(build()).send().await.map_err(AppError::Http)?;
             return Self::parse(resp).await;
         }
