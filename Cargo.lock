@@ -326,6 +326,7 @@ name = "app-design"
 version = "0.1.0"
 dependencies = [
  "gpui-kit",
+ "tracing",
 ]
 
 [[package]]
