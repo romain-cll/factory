@@ -27,6 +27,7 @@ pub fn router(
         access_secret,
         hash_pepper,
         master_key,
+        http: reqwest::Client::new(),
     };
 
     let public = Router::new()
@@ -49,6 +50,7 @@ pub fn router(
             "/secrets",
             get(handlers::list_secrets).post(handlers::create_secret),
         )
+        .route("/model/call", post(handlers::call_model))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .with_state(state);
 
@@ -67,4 +69,5 @@ pub struct AppState {
     pub access_secret: String,
     pub hash_pepper: String,
     pub master_key: MasterKey,
+    pub http: reqwest::Client,
 }

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ciphertext FROM secrets\n           WHERE tenant_id = $1 AND name = $2\n             AND group_id IS NULL AND agent_id IS NULL\n             AND workflow_id IS NULL AND step_key IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ciphertext",
+        "type_info": "Bytea"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "11849a3a2062dde7be84b1a7592e2ade34df7385939f8d4a82d386087182f09e"
+}

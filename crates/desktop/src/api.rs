@@ -5,6 +5,7 @@ use serde::{de::DeserializeOwned, Serialize};
 
 use shared::{
     error::{AppError, AppResult},
+    model::{ModelCallRequest, ModelCallResponse},
     types::{
         CreateSecret, HealthResponse, RequestCode, RequestCodeResponse, SecretMeta, VerifyCode,
         VerifyCodeResponse,
@@ -66,6 +67,21 @@ impl ApiClient {
             &CreateSecret {
                 name: name.to_string(),
                 value: value.to_string(),
+            },
+        )
+        .await
+    }
+
+    pub async fn call_model(
+        &self,
+        prompt: &str,
+        model: Option<&str>,
+    ) -> AppResult<ModelCallResponse> {
+        self.post_json(
+            "/api/v1/model/call",
+            &ModelCallRequest {
+                prompt: prompt.to_string(),
+                model: model.map(str::to_string),
             },
         )
         .await
