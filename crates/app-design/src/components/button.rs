@@ -2,11 +2,10 @@
 
 use std::rc::Rc;
 
+use gpui_kit::base::Selectable as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::Disableable;
-use gpui_kit::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Styled, Window};
-
-use crate::tokens::tokens;
+use gpui_kit::{App, ClickEvent, ElementId, IntoElement, RenderOnce, SharedString, Window};
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum AppButtonVariant {
@@ -84,7 +83,7 @@ impl AppButton {
 }
 
 impl RenderOnce for AppButton {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let mut button = Button::new(self.id).label(self.label);
         button = match self.variant {
             AppButtonVariant::Default => button,
@@ -96,8 +95,7 @@ impl RenderOnce for AppButton {
             button = button.disabled(true);
         }
         if self.selected {
-            let t = tokens(cx);
-            button = button.bg(t.fill_active).text_color(t.ink);
+            button = button.selected(true);
         }
         if let Some(on_click) = self.on_click {
             button = button.on_click(move |event, window, cx| on_click(event, window, cx));

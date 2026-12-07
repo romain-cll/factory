@@ -195,16 +195,12 @@ fn provider_buttons(view: &RootView, cx: &mut Context<RootView>) -> Vec<AnyEleme
         .map(|p: &ProviderInfo| {
             let pid = p.id.clone();
             let is_selected = view.selected_provider.as_deref() == Some(pid.as_str());
-            AppButton::new(
-                format!("prov-{}", p.id),
-                format!("{} ({})", p.name, p.models.join(", ")),
-            )
-            .ghost()
-            .disabled(is_selected)
-            .on_click(cx.listener(move |this, _event, _window, cx| {
-                this.select_provider(pid.clone(), cx);
-            }))
-            .into_any_element()
+            AppButton::new(format!("prov-{}", p.id), p.name.clone())
+                .selected(is_selected)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    this.select_provider(pid.clone(), cx);
+                }))
+                .into_any_element()
         })
         .collect()
 }
