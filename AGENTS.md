@@ -1,73 +1,74 @@
-# AGENTS.md — consignes pour les agents IA travaillant sur ce dépôt
+# AGENTS.md — instructions for AI agents working on this repository
 
-Projet Factory : orchestrateur d'agents IA autonomes. Monorepo Cargo : `crates/api` (Axum+Tokio+sqlx), `crates/desktop` (GPUI), `crates/shared` (types/erreurs), `crates/xtask` (tâches). Mobile React Native plus tard, hors périmètre bêta.
+Project Factory: orchestrator of autonomous AI agents. Cargo monorepo: `crates/api` (Axum+Tokio+sqlx), `crates/desktop` (GPUI), `crates/shared` (types/errors), `crates/xtask` (tasks). React Native mobile later, out of beta scope.
 
-Vocabulaire : un **groupe** réunit des **agents**, chaque agent exécute des **workflows** composés d'**étapes**. Cascade des réglages : global → groupe → agent → workflow → étape.
+Vocabulary: a **group** brings together **agents**, each agent runs **workflows** made of **steps**. Settings cascade: global → group → agent → workflow → step.
 
-## Modèle économique (décisions structurantes, actées dès le départ)
+## Business model (structuring decisions, locked in from day one)
 
-Open source Apache-2.0 (`LICENSE` à la racine) + SaaS hybride : monétisation sur l'hébergement et la gouvernance, jamais sur l'inférence. Solo self-host gratuit et complet (BYOK/BYOS). Teams payant hébergé. Entreprise différé mais architecturé.
+Open source Apache-2.0 (`LICENSE` at the root) + hybrid SaaS: monetization on hosting and governance, never on inference. Solo self-host free and complete (BYOK/BYOS). Hosted Teams paid. Enterprise deferred but architected.
 
-Règle directrice : **tout ce qui est structurel se décide maintenant, tout ce qui est commercial se décide quand les clients le demandent.**
+Guiding rule: **everything structural is decided now, everything commercial is decided when customers ask for it.**
 
-Les 5 points d'architecture, en vigueur dès le jour 1 :
+The 5 architecture points, in force from day 1:
 
-1. Modules équipes/entreprise isolés dans `crates/modules/teams` et `crates/modules/enterprise`, activables par feature flags. Aucun code teams/enterprise éparpillé dans le cœur (appliqué par le linter `xtask`) : seul le point d'extension `crates/api/src/modules/` peut y faire référence.
-2. Feature flags + clé de licence : la mécanique existe dès le début (schéma `core`, table `licenses`, vérification Ed25519 offline avec clé publique embarquée), mais dort tant qu'aucune licence n'est émise. La clé privée de signature ne vit jamais dans le repo ni dans le binaire : hors ligne, sur la machine de l'éditeur, utilisée uniquement par l'outil interne de génération de licences.
-3. Multi-tenant natif : le workspace (`tenant_id`) est l'entité de premier niveau, présente sur chaque ligne métier.
-4. Secrets découplés : chiffrés en base (`secrets`), clé maîtresse hors base, jamais en clair dans un fichier de config. Local en solo, centralisé avec droits et audit en équipe.
-5. Auth abstraite : trait `IdentityProvider` (shared), remplaçable — local d'abord, OIDC/Entra plus tard.
+1. Team/enterprise modules isolated in `crates/modules/teams` and `crates/modules/enterprise`, enabled by feature flags. No teams/enterprise code scattered in the core (enforced by the `xtask` linter): only the extension point `crates/api/src/modules/` may reference them.
+2. Feature flags + license key: the mechanism exists from the start (schema `core`, table `licenses`, offline Ed25519 verification with embedded public key), but stays dormant until any license is issued. The signing private key never lives in the repo or the binary: offline, on the publisher's machine, used only by the internal license generation tool.
+3. Native multi-tenancy: the workspace (`tenant_id`) is the first-class entity, present on every business row.
+4. Decoupled secrets: encrypted in the database (`secrets`), master key outside the database, never in plaintext in a config file. Local in solo, centralized with rights and audit in teams.
+5. Abstract auth: `IdentityProvider` trait (shared), replaceable — local first, OIDC/Entra later.
 
-## Ordre de priorité (pyramide inversée)
+## Priority order (inverted pyramid)
 
-Quand tu corriges ou ajoutes quelque chose, investis dans cet ordre :
+When you fix or add something, invest in this order:
 
-1. Architecture / design d'API dans le code (le code rend l'erreur impossible)
-2. Lint rules + types + tests (déterministe, rejoué à chaque build)
-3. Vérification runtime (l'agent exécute le code)
-4. Vérification formelle / property-based
-5. Prose (ce fichier) en dernier — seulement pour ce qui exige du jugement
+1. Architecture / API design in code (the code makes the error impossible)
+2. Lint rules + types + tests (deterministic, replayed at every build)
+3. Runtime verification (the agent runs the code)
+4. Formal verification / property-based
+5. Prose (this file) last — only for what requires judgment
 
-## Règles dures (appliquées par `cargo xtask check`, bloquantes)
+## Hard rules (enforced by `cargo xtask check`, blocking)
 
-- Aucun commentaire `//` ou `/* */` dans le code. Doc `///` / `//!` autorisée et attendue sur le code public. Un commentaire n'est jamais une excuse pour un mauvais code : renomme, refactorise.
-- Aucun `#[allow(...)]`. Corrige la cause.
-- Aucun `unwrap` / `expect` / `panic!` / `todo!` / `unimplemented!` / `dbg!` hors tests (`#[cfg(test)]` et `tests/` sont les seuls endroits tolérés).
-- Aucun `unsafe`.
-- Aucun `println!` / `eprintln!` dans `api`, `desktop`, `shared` : utiliser `tracing`.
-- Erreurs typées avec `thiserror` (`AppError` dans `shared`). `anyhow` uniquement au point d'entrée (`main`).
-- Toute donnée entrante est validée : `serde` + `validator` avant usage.
-- Tests de logique métier uniquement, dans `shared` et `api` (`cargo nextest run -p shared -p api`). Jamais de test d'UI : `desktop` est exclu de la suite de tests.
+- No `//` or `/* */` comments in code. `///` / `//!` docs allowed and expected on public code. A comment is never an excuse for bad code: rename, refactor.
+- No `#[allow(...)]`. Fix the cause.
+- No `unwrap` / `expect` / `panic!` / `todo!` / `unimplemented!` / `dbg!` outside tests (`#[cfg(test)]` and `tests/` are the only tolerated places).
+- No `unsafe`.
+- No `println!` / `eprintln!` in `api`, `desktop`, `shared`: use `tracing`.
+- Typed errors with `thiserror` (`AppError` in `shared`). `anyhow` only at the entry point (`main`).
+- All incoming data is validated: `serde` + `validator` before use.
+- Business logic tests only, in `shared` and `api` (`cargo nextest run -p shared -p api`). Never UI tests: `desktop` is excluded from the test suite.
+- English only: the whole codebase (code, comments, error messages, logs, docs) is in English — this is an open source project. Enforced by the `english_only` xtask linter on `.rs` / `.md` / `.sql` / `.toml` / `.yml` / `.yaml` / `.env.example` files, excluding `docs/reference/` and `target/`.
 
-## Processus : un problème détecté devient une règle écrite
+## Process: a detected problem becomes a written rule
 
-Quand tu vois un agent (ou un humain) faire une erreur :
+When you see an agent (or a human) make a mistake:
 
-1. Transforme la correction en check déterministe : une règle clippy, une règle du linter `xtask` (`crates/xtask/src/no_comments.rs`), ou un test.
-2. Ne rajoute jamais "ne fais pas ça" en prose dans ce fichier — ce n'est pas exécutable.
-3. Nettoie aussi l'existant qui viole la règle (les agents copient les patterns établis : le codebase est un jardin, zéro anti-pattern, zéro workaround, zéro dette technique laissée).
+1. Turn the correction into a deterministic check: a clippy rule, an `xtask` linter rule (`crates/xtask/src/no_comments.rs`), or a test.
+2. Never add "don't do that" in prose in this file — it is not executable.
+3. Also clean up existing code that violates the rule (agents copy established patterns: the codebase is a garden, zero anti-patterns, zero workarounds, zero leftover technical debt).
 
-## Priorisation (comment on construit, ordre acté dans docs/priorisation.md)
+## Prioritization (how we build, locked order in docs/priorisation.md)
 
-1. On ne pose une table/un bloc que si son contenu est stable à ~90% : les migrations sont additives, ce qui enferme c'est les renommages et les FK posées tôt vers des concepts flous. On pose le stable, on reporte le flou.
-2. Le MCD (`docs/modele-de-donnees.md`) est la carte de tout : aucune table ne sort du MCD sans y être documentée d'abord, chaque table garde son statut (`fait` / `bêta` / `après bêta` / `plus tard`).
-3. On sert le but, pas le MCD : jalon 1 = un appel modèle journalisé avec son coût, jalon 2 = un agent qui tourne seul.
+1. We only create a table/block when its content is ~90% stable: migrations are additive, what locks us in is renames and FKs placed early toward fuzzy concepts. We create the stable, we defer the fuzzy.
+2. The data model (`docs/modele-de-donnees.md`) is the map of everything: no table exists outside the data model without being documented there first, each table keeps its status (`done` / `beta` / `after beta` / `later`).
+3. We serve the goal, not the data model: milestone 1 = a logged model call with its cost, milestone 2 = an agent that runs on its own.
 
-## Git : trunk-based, `main` protégée
+## Git: trunk-based, protected `main`
 
-Jamais de push direct sur `main` (protection GitHub : PR obligatoire, CI `check` requise et à jour, force-push interdit, historique linéaire).
+Never push directly to `main` (GitHub protection: PR required, CI `check` required and up to date, force-push forbidden, linear history).
 
-Workflow : branche `feat/xxx` (ou `fix/`, `ci/`) → push (le hook `pre-push` lance `cargo xtask check`, voir ci-dessous) → `gh pr create --base main --head <branche>` → attendre le check CI vert → `gh pr merge --squash --delete-branch` → `git checkout main && git pull --rebase origin main`.
+Workflow: branch `feat/xxx` (or `fix/`, `ci/`) → push (the `pre-push` hook runs `cargo xtask check`, see below) → `gh pr create --base main --head <branch>` → wait for the green CI check → `gh pr merge --squash --delete-branch` → `git checkout main && git pull --rebase origin main`.
 
-Hooks git versionnés dans `hooks/`, activés par `.envrc` (`git config core.hooksPath`) : `pre-commit` impose Conventional Commits (`type(scope): description`, vérifié par `cargo xtask lint-commit`), `pre-push` lance `cargo xtask check`. `core.hooksPath` est un réglage par clone : sans `.envrc`/direnv, penser à `git config core.hooksPath "$PWD/hooks"` après un clone.
+Git hooks versioned in `hooks/`, activated by `.envrc` (`git config core.hooksPath`): `pre-commit` enforces Conventional Commits (`type(scope): description`, verified by `cargo xtask lint-commit`), `pre-push` runs `cargo xtask check`. `core.hooksPath` is a per-clone setting: without `.envrc`/direnv, remember `git config core.hooksPath \"$PWD/hooks\"` after a clone.
 
-## Commandes
+## Commands
 
 ```bash
-cargo xtask check        # lancé automatiquement par le hook pre-push : fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest
-cargo nextest run -p shared -p api -p xtask   # tests de logique métier + tests des linters xtask
-cargo run -p api         # API sur http://127.0.0.1:8080 (Postgres sur 127.0.0.1:5434, voir .env)
-cargo run -p desktop     # client GPUI
+cargo xtask check        # run automatically by the pre-push hook: fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest
+cargo nextest run -p shared -p api -p xtask   # business logic tests + xtask linter tests
+cargo run -p api         # API on http://127.0.0.1:8080 (Postgres on 127.0.0.1:5434, see .env)
+cargo run -p desktop     # GPUI client
 ```
 
-Base de dev : `docker compose up -d postgres` (les variables viennent du `.env` à la racine, git-ignoré), puis `sqlx database create && sqlx migrate run`. Le `.env` est exporté automatiquement dans le shell par **direnv** (`.envrc` committé, `brew install direnv`, hook zsh, `direnv allow` à la racine) — aucun export manuel. Compilation sans base : `SQLX_OFFLINE=true` (requêtes pré-vérifiées dans `.sqlx/`).
+Dev database: `docker compose up -d postgres` (variables come from `.env` at the root, git-ignored), then `sqlx database create && sqlx migrate run`. `.env` is exported automatically into the shell by **direnv** (`.envrc` committed, `brew install direnv`, zsh hook, `direnv allow` at the root) — no manual export. Compilation without a database: `SQLX_OFFLINE=true` (queries pre-verified in `.sqlx/`).

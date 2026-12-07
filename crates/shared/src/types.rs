@@ -1,30 +1,30 @@
-//! Types métier partagés (workspace, group, agent, workflow, etc.)
-//! Chaque ligne porte `tenant_id` (= `workspaces.id`) et `group_id` (modèle `SaaS` multi-clients).
+//! Shared business types (workspace, group, agent, workflow, etc.)
+//! Each row carries `tenant_id` (= `workspaces.id`) and `group_id` (`SaaS` multi-tenant model).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use validator::Validate;
 
-/// Identifiant de compte (table `accounts`, schéma core).
+/// Account identifier (table `accounts`, core schema).
 pub type AccountId = Uuid;
 
-/// Identifiant de workspace. Le `tenant_id` des lignes métier pointe ici.
+/// Workspace identifier. The `tenant_id` of business rows points here.
 pub type TenantId = Uuid;
 
-/// Identifiant de groupe (frontière de partage des données).
+/// Group identifier (data-sharing boundary).
 pub type GroupId = Uuid;
 
-/// Identifiant d'agent.
+/// Agent identifier.
 pub type AgentId = Uuid;
 
-/// Identifiant de workflow.
+/// Workflow identifier.
 pub type WorkflowId = Uuid;
 
-/// Identifiant d'étape (step).
+/// Step identifier.
 pub type StepId = Uuid;
 
-/// Identifiant d'exécution (run).
+/// Run identifier.
 pub type RunId = Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
@@ -45,7 +45,7 @@ pub struct Group {
     pub id: GroupId,
     pub tenant_id: TenantId,
     pub name: String,
-    /// `shared` (défaut) ou `isolated` : aucun agent d'un autre groupe n'accède à un groupe isolé.
+    /// `shared` (default) or `isolated`: no agent from another group can access an isolated group.
     pub visibility: String,
     pub created_at: DateTime<Utc>,
 }
@@ -69,9 +69,9 @@ pub struct Agent {
     pub group_id: GroupId,
     pub name: String,
     pub mission: String,
-    /// Modèle par défaut de l'agent (cascade : global → groupe → agent → workflow → étape).
+    /// Default model of the agent (cascade: global → group → agent → workflow → step).
     pub model: Option<String>,
-    /// Modèle de secours en cas de panne.
+    /// Fallback model in case of outage.
     pub fallback_model: Option<String>,
     pub status: String,
     pub created_at: DateTime<Utc>,
@@ -94,7 +94,7 @@ pub struct HealthResponse {
     pub version: String,
 }
 
-/// Demande d'un code OTP de connexion (login par email, sans mot de passe).
+/// Request for a login OTP code (email login, passwordless).
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct RequestCode {
     #[validate(email)]
@@ -106,7 +106,7 @@ pub struct RequestCodeResponse {
     pub ok: bool,
 }
 
-/// Vérification du code OTP : émet la paire de tokens et crée compte / workspace / device au besoin.
+/// OTP code verification: issues the token pair and creates account / workspace / device as needed.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct VerifyCode {
     #[validate(email)]
@@ -126,9 +126,9 @@ pub struct VerifyCodeResponse {
     pub workspace_id: TenantId,
 }
 
-/// Échange d'un refresh token (valide 30 jours, stocké hashé côté serveur) contre
-/// un nouvel access token JWT (15 min). Permet au client de restaurer sa session
-/// au démarrage sans redemander de code OTP.
+/// Exchanges a refresh token (valid 30 days, stored hashed server-side) for a new
+/// JWT access token (15 min). Lets the client restore its session at startup
+/// without requesting a new OTP code.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct RefreshRequest {
     #[validate(length(min = 1, max = 200))]
@@ -140,10 +140,10 @@ pub struct RefreshResponse {
     pub access_token: String,
 }
 
-/// Écriture d'un secret (niveau workspace). `provider` est l'id d'un provider du
-/// catalogue (GET /api/v1/providers) choisi à l'enregistrement : la clé est nommée
-/// par son usage, le provider est porté par la ligne. La valeur en clair n'est
-/// jamais journalisée ni renvoyée ensuite.
+/// Secret write (workspace level). `provider` is the id of a provider from the
+/// catalog (GET /api/v1/providers) chosen at registration: the key is named by its
+/// use, the provider is carried by the row. The plaintext value is never logged
+/// nor returned afterwards.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateSecret {
     #[validate(length(min = 1, max = 200))]
@@ -154,8 +154,8 @@ pub struct CreateSecret {
     pub provider: String,
 }
 
-/// Métadonnées d'un secret enregistré (table `secrets`). Le ciphertext ne sort jamais.
-/// Le client référence un secret par son `id`, jamais par son nom (simple libellé).
+/// Metadata of a stored secret (table `secrets`). The ciphertext never leaves.
+/// The client references a secret by its `id`, never by its name (mere label).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecretMeta {
     pub id: Uuid,
@@ -165,8 +165,8 @@ pub struct SecretMeta {
     pub updated_at: DateTime<Utc>,
 }
 
-/// Provider intégré à l'app, exposé par GET /api/v1/providers. Pas de prix ici :
-/// les tarifs bougent, ils se consultent sur la page officielle du provider.
+/// Provider built into the app, exposed by GET /api/v1/providers. No pricing here:
+/// prices change, check them on the provider's official page.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderInfo {
     pub id: String,
@@ -175,8 +175,8 @@ pub struct ProviderInfo {
     pub models: Vec<String>,
 }
 
-/// Déclenchement manuel d'un run d'agent (jalon 2 : un réveil = un appel modèle).
-/// `key` = id du secret (table `secrets`) portant le provider et la clé API.
+/// Manual trigger of an agent run (milestone 2: one wake-up = one model call).
+/// `key` = id of the secret (table `secrets`) carrying the provider and the API key.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateRun {
     pub key: Uuid,
@@ -184,7 +184,7 @@ pub struct CreateRun {
     pub input: String,
 }
 
-/// Ligne de la table `runs` : état courant d'une exécution (le détail est dans `events`).
+/// Row of the `runs` table: current state of an execution (details are in `events`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Run {
     pub id: RunId,
@@ -201,7 +201,7 @@ pub struct Run {
     pub created_at: DateTime<Utc>,
 }
 
-/// Réponse d'un run lancé : état du run + réponse du modèle + usage journalisé.
+/// Response of a launched run: run state + model answer + logged usage.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunResponse {
     pub run: Run,

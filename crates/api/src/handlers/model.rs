@@ -1,7 +1,7 @@
-//! Appel modèle direct (sans agent) via la gateway : `POST /api/v1/model/call`
-//! avec l'`id` du secret (qui porte le provider). La clé API est déchiffrée côté
-//! serveur dans la gateway, jamais côté client. L'appel est journalisé dans
-//! `events` (category `model`, type `call`) avec `provider` + `secret_id`.
+//! Direct model call (no agent) via the gateway: `POST /api/v1/model/call`
+//! with the `id` of the secret (which carries the provider). The API key is decrypted
+//! server-side in the gateway, never client-side. The call is logged in
+//! `events` (category `model`, type `call`) with `provider` + `secret_id`.
 
 use axum::{
     extract::{Extension, State},

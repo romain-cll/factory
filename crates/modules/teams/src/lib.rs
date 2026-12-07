@@ -1,6 +1,6 @@
-//! Module équipes (RBAC, workspaces multi-utilisateurs, secrets centralisés, quotas, audit).
-//! Activé uniquement par feature flag de licence. Jamais référencé depuis le cœur
-//! de l'app hors du point d'extension `crates/api/src/modules/` (appliqué par le linter xtask).
+//! Teams module (RBAC, multi-user workspaces, centralized secrets, quotas, audit).
+//! Enabled only by a license feature flag. Never referenced from the app core
+//! outside the extension point `crates/api/src/modules/` (enforced by the xtask linter).
 
 use shared::license::FeatureFlags;
 

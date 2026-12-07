@@ -1,4 +1,4 @@
-//! Label applicatif : texte secondaire aux couleurs du thème.
+//! App label: secondary text in theme colors.
 
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::{div, App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window};

@@ -1,9 +1,9 @@
--- Schéma `core` : déployé PARTOUT (instance métier selfhost ET serveur central).
--- Tables d'identité et de transport, sans tenant_id : la RLS filtre sur account_id.
--- La clé privée de signature des licences ne vit jamais ici (hors ligne, éditeur).
+-- Schema `core`: deployed EVERYWHERE (self-hosted business instance AND central server).
+-- Identity and transport tables, without tenant_id: RLS filters on account_id.
+-- The license signing private key never lives here (offline, publisher).
 
 
--- ── accounts : seule table d'identité, un compte peut avoir plusieurs workspaces ──
+-- ── accounts: the only identity table, one account can have several workspaces ──
 CREATE TABLE accounts (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     email       text NOT NULL UNIQUE,
@@ -12,7 +12,7 @@ CREATE TABLE accounts (
     archived_at timestamptz
 );
 
--- ── auth_codes : OTP email (envoyés via Resend, hashés en base) ────────────
+-- ── auth_codes: email OTP (sent via Resend, hashed in the DB) ────────────
 CREATE TABLE auth_codes (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     email       text NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE auth_codes (
 );
 CREATE INDEX idx_auth_codes_email ON auth_codes (email, expires_at DESC);
 
--- ── devices : un appareil lié à un compte, avec sa clé publique E2E ────────
+-- ── devices: a device linked to an account, with its E2E public key ────────
 CREATE TABLE devices (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     account_id  uuid NOT NULL REFERENCES accounts(id),
@@ -38,7 +38,7 @@ CREATE TABLE devices (
 );
 CREATE INDEX idx_devices_account ON devices (account_id);
 
--- ── sessions : session de connexion d'un device ─────────────────────────────
+-- ── sessions: login session of a device ─────────────────────────────
 CREATE TABLE sessions (
     id           uuid PRIMARY KEY DEFAULT uuidv7(),
     account_id   uuid NOT NULL REFERENCES accounts(id),
@@ -50,7 +50,7 @@ CREATE TABLE sessions (
 );
 CREATE INDEX idx_sessions_account ON sessions (account_id, revoked_at);
 
--- ── licenses : clé de licence signée (Ed25519), dormant tant qu'aucune n'est émise ──
+-- ── licenses: signed license key (Ed25519), dormant until one is issued ──
 CREATE TABLE licenses (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     holder      text NOT NULL,
@@ -62,7 +62,7 @@ CREATE TABLE licenses (
     revoked_at  timestamptz
 );
 
--- ── RLS core : filtre sur app.account, pas sur app.tenant ──────────────────
+-- ── core RLS: filters on app.account, not on app.tenant ──────────────────
 ALTER TABLE accounts  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE accounts  FORCE ROW LEVEL SECURITY;
 ALTER TABLE auth_codes ENABLE ROW LEVEL SECURITY;

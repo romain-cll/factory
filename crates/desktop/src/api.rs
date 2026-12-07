@@ -1,5 +1,5 @@
-//! Client HTTP vers l'API Factory (Axum). Le desktop ne parle jamais à Postgres directement :
-//! l'API est le seul moyen d'obtenir une connexion à la base.
+//! HTTP client for the Factory API (Axum). The desktop never talks to Postgres directly:
+//! the API is the only way to get a database connection.
 
 use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,7 +18,7 @@ use shared::{
 };
 use uuid::Uuid;
 
-/// Marge avant expiration du JWT déclenchçant un refresh proactif (le JWT dure 15 min).
+/// Margin before JWT expiration triggering a proactive refresh (the JWT lasts 15 min).
 const REFRESH_MARGIN_SECS: i64 = 120;
 
 fn now_secs() -> i64 {
@@ -80,9 +80,9 @@ impl ApiClient {
         }
     }
 
-    /// Refresh proactif avec single-flight : si le token expire bientôt, une seule
-    /// tâche fait le POST /auth/refresh (les autres attendent le lock puis constatent
-    /// que le token est frais grâce au double-check).
+    /// Proactive refresh with single-flight: if the token expires soon, a single
+    /// task performs the POST /auth/refresh (the others wait on the lock, then see
+    /// that the token is fresh thanks to the double-check).
     async fn ensure_fresh_token(&self) -> AppResult<()> {
         if !self.token_expiring_soon() {
             return Ok(());
@@ -94,21 +94,21 @@ impl ApiClient {
         self.refresh_access().await
     }
 
-    /// Refresh forcé (filet de sécurité sur 401) : idem mais sans le check préalable.
+    /// Forced refresh (safety net on 401): same, but without the prior check.
     async fn force_refresh(&self) -> AppResult<()> {
         let _guard = self.refresh_lock.lock().await;
         self.refresh_access().await
     }
 
-    /// Échange le refresh token contre un nouvel access token (session restaurée
-    /// au démarrage de l'app, ou après expiration du JWT).
+    /// Exchanges the refresh token for a new access token (session restored at app
+    /// startup, or after JWT expiration).
     pub async fn refresh_access(&self) -> AppResult<()> {
         let refresh_token = self
             .refresh_token
             .read()
             .ok()
             .and_then(|guard| guard.clone())
-            .ok_or_else(|| AppError::Unauthorized("pas de refresh token".to_string()))?;
+            .ok_or_else(|| AppError::Unauthorized("no refresh token".to_string()))?;
         let resp: RefreshResponse = self
             .post_public("/auth/refresh", &RefreshRequest { refresh_token })
             .await?;
@@ -280,9 +280,9 @@ impl ApiClient {
         Self::parse(resp).await
     }
 
-    /// Refresh proactif avant l'envoi (silencieux), puis envoi avec le bearer courant.
-    /// Filet de sécurité : sur un 401 (token expiré malgré la marge), refresh forcé
-    /// puis rejoue la requête une seule fois.
+    /// Proactive refresh before sending (silent), then send with the current bearer.
+    /// Safety net: on a 401 (token expired despite the margin), forced refresh
+    /// then replay the request exactly once.
     async fn send_json<R, F>(&self, build: F) -> AppResult<R>
     where
         R: DeserializeOwned,
@@ -292,7 +292,7 @@ impl ApiClient {
             if let Err(e) = self.ensure_fresh_token().await {
                 tracing::warn!(
                     error = %e,
-                    "refresh proactif échoué, la requête part avec l'ancien token"
+                    "proactive refresh failed, sending the request with the old token"
                 );
             }
         }
@@ -313,7 +313,7 @@ impl ApiClient {
         }
         if status == reqwest::StatusCode::NO_CONTENT {
             return serde_json::from_str("null")
-                .map_err(|e| AppError::Internal(format!("réponse 204 non désérialisable: {e}")));
+                .map_err(|e| AppError::Internal(format!("204 response not deserializable: {e}")));
         }
         resp.json::<R>().await.map_err(AppError::Http)
     }

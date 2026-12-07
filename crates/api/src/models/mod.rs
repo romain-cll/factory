@@ -1,8 +1,8 @@
-//! Passerelle modèles (gateway) : un registre de providers derrière le trait
-//! `ModelProvider`. Tout appel LLM passe par `Gateway::chat_for_key` — aucun code
-//! hors de ce module ne doit appeler un provider en direct (règle xtask
-//! `provider_isolation`). La clé API est référencée par l'`id` de sa ligne
-//! `secrets` (qui porte le `provider`), déchiffrée ici, jamais côté client.
+//! Model gateway: a registry of providers behind the `ModelProvider`
+//! trait. Every LLM call goes through `Gateway::chat_for_key` — no code
+//! outside this module may call a provider directly (xtask rule
+//! `provider_isolation`). The API key is referenced by the `id` of its
+//! `secrets` row (which carries the `provider`), decrypted here, never client-side.
 
 mod mistral;
 
@@ -19,9 +19,9 @@ use shared::error::{AppError, AppResult};
 use shared::model::{ChatMessage, ChatRequest, ChatResponse, DEFAULT_MAX_TOKENS};
 use shared::types::ProviderInfo;
 
-/// Capacités d'un provider. Le nom de la méthode du trait porte l'utilité
-/// (`chat`, demain `image`, `audio`…) : ajouter une capacité = ajouter une
-/// variante ici + une méthode sur le trait.
+/// Capabilities of a provider. The trait method name carries the use case
+/// (`chat`, tomorrow `image`, `audio`…): adding a capability = adding a
+/// variant here + a method on the trait.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     Chat,
@@ -36,18 +36,17 @@ impl Capability {
     }
 }
 
-/// Contrat d'un provider de modèles. Les DTOs sont neutres (`shared::model`) ;
-/// chaque provider mappe vers son propre format d'API.
+/// Contract of a model provider. DTOs are neutral (`shared::model`);
+/// each provider maps them to its own API format.
 pub trait ModelProvider: Send + Sync {
-    /// Identifiant stable, ex. `mistral`. C'est la valeur de `secrets.provider`.
+    /// Stable identifier, e.g. `mistral`. This is the value of `secrets.provider`.
     fn id(&self) -> &'static str;
-    /// Nom affiché.
+    /// Display name.
     fn name(&self) -> &'static str;
     fn capabilities(&self) -> &'static [Capability];
-    /// Catalogue des modèles (sans prix : les tarifs se consultent sur la page
-    /// officielle du provider).
+    /// Model catalog (no prices: check the provider's official pricing page).
     fn models(&self) -> &'static [&'static str];
-    /// Un tour de chat. `api_key` est la valeur déchiffrée du secret.
+    /// One chat turn. `api_key` is the decrypted value of the secret.
     fn chat<'a>(
         &'a self,
         http: &'a reqwest::Client,
@@ -56,14 +55,14 @@ pub trait ModelProvider: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = AppResult<ChatResponse>> + Send + 'a>>;
 }
 
-/// Résultat d'un appel via une clé enregistrée : la réponse + le provider effectivement
-/// utilisé (porté par la ligne `secrets`), pour le journal `events`.
+/// Result of a call via a stored key: the response + the provider actually
+/// used (carried by the `secrets` row), for the `events` log.
 pub struct ResolvedCall {
     pub provider: String,
     pub response: ChatResponse,
 }
 
-/// Registre des providers + point d'entrée unique des appels LLM.
+/// Provider registry + single entry point for LLM calls.
 #[derive(Clone)]
 pub struct Gateway {
     http: reqwest::Client,
@@ -82,7 +81,7 @@ impl Gateway {
         }
     }
 
-    /// Catalogue exposé par GET /api/v1/providers (liste déroulante du client).
+    /// Catalog exposed by GET /api/v1/providers (client dropdown).
     #[must_use]
     pub fn list(&self) -> Vec<ProviderInfo> {
         let mut out: Vec<ProviderInfo> = self
@@ -106,7 +105,7 @@ impl Gateway {
     pub fn provider(&self, id: &str) -> AppResult<Arc<dyn ModelProvider>> {
         self.providers.get(id).cloned().ok_or_else(|| {
             AppError::Validation(format!(
-                "provider inconnu « {id} » (catalogue: {})",
+                "unknown provider \"{id}\" (catalog: {})",
                 self.list()
                     .iter()
                     .map(|p| p.id.as_str())
@@ -116,8 +115,8 @@ impl Gateway {
         })
     }
 
-    /// Appel chat via une clé enregistrée : lit la ligne `secrets` par son `id`,
-    /// récupère son `provider`, déchiffre la clé API, route vers le provider.
+    /// Chat call via a stored key: reads the `secrets` row by its `id`,
+    /// gets its `provider`, decrypts the API key, routes to the provider.
     pub async fn chat_for_key(
         &self,
         pool: &PgPool,
@@ -138,11 +137,11 @@ impl Gateway {
         .fetch_optional(pool)
         .await
         .map_err(AppError::Database)?
-        .ok_or_else(|| AppError::NotFound(format!("clé {key_id} introuvable")))?;
+        .ok_or_else(|| AppError::NotFound(format!("key {key_id} not found")))?;
 
         let provider = self.provider(&row.provider)?;
         let api_key = String::from_utf8(crypto::decrypt(&row.ciphertext, master_key)?)
-            .map_err(|_| AppError::Crypto("la clé enregistrée n'est pas de l'UTF-8".into()))?;
+            .map_err(|_| AppError::Crypto("the stored key is not valid UTF-8".into()))?;
 
         let model_name = match model {
             Some(m) => {
@@ -150,7 +149,7 @@ impl Gateway {
                     m
                 } else {
                     return Err(AppError::Validation(format!(
-                        "modèle « {m} » inconnu pour le provider « {} » (catalogue: {})",
+                        "unknown model \"{m}\" for provider \"{}\" (catalog: {})",
                         row.provider,
                         provider.models().join(", ")
                     )));
@@ -243,7 +242,7 @@ mod tests {
         assert_eq!(list[0].id, "fake");
         assert_eq!(list[0].capabilities, vec!["chat".to_string()]);
         assert_eq!(list[0].models, vec!["fake-1".to_string()]);
-        assert!(!serde_json::to_string(&list[0]).unwrap().contains("prix"));
+        assert!(!serde_json::to_string(&list[0]).unwrap().contains("price"));
     }
 
     #[tokio::test]
@@ -254,7 +253,7 @@ mod tests {
             model: "fake-1".to_string(),
             messages: vec![ChatMessage {
                 role: "user".to_string(),
-                content: "salut".to_string(),
+                content: "hello".to_string(),
             }],
             max_tokens: 16,
         };

@@ -50,7 +50,7 @@ pub async fn get_group(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::NotFound(format!("groupe {id} introuvable")))?;
+    .ok_or_else(|| AppError::NotFound(format!("group {id} not found")))?;
     Ok(Json(group))
 }
 
@@ -64,7 +64,7 @@ pub async fn create_group(
         .map_err(|e| AppError::Validation(e.to_string()))?;
     if !matches!(payload.visibility.as_str(), "shared" | "isolated") {
         return Err(AppError::Validation(
-            "visibility doit être shared ou isolated".to_string(),
+            "visibility must be shared or isolated".to_string(),
         ));
     }
 

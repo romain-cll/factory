@@ -1,5 +1,5 @@
-//! Secrets chiffrés (clés provider) : écriture avec provider choisi dans le catalogue,
-//! liste (id + provider, jamais la valeur), suppression par id. Niveau workspace.
+//! Encrypted secrets (provider keys): write with a provider picked from the catalog,
+//! list (id + provider, never the value), delete by id. Workspace level.
 
 use axum::{
     extract::{Extension, Path, State},
@@ -73,7 +73,7 @@ pub async fn delete_secret(
     .map_err(AppError::Database)?;
 
     if result.rows_affected() == 0 {
-        return Err(AppError::NotFound(format!("clé {id} introuvable")));
+        return Err(AppError::NotFound(format!("key {id} not found")));
     }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -1,5 +1,5 @@
-//! Envoi d'emails transactionnels (OTP) via une interface remplaçable.
-//! Implémentation bêta : Resend (clé API via `RESEND_API_KEY`). Pas de SMTP à maintenir.
+//! Sending transactional emails (OTP) through a replaceable interface.
+//! Beta implementation: Resend (API key via `RESEND_API_KEY`). No SMTP to maintain.
 
 use shared::error::{AppError, AppResult};
 
@@ -40,8 +40,8 @@ impl EmailSender for ResendSender {
             let body = serde_json::json!({
                 "from": self.from,
                 "to": [to],
-                "subject": "Votre code de connexion Factory",
-                "text": format!("Votre code de connexion est : {code}\nIl expire dans 10 minutes."),
+                "subject": "Your Factory login code",
+                "text": format!("Your login code is: {code}\nIt expires in 10 minutes."),
             });
             let resp = self
                 .http
@@ -57,7 +57,7 @@ impl EmailSender for ResendSender {
                 let status = resp.status();
                 let text = resp.text().await.unwrap_or_default();
                 Err(AppError::Internal(format!(
-                    "resend a renvoyé {status}: {text}"
+                    "resend returned {status}: {text}"
                 )))
             }
         })
@@ -73,7 +73,7 @@ impl EmailSender for LogSender {
         code: &'a str,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<()>> + Send + 'a>> {
         Box::pin(async move {
-            tracing::info!(to, code, "OTP (mode log, pas d'envoi réel)");
+            tracing::info!(to, code, "OTP (log mode, not actually sent)");
             Ok(())
         })
     }

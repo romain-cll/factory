@@ -2,13 +2,13 @@ use std::{fs, path::Path};
 
 use crate::collect_rs_files;
 
-/// Seul ce crate a le droit d'importer `gpui_kit` et d'écrire des literals `px`/`rgb` (thème).
+/// Only this crate may import `gpui_kit` and write raw `px`/`rgb` literals (theme).
 const DESIGN_CRATE: &str = "app-design";
 
-/// xtask est de l'outillage, jamais de l'UI : exclu pour éviter l'auto-détection.
+/// xtask is tooling, never UI: excluded to avoid self-detection.
 const TOOLING_CRATE: &str = "xtask";
 
-/// R1 : aucun accès direct à gpui-kit / gpui hors du design system.
+/// R1: no direct access to gpui-kit / gpui outside the design system.
 const FORBIDDEN_IMPORTS: &[&str] = &[
     "gpui_kit",
     "gpui_component",
@@ -17,7 +17,7 @@ const FORBIDDEN_IMPORTS: &[&str] = &[
     "gpui::",
 ];
 
-/// R4 : aucune valeur `px`/couleur raw hors du design system (helpers `rem` + `cx.theme()`).
+/// R4: no raw `px`/color values outside the design system (`rem` helpers + `cx.theme()`).
 const FORBIDDEN_LITERALS: &[&str] = &["px(", "rgb(", "rgba(", "hsla("];
 
 pub fn run(root: &Path) -> Result<(), usize> {
@@ -42,7 +42,7 @@ pub fn run(root: &Path) -> Result<(), usize> {
             for pattern in FORBIDDEN_IMPORTS {
                 if line.contains(pattern) {
                     eprintln!(
-                        "{}:{}: règle R1 : `{pattern}` interdit hors de crates/{DESIGN_CRATE} (passer par app_design)",
+                        "{}:{}: rule R1: `{pattern}` forbidden outside crates/{DESIGN_CRATE} (go through app_design)",
                         file.display(),
                         lineno + 1
                     );
@@ -52,7 +52,7 @@ pub fn run(root: &Path) -> Result<(), usize> {
             for pattern in FORBIDDEN_LITERALS {
                 if line.contains(pattern) {
                     eprintln!(
-                        "{}:{}: règle R4 : literal `{pattern}` interdit hors de crates/{DESIGN_CRATE} (utiliser cx.theme() ou les helpers rem)",
+                        "{}:{}: rule R4: literal `{pattern}` forbidden outside crates/{DESIGN_CRATE} (use cx.theme() or the rem helpers)",
                         file.display(),
                         lineno + 1
                     );

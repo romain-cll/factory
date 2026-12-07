@@ -1,5 +1,5 @@
-//! Factory API — serveur Axum + Tokio, exécutable sur macOS / Linux / Windows.
-//! Peut tourner embarqué dans le desktop ou standalone (Docker / VPS).
+//! Factory API — Axum + Tokio server, runs on macOS / Linux / Windows.
+//! Can run embedded in the desktop app or standalone (Docker / VPS).
 
 mod auth;
 mod config;
@@ -25,19 +25,19 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let cfg = config::Config::load()?;
-    tracing::info!(host = %cfg.host, port = cfg.port, "configuration chargée");
+    tracing::info!(host = %cfg.host, port = cfg.port, "configuration loaded");
 
     tracing::info!(
         teams_active = modules::teams_active(),
         enterprise_active = modules::enterprise_active(),
-        "feature flags chargés (aucune licence émise = tout gratuit)"
+        "feature flags loaded (no license issued = everything free)"
     );
 
     let pool = db::connect(&cfg.database_url).await?;
-    tracing::info!("pool Postgres prêt");
+    tracing::info!("Postgres pool ready");
 
     sqlx::migrate!("../../migrations").run(&pool).await?;
-    tracing::info!("migrations appliquées (core < 1000, metier >= 1000)");
+    tracing::info!("migrations applied (core < 1000, business >= 1000)");
 
     let access_secret = std::env::var("FACTORY_ACCESS_TOKEN_SECRET")
         .unwrap_or_else(|_| "dev-only-access-secret-change-me".to_string());
@@ -45,7 +45,7 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "dev-only-pepper-change-me".to_string());
     let master_key_hex = std::env::var("FACTORY_SECRETS_MASTER_KEY").unwrap_or_else(|_| {
         tracing::warn!(
-            "FACTORY_SECRETS_MASTER_KEY absente : clé maîtresse de dev, ne pas utiliser en production"
+            "FACTORY_SECRETS_MASTER_KEY missing: dev master key, do not use in production"
         );
         "0".repeat(64)
     });
@@ -56,7 +56,7 @@ async fn main() -> anyhow::Result<()> {
     let app = routes::router(pool, email_sender, access_secret, hash_pepper, master_key);
 
     let addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port).parse()?;
-    tracing::info!(%addr, "API Factory démarrée");
+    tracing::info!(%addr, "Factory API started");
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
@@ -71,7 +71,7 @@ fn build_email_sender() -> std::sync::Arc<dyn auth::EmailSender> {
         let to_override = std::env::var("RESEND_TO_OVERRIDE").ok();
         std::sync::Arc::new(auth::ResendSender::new(key, from, to_override))
     } else {
-        tracing::warn!("RESEND_API_KEY absente : les OTP ne sont pas envoyés (mode log)");
+        tracing::warn!("RESEND_API_KEY missing: OTPs are not sent (log mode)");
         std::sync::Arc::new(auth::LogSender)
     }
 }

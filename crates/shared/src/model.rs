@@ -1,18 +1,18 @@
-//! Contrat neutre d'appel aux modèles (provider-agnostique) : c'est ce que voit le
-//! trait `ModelProvider` côté API. Le client ne voit que l'HTTP (`ModelCallRequest`).
-//! La clé provider est référencée par l'`id` du secret en base, jamais par sa valeur.
-//! Journal `events` (category `model`, type `call`) : usage, coût estimé, latence,
-//! `provider` et `secret_id` — jamais le prompt ni la réponse.
+//! Neutral model-call contract (provider-agnostic): this is what the `ModelProvider`
+//! trait sees on the API side. The client only sees HTTP (`ModelCallRequest`).
+//! The provider key is referenced by the `id` of the secret in the database, never by its value.
+//! `events` log (category `model`, type `call`): usage, estimated cost, latency,
+//! `provider` and `secret_id` — never the prompt or the response.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use validator::Validate;
 
-/// Modèle par défaut quand la requête n'en précise pas (premier du catalogue provider).
+/// Default model when the request does not specify one (first in the provider catalog).
 pub const DEFAULT_MAX_TOKENS: u32 = 1024;
 
-/// Appel manuel au modèle (HTTP). `key` = id du secret ; `model` = nom du modèle
-/// chez le provider de cette clé (ex. `mistral-small-latest`), défaut = premier du catalogue.
+/// Manual model call (HTTP). `key` = secret id; `model` = model name at the provider
+/// of this key (e.g. `mistral-small-latest`), default = first in the catalog.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct ModelCallRequest {
     pub key: Uuid,
@@ -22,14 +22,14 @@ pub struct ModelCallRequest {
     pub prompt: String,
 }
 
-/// Un message de chat, neutre (rôle + contenu).
+/// A chat message, neutral (role + content).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
 }
 
-/// Requête neutre vers n'importe quel provider chat.
+/// Neutral request to any chat provider.
 #[derive(Debug, Clone, Serialize)]
 pub struct ChatRequest {
     pub model: String,
@@ -37,9 +37,9 @@ pub struct ChatRequest {
     pub max_tokens: u32,
 }
 
-/// Réponse neutre d'un provider chat. `cost_eur` n'est jamais affiché dans l'`UI`
-/// (tarifs indicatifs) : il sert uniquement au journal `events` et aux futurs
-/// disjoncteurs par clé.
+/// Neutral response from a chat provider. `cost_eur` is never displayed in the `UI`
+/// (indicative pricing): it is used only for the `events` log and for future
+/// per-key circuit breakers.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatResponse {
     pub model: String,
@@ -51,8 +51,8 @@ pub struct ChatResponse {
     pub latency_ms: u64,
 }
 
-/// Prix indicatifs en EUR par million de tokens (entrée, sortie), réservés au calcul
-/// interne du coût journalisé. Ne jamais exposer dans l'UI ni l'API publique.
+/// Indicative prices in EUR per million tokens (input, output), reserved for the
+/// internal computation of the logged cost. Never expose in the UI or the public API.
 fn pricing_eur_per_million(model: &str) -> Option<(f64, f64)> {
     match model {
         "mistral-small-latest" => Some((0.15, 0.60)),
@@ -62,7 +62,7 @@ fn pricing_eur_per_million(model: &str) -> Option<(f64, f64)> {
     }
 }
 
-/// Coût estimé en EUR d'un appel (journal uniquement). `None` si tarif inconnu.
+/// Estimated cost in EUR of a call (logging only). `None` if pricing is unknown.
 #[must_use]
 pub fn cost_eur(model: &str, prompt_tokens: u32, completion_tokens: u32) -> Option<f64> {
     let (input_eur, output_eur) = pricing_eur_per_million(model)?;
@@ -72,8 +72,8 @@ pub fn cost_eur(model: &str, prompt_tokens: u32, completion_tokens: u32) -> Opti
     )
 }
 
-/// Construit les messages d'un run d'agent : mission en `system`, input en `user`.
-/// Une mission vide n'envoie pas de message system.
+/// Builds the messages of an agent run: mission in `system`, input in `user`.
+/// An empty mission sends no system message.
 #[must_use]
 pub fn build_agent_messages(mission: &str, input: &str) -> Vec<ChatMessage> {
     let mut messages = Vec::new();
@@ -90,8 +90,8 @@ pub fn build_agent_messages(mission: &str, input: &str) -> Vec<ChatMessage> {
     messages
 }
 
-/// `data` jsonb de l'event `model.call`. Ne contient jamais le prompt ni la réponse.
-/// `provider` et `secret_id` sont ajoutés par l'appelant (handler).
+/// `data` jsonb of the `model.call` event. Never contains the prompt or the response.
+/// `provider` and `secret_id` are added by the caller (handler).
 #[must_use]
 pub fn model_call_event_data(resp: &ChatResponse) -> serde_json::Value {
     serde_json::json!({
@@ -113,7 +113,7 @@ mod tests {
     fn sample_response() -> ChatResponse {
         ChatResponse {
             model: "mistral-small-latest".to_string(),
-            content: "bonjour".to_string(),
+            content: "hello".to_string(),
             prompt_tokens: 1_000_000,
             completion_tokens: 500_000,
             total_tokens: 1_500_000,
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn cost_modele_inconnu_est_none() {
-        assert!(cost_eur("modele-inconnu", 10, 10).is_none());
+        assert!(cost_eur("unknown-model", 10, 10).is_none());
     }
 
     #[test]
@@ -141,17 +141,17 @@ mod tests {
 
     #[test]
     fn agent_messages_ont_mission_en_system_et_input_en_user() {
-        let messages = build_agent_messages("Tu es un agent de veille.", "résume ceci");
+        let messages = build_agent_messages("You are a monitoring agent.", "summarize this");
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].role, "system");
-        assert_eq!(messages[0].content, "Tu es un agent de veille.");
+        assert_eq!(messages[0].content, "You are a monitoring agent.");
         assert_eq!(messages[1].role, "user");
-        assert_eq!(messages[1].content, "résume ceci");
+        assert_eq!(messages[1].content, "summarize this");
     }
 
     #[test]
     fn agent_messages_sans_mission() {
-        let messages = build_agent_messages("   ", "salut");
+        let messages = build_agent_messages("   ", "hi");
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].role, "user");
     }
@@ -159,10 +159,10 @@ mod tests {
     #[test]
     fn event_data_ne_contient_ni_prompt_ni_reponse() {
         let mut resp = sample_response();
-        resp.content = "CONTENU_SECRET_DE_LA_REPONSE".to_string();
+        resp.content = "SECRET_RESPONSE_CONTENT".to_string();
         let data = model_call_event_data(&resp);
         let serialized = data.to_string();
-        assert!(!serialized.contains("CONTENU_SECRET_DE_LA_REPONSE"));
+        assert!(!serialized.contains("SECRET_RESPONSE_CONTENT"));
         assert_eq!(data["model"], "mistral-small-latest");
         assert_eq!(data["usage"]["total_tokens"], 1_500_000);
         assert_eq!(data["latency_ms"], 42);

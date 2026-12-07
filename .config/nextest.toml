@@ -1,7 +1,7 @@
-# nextest : tests de logique métier uniquement (shared, api).
-# Jamais de tests d'UI : le crate desktop est exclu de la suite de tests.
+# nextest: business logic tests only (shared, api).
+# Never UI tests: the desktop crate is excluded from the test suite.
 [profile.default]
 fail-fast = true
 
-# Les tests sont les seuls endroits où unwrap/expect/panic sont autorisés
-# (voir aussi clippy.toml : allow-unwrap-in-tests, etc.)
+# Tests are the only places where unwrap/expect/panic are allowed
+# (see also clippy.toml: allow-unwrap-in-tests, etc.)

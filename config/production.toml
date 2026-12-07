@@ -1,4 +1,4 @@
-# Overrides pour le déploiement (Docker sur PC maison, puis VPS).
-# L'URL de la base vient des variables d'environnement : FACTORY__DATABASE_URL
+# Overrides for deployment (Docker on home PC, then VPS).
+# The database URL comes from environment variables: FACTORY__DATABASE_URL
 host = "0.0.0.0"
 port = 8080

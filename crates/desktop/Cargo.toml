@@ -21,8 +21,8 @@ uuid.workspace = true
 chrono.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# Sur macOS, GPUI s'appuie sur Metal ; aucune dépendance supplémentaire requise
-# au-delà des frameworks système (Xcode Command Line Tools).
+# On macOS, GPUI relies on Metal; no additional dependency required
+# beyond the system frameworks (Xcode Command Line Tools).
 
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-//! Bouton applicatif : wrapper typé de `Button` (gpui-kit).
+//! App button: typed wrapper around `Button` (gpui-kit).
 
 use std::rc::Rc;
 

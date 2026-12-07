@@ -1,7 +1,7 @@
-//! Tâches maison du monorepo, invoquées via `cargo xtask <commande>`.
+//! In-house tasks of the monorepo, invoked via `cargo xtask <command>`.
 //!
-//! - `cargo xtask check`         : fmt --check + clippy -D warnings + no-comments + nextest (CI locale)
-//! - `cargo xtask lint-comments` : uniquement le linter anti-commentaires
+//! - `cargo xtask check`         : fmt --check + clippy -D warnings + no-comments + nextest (local CI)
+//! - `cargo xtask lint-comments` : only the anti-comment linter
 
 use std::{
     env, fs,
@@ -10,6 +10,7 @@ use std::{
 };
 
 mod conventional_commit;
+mod english_only;
 mod module_isolation;
 mod no_comments;
 mod provider_isolation;
@@ -23,14 +24,14 @@ fn main() -> ExitCode {
         "lint-comments" => match no_comments::run(&workspace_root()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(n) => {
-                eprintln!("{n} commentaire(s) interdit(s) — seuls /// et //! sont autorisés");
+                eprintln!("{n} forbidden comment(s) — only /// and //! are allowed");
                 ExitCode::FAILURE
             }
         },
         "check" => run_check(),
         "lint-commit" => {
             let Some(path) = args.get(1) else {
-                eprintln!("usage: cargo xtask lint-commit <fichier-message>");
+                eprintln!("usage: cargo xtask lint-commit <message-file>");
                 return ExitCode::FAILURE;
             };
             match std::fs::read_to_string(path)
@@ -39,13 +40,13 @@ fn main() -> ExitCode {
             {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("commit refusé : {e}");
+                    eprintln!("commit rejected: {e}");
                     ExitCode::FAILURE
                 }
             }
         }
         other => {
-            eprintln!("usage: cargo xtask [check|lint-comments|lint-commit]  (reçu: {other})");
+            eprintln!("usage: cargo xtask [check|lint-comments|lint-commit]  (received: {other})");
             ExitCode::FAILURE
         }
     }
@@ -55,7 +56,7 @@ fn workspace_root() -> PathBuf {
     let cwd = match env::current_dir() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("cwd illisible: {e}");
+            eprintln!("unreadable cwd: {e}");
             return PathBuf::from(".");
         }
     };
@@ -74,7 +75,7 @@ fn run(cmd: &str, args: &[&str]) -> bool {
     match std::process::Command::new(cmd).args(args).status() {
         Ok(s) if s.success() => true,
         _ => {
-            eprintln!("ÉCHEC: {cmd} {}", args.join(" "));
+            eprintln!("FAILED: {cmd} {}", args.join(" "));
             false
         }
     }
@@ -122,16 +123,19 @@ fn run_check() -> ExitCode {
     if provider_isolation::run(&root).is_err() {
         ok = false;
     }
+    if english_only::run(&root).is_err() {
+        ok = false;
+    }
     ok &= run(
         "cargo",
         &["nextest", "run", "-p", "shared", "-p", "api", "-p", "xtask"],
     );
 
     if ok {
-        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + provider-isolation + nextest shared/api/xtask)");
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + provider-isolation + english-only + nextest shared/api/xtask)");
         ExitCode::SUCCESS
     } else {
-        eprintln!("xtask check: ÉCHEC");
+        eprintln!("xtask check: FAILED");
         ExitCode::FAILURE
     }
 }

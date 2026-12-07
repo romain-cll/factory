@@ -1,82 +1,82 @@
 # Factory
 
-Orchestrateur d'agents IA autonomes qui tournent 24 h/24. Monorepo Rust (Cargo workspace) + mobile React Native (V1).
+Orchestrator of autonomous AI agents that run 24/7. Rust monorepo (Cargo workspace) + mobile React Native (V1).
 
-Design : [docs/priorisation.md](docs/priorisation.md) (ordre de construction) et [docs/modele-de-donnees.md](docs/modele-de-donnees.md) (MCD complet).
+Design: [docs/priorisation.md](docs/priorisation.md) (build order) and [docs/modele-de-donnees.md](docs/modele-de-donnees.md) (full data model).
 
 ## Architecture
 
 ```
 factory/
-├── Cargo.toml            # workspace Cargo (3 crates + deps partagées)
+├── Cargo.toml            # Cargo workspace (3 crates + shared deps)
 ├── crates/
-│   ├── api/              # Serveur HTTP — Axum + Tokio + sqlx (Postgres)
-│   │                     # Tourne embarqué dans le desktop OU en Docker/VPS
-│   ├── desktop/          # Client lourd — Rust + GPUI (rendu GPU natif)
+│   ├── api/              # HTTP server — Axum + Tokio + sqlx (Postgres)
+│   │                     # Runs embedded in the desktop OR in Docker/VPS
+│   ├── desktop/          # Heavy client — Rust + GPUI (native GPU rendering)
 │   │                     # macOS / Linux / Windows
-│   └── shared/           # Types métier + erreurs typées (thiserror), commun api/desktop
-├── migrations/           # Migrations sqlx (RLS, boîte noire, etc.)
-├── .sqlx/                # Requêtes vérifiées offline (cargo sqlx prepare)
-├── config/               # default.toml + {env}.toml + local.toml (git-ignoré)
-├── mobile/               # React Native (Expo) — V1, pas la bêta
-├── docker-compose.yml    # Postgres + API, identique local et VPS
-└── Dockerfile            # image de l'API
+│   └── shared/           # Business types + typed errors (thiserror), shared by api/desktop
+├── migrations/           # sqlx migrations (RLS, black box, etc.)
+├── .sqlx/                # Offline-verified queries (cargo sqlx prepare)
+├── config/               # default.toml + {env}.toml + local.toml (git-ignored)
+├── mobile/               # React Native (Expo) — V1, not the beta
+├── docker-compose.yml    # Postgres + API, identical local and VPS
+└── Dockerfile            # API image
 ```
 
-Règles de code : `cargo clippy -- -D warnings` bloquant, pas de `unwrap()` hors tests, toute donnée entrante validée par serde, erreurs typées (`thiserror`), `cargo fmt` obligatoire.
+Code rules: `cargo clippy -- -D warnings` blocking, no `unwrap()` outside tests, all incoming data validated with serde, typed errors (`thiserror`), `cargo fmt` mandatory.
 
-## Prérequis
+## Prerequisites
 
 ```bash
-# Rust (déjà fait) + composants
+# Rust (already done) + components
 rustup component add clippy rustfmt
 cargo install sqlx-cli --no-default-features --features postgres
 cargo install cargo-watch
 
-# Sur macOS, GPUI exige le Metal Toolchain d'Xcode
+# On macOS, GPUI requires the Xcode Metal Toolchain
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-## Démarrage en local
+## Local setup
 
 ```bash
-# 1. Postgres (Docker) — exposé sur 127.0.0.1:5433
-#    (5432 est déjà pris par un autre Postgres local sur cette machine)
-docker compose up -d postgres     # Postgres 18 (port 5434, lu depuis .env)
-# Les variables du .env sont exportées automatiquement dans le shell grâce à direnv
-# (brew install direnv, hook zsh, `direnv allow` à la racine — déjà fait ici)
+# 1. Postgres (Docker) — exposed on 127.0.0.1:5433
+#    (5432 is already taken by another local Postgres on this machine)
+docker compose up -d postgres     # Postgres 18 (port 5434, read from .env)
+# The .env variables are exported automatically into the shell thanks to direnv
+# (brew install direnv, zsh hook, `direnv allow` at the root — already done here)
 
-# 2. Base + migrations
+# 2. Database + migrations
 sqlx database create
 sqlx migrate run
 
-# 3. API (http://127.0.0.1:8080) — dans un terminal
-cargo run -p api                  # DATABASE_URL est déjà dans l'environnement (direnv)
+# 3. API (http://127.0.0.1:8080) — in one terminal
+cargo run -p api                  # DATABASE_URL is already in the environment (direnv)
 
-# 4. Desktop (GPUI) — dans un autre terminal
+# 4. Desktop (GPUI) — in another terminal
 cargo run -p desktop
 ```
 
-Sans base disponible à la compilation, utiliser le mode offline sqlx :
-`SQLX_OFFLINE=true cargo check` (les requêtes sont dans `.sqlx/`).
+Without a database available at compile time, use sqlx offline mode:
+`SQLX_OFFLINE=true cargo check` (queries are in `.sqlx/`).
 
-## Commandes utiles
+## Useful commands
 
 ```bash
-cargo check --workspace                        # compile check rapide
-SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings   # lint bloquant
-cargo fmt --all                                # formatage
-cargo watch -x run -p api                      # reload auto pendant le dev
-cargo sqlx prepare --workspace                 # régénère .sqlx/ après une migration
+cargo check --workspace                        # quick compile check
+SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings   # blocking lint
+cargo fmt --all                                # formatting
+cargo watch -x run -p api                      # auto reload during dev
+cargo sqlx prepare --workspace                 # regenerate .sqlx/ after a migration
 ```
 
-## Déploiement (identique local → VPS)
+## Deployment (identical local → VPS)
 
 ```bash
 docker compose up -d           # Postgres + API
 ```
 
-En bêta, rien n'est exposé sur internet : accès via **Tailscale**. Déménager de PC → VPS = copier la base Postgres et relancer. La config vient de `config/*.toml` + variables `FACTORY__*` (ex: `FACTORY__DATABASE_URL`).
+In beta, nothing is exposed to the internet: access via **Tailscale**. Moving from PC → VPS = copy the Postgres database and relaunch. Config comes from `config/*.toml` + `FACTORY__*` variables (e.g. `FACTORY__DATABASE_URL`).
 
 ## Cross-compilation (macOS → Linux/Windows)
 

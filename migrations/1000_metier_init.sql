@@ -1,12 +1,12 @@
--- Factory — schéma initial (V1)
--- Modèle SaaS multi-clients : chaque ligne porte tenant_id + group_id.
--- RLS (Row Level Security) avec FORCE ROW LEVEL SECURITY sur toutes les tables.
--- L'app se connecte avec un rôle ordinaire (ni propriétaire ni superuser).
--- Chaque transaction déclare : set_config('app.tenant', …, true) et
--- set_config('app.groupe', …, true). Sans groupe déclaré, rien n'est visible.
+-- Factory — initial schema (V1)
+-- Multi-client SaaS model: every row carries tenant_id + group_id.
+-- RLS (Row Level Security) with FORCE ROW LEVEL SECURITY on all tables.
+-- The app connects with an ordinary role (neither owner nor superuser).
+-- Each transaction declares: set_config('app.tenant', …, true) and
+-- set_config('app.groupe', …, true). Without a declared group, nothing is visible.
 
 
--- ── tenants (comptes) ──────────────────────────────────────────────────────
+-- ── tenants (accounts) ──────────────────────────────────────────────────────
 CREATE TABLE tenants (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     name        text NOT NULL,
@@ -14,12 +14,12 @@ CREATE TABLE tenants (
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- ── groups : frontière de partage des données ─────────────────────────────
+-- ── groups: data sharing boundary ─────────────────────────────
 CREATE TABLE groups (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     tenant_id   uuid NOT NULL REFERENCES tenants(id),
     name        text NOT NULL,
-    isolated    boolean NOT NULL DEFAULT false,  -- groupe isolé : aucun agent d'un autre groupe n'y accède
+    isolated    boolean NOT NULL DEFAULT false,  -- isolated group: no agent from another group can access it
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
@@ -32,33 +32,33 @@ CREATE TABLE agents (
     group_id        uuid NOT NULL REFERENCES groups(id),
     name            text NOT NULL,
     mission         text NOT NULL,
-    model           text,          -- cascade : global → groupe → agent → workflow → étape
-    fallback_model  text,          -- modèle de secours en cas de panne
+    model           text,          -- cascade: global → group → agent → workflow → step
+    fallback_model  text,          -- fallback model in case of outage
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_agents_tenant_group ON agents (tenant_id, group_id);
 
--- ── workflows (un agent en a plusieurs, ou aucun) ─────────────────────────
+-- ── workflows (an agent has several, or none) ─────────────────────────
 CREATE TABLE workflows (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     tenant_id   uuid NOT NULL REFERENCES tenants(id),
     agent_id    uuid NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
     name        text NOT NULL,
     description text NOT NULL DEFAULT '',
-    schema      jsonb NOT NULL DEFAULT '{}'::jsonb,  -- schéma lisible construit par l'agent bâtisseur
+    schema      jsonb NOT NULL DEFAULT '{}'::jsonb,  -- human-readable schema built by the builder agent
     model       text,
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_workflows_tenant ON workflows (tenant_id, agent_id);
 
--- ── boîte noire : journal global, append-only ──────────────────────────────
--- Le rôle de l'app n'a PAS le droit UPDATE/DELETE sur cette table.
--- Aucun secret n'y est jamais écrit (masquage avant écriture).
+-- ── black box: global log, append-only ──────────────────────────────
+-- The app role is NOT allowed UPDATE/DELETE on this table.
+-- No secret is ever written there (masked before writing).
 CREATE TABLE black_box (
     id          bigserial PRIMARY KEY,
-    agent_id    uuid REFERENCES agents(id),  -- archivé, pas effacé, pour garder les liaisons
+    agent_id    uuid REFERENCES agents(id),  -- archived, not deleted, to preserve relations
     model       text,
     tokens_in   integer,
     tokens_out  integer,
@@ -80,9 +80,9 @@ ALTER TABLE workflows FORCE ROW LEVEL SECURITY;
 ALTER TABLE black_box ENABLE ROW LEVEL SECURITY;
 ALTER TABLE black_box FORCE ROW LEVEL SECURITY;
 
--- Lecture : son propre tenant, et son groupe si un groupe est déclaré.
--- Sans app.groupe déclaré, rien n'est visible (échec fermé).
--- Écriture : son propre groupe seulement.
+-- Read: own tenant, and own group if a group is declared.
+-- Without app.groupe declared, nothing is visible (fail closed).
+-- Write: own group only.
 
 CREATE POLICY groups_select ON groups FOR SELECT
     USING (tenant_id::text = current_setting('app.tenant', true));
@@ -125,4 +125,4 @@ CREATE POLICY black_box_select ON black_box FOR SELECT
         )
     );
 CREATE POLICY black_box_insert ON black_box FOR INSERT
-    WITH CHECK (true);  -- append-only : l'insert est autorisé, update/delete non
+    WITH CHECK (true);  -- append-only: insert is allowed, update/delete is not

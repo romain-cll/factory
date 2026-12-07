@@ -1,6 +1,6 @@
-//! Runs d'agents (jalon 2 : un agent qui tourne seul). Un run est une ligne de la
-//! table `runs` (état), journalisée dans `events` (category `run` + `model`) avec
-//! `run_id` et `actor_agent_id`. Le détail (prompt, réponse) reste hors du journal.
+//! Agent runs (milestone 2: an agent running on its own). A run is a row in the
+//! `runs` table (state), logged in `events` (category `run` + `model`) with
+//! `run_id` and `actor_agent_id`. The details (prompt, response) stay out of the log.
 
 use axum::{
     extract::{Extension, Path, State},
@@ -39,7 +39,7 @@ pub async fn create_run(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::NotFound(format!("agent {agent_id} introuvable")))?;
+    .ok_or_else(|| AppError::NotFound(format!("agent {agent_id} not found")))?;
 
     let run = sqlx::query_as!(
         Run,
@@ -189,7 +189,7 @@ pub async fn get_run(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::NotFound(format!("run {id} introuvable")))?;
+    .ok_or_else(|| AppError::NotFound(format!("run {id} not found")))?;
     Ok(Json(run))
 }
 

@@ -1,7 +1,7 @@
--- Schéma métier V2 (propre) : remplace le brouillon 1000 (base de dev vide de données).
--- Aligné MCD : workspaces (= tenant_id), workspace_members, groups.visibility,
--- events partitionnée par mois, settings/secrets en cascade, agents version simple.
--- `workflows`, `configs`, `triggers`, `runs`, `channels`, `memories` : reportés (voir MCD).
+-- Business schema V2 (clean): replaces draft 1000 (dev DB empty of data).
+-- Aligned with the data model: workspaces (= tenant_id), workspace_members, groups.visibility,
+-- events partitioned by month, settings/secrets in cascade, agents simple version.
+-- `workflows`, `configs`, `triggers`, `runs`, `channels`, `memories`: deferred (see data model).
 
 DROP TABLE IF EXISTS black_box CASCADE;
 DROP TABLE IF EXISTS workflows CASCADE;
@@ -9,7 +9,7 @@ DROP TABLE IF EXISTS agents CASCADE;
 DROP TABLE IF EXISTS groups CASCADE;
 DROP TABLE IF EXISTS tenants CASCADE;
 
--- ── workspaces : le tenant, id = tenant_id porté partout ───────────────────
+-- ── workspaces: the tenant, id = tenant_id carried everywhere ───────────────────
 CREATE TABLE workspaces (
     id          uuid PRIMARY KEY DEFAULT uuidv7(),
     name        text NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE workspaces (
     archived_at timestamptz
 );
 
--- ── workspace_members : liaison compte ↔ workspace (owner seul en bêta) ────
+-- ── workspace_members: account ↔ workspace link (owner only in beta) ────
 CREATE TABLE workspace_members (
     tenant_id   uuid NOT NULL REFERENCES workspaces(id),
     account_id  uuid NOT NULL REFERENCES accounts(id),
@@ -27,7 +27,7 @@ CREATE TABLE workspace_members (
     PRIMARY KEY (tenant_id, account_id)
 );
 
--- ── groups : frontière de partage, visibility shared|isolated ──────────────
+-- ── groups: sharing boundary, visibility shared|isolated ──────────────
 CREATE TABLE groups (
     tenant_id   uuid NOT NULL REFERENCES workspaces(id),
     id          uuid NOT NULL DEFAULT uuidv7(),
@@ -40,7 +40,7 @@ CREATE TABLE groups (
 );
 CREATE INDEX idx_groups_tenant ON groups (tenant_id, id);
 
--- ── agents : version simple (config_id/snapshot reportés avec le bâtisseur) ─
+-- ── agents: simple version (config_id/snapshot deferred with the builder) ─
 CREATE TABLE agents (
     tenant_id      uuid NOT NULL REFERENCES workspaces(id),
     group_id       uuid NOT NULL,
@@ -58,7 +58,7 @@ CREATE TABLE agents (
 );
 CREATE INDEX idx_agents_tenant_group ON agents (tenant_id, group_id);
 
--- ── events : journal global, append-only, partitionné par mois ─────────────
+-- ── events: global log, append-only, partitioned by month ─────────────
 CREATE TABLE events (
     tenant_id        uuid NOT NULL REFERENCES workspaces(id),
     group_id         uuid,
@@ -82,7 +82,7 @@ CREATE TABLE events_default PARTITION OF events DEFAULT;
 CREATE INDEX idx_events_tenant_group_created ON events (tenant_id, group_id, created_at DESC);
 CREATE INDEX idx_events_model_cost ON events (tenant_id, created_at DESC) WHERE category = 'model';
 
--- ── settings : cascade par colonnes de niveau (workspace → groupe → agent → …) ──
+-- ── settings: cascade via level columns (workspace → group → agent → …) ──
 CREATE TABLE settings (
     tenant_id   uuid NOT NULL REFERENCES workspaces(id),
     group_id    uuid,
@@ -99,7 +99,7 @@ CREATE UNIQUE INDEX idx_settings_unique ON settings (
     tenant_id, group_id, agent_id, workflow_id, step_key, key
 ) NULLS NOT DISTINCT;
 
--- ── secrets : chiffrés, clé maîtresse hors base, mêmes niveaux ─────────────
+-- ── secrets: encrypted, master key outside the DB, same levels ─────────────
 CREATE TABLE secrets (
     tenant_id   uuid NOT NULL REFERENCES workspaces(id),
     group_id    uuid,
@@ -117,7 +117,7 @@ CREATE UNIQUE INDEX idx_secrets_unique ON secrets (
     tenant_id, group_id, agent_id, workflow_id, step_key, name
 ) NULLS NOT DISTINCT;
 
--- ── RLS métier : filtre sur app.tenant (+ app.groupe pour les contenus) ────
+-- ── business RLS: filters on app.tenant (+ app.groupe for content) ────
 ALTER TABLE workspaces        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workspaces        FORCE ROW LEVEL SECURITY;
 ALTER TABLE workspace_members ENABLE ROW LEVEL SECURITY;

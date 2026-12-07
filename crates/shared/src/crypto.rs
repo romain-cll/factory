@@ -1,6 +1,6 @@
-//! Chiffrement au repos des secrets (AES-256-GCM). La clé maîtresse ne vit ni en
-//! base ni dans le repo : elle est lue depuis l'environnement au démarrage de l'API.
-//! Format du blob : `nonce (12 octets) || ciphertext || tag GCM (16 octets)`.
+//! At-rest encryption for secrets (AES-256-GCM). The master key lives neither in
+//! the database nor in the repo: it is read from the environment when the API starts.
+//! Blob format: `nonce (12 bytes) || ciphertext || GCM tag (16 bytes)`.
 
 use aes_gcm::{
     aead::{Aead, KeyInit},
@@ -9,71 +9,67 @@ use aes_gcm::{
 
 use crate::error::AppError;
 
-/// Version de clé active : bumpée à chaque rotation de la clé maîtresse.
+/// Active key version: bumped on every master key rotation.
 pub const KEY_VERSION: i32 = 1;
 
 const KEY_LEN: usize = 32;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 
-/// Clé maîtresse de chiffrement des secrets (32 octets). Ne jamais logger ni sérialiser.
+/// Master key for secret encryption (32 bytes). Never log or serialize it.
 #[derive(Clone)]
 pub struct MasterKey([u8; KEY_LEN]);
 
 impl MasterKey {
-    /// Construit une clé maîtresse depuis 64 caractères hexadécimaux (32 octets).
+    /// Builds a master key from 64 hexadecimal characters (32 bytes).
     ///
     /// # Errors
-    /// Retourne une erreur si la chaîne n'est pas exactement 64 caractères hex.
+    /// Returns an error if the string is not exactly 64 hex characters.
     pub fn from_hex(hex_key: &str) -> Result<Self, AppError> {
         let bytes = hex::decode(hex_key.trim())
-            .map_err(|_| AppError::Crypto("clé maîtresse invalide : hex attendu".to_string()))?;
+            .map_err(|_| AppError::Crypto("invalid master key: hex expected".to_string()))?;
         let bytes: [u8; KEY_LEN] = bytes.try_into().map_err(|_| {
-            AppError::Crypto(format!(
-                "clé maîtresse invalide : {KEY_LEN} octets attendus"
-            ))
+            AppError::Crypto(format!("invalid master key: {KEY_LEN} bytes expected"))
         })?;
         Ok(Self(bytes))
     }
 
-    /// Construit une clé maîtresse depuis 32 octets déjà chargés.
+    /// Builds a master key from 32 already-loaded bytes.
     #[must_use]
     pub fn from_bytes(bytes: [u8; KEY_LEN]) -> Self {
         Self(bytes)
     }
 }
 
-/// Chiffre `plaintext` et retourne `nonce || ciphertext || tag`.
+/// Encrypts `plaintext` and returns `nonce || ciphertext || tag`.
 ///
 /// # Errors
-/// Erreur interne si le chiffrement AEAD échoue.
+/// Internal error if AEAD encryption fails.
 pub fn encrypt(plaintext: &[u8], key: &MasterKey) -> Result<Vec<u8>, AppError> {
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key.0));
     let nonce_bytes: [u8; NONCE_LEN] = rand::random();
     let ciphertext = cipher
         .encrypt(Nonce::from_slice(&nonce_bytes), plaintext)
-        .map_err(|_| AppError::Crypto("échec du chiffrement AES-256-GCM".to_string()))?;
+        .map_err(|_| AppError::Crypto("AES-256-GCM encryption failed".to_string()))?;
     let mut blob = Vec::with_capacity(NONCE_LEN + ciphertext.len());
     blob.extend_from_slice(&nonce_bytes);
     blob.extend_from_slice(&ciphertext);
     Ok(blob)
 }
 
-/// Déchiffre un blob produit par [`encrypt`].
+/// Decrypts a blob produced by [`encrypt`].
 ///
 /// # Errors
-/// Erreur si le blob est trop court ou si la vérification GCM échoue (mauvaise clé ou données altérées).
+/// Error if the blob is too short or if GCM verification fails (wrong key or tampered data).
 pub fn decrypt(blob: &[u8], key: &MasterKey) -> Result<Vec<u8>, AppError> {
     if blob.len() < NONCE_LEN + TAG_LEN {
-        return Err(AppError::Crypto("blob chiffré trop court".to_string()));
+        return Err(AppError::Crypto("encrypted blob too short".to_string()));
     }
     let (nonce_bytes, ciphertext) = blob.split_at(NONCE_LEN);
     let cipher = Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&key.0));
     cipher
         .decrypt(Nonce::from_slice(nonce_bytes), ciphertext)
-        .map_err(|_| {
-            AppError::Crypto("déchiffrement échoué : mauvaise clé ou données altérées".to_string())
-        })
+        .map_err(|_| AppError::Crypto("decryption failed: wrong key or tampered data".to_string()))
 }
 
 #[cfg(test)]

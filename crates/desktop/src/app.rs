@@ -1,6 +1,6 @@
-//! Vue racine de l'application : login par code OTP (email → code), puis phase
-//! connectée (Home) rendue dans `home.rs` (secrets, appel modèle, agents, runs).
-//! Toute l'UI passe par `app_design` (règles R1–R4) : pas de `gpui_kit`, pas de `px()`/couleur raw.
+//! Root view of the application: OTP code login (email → code), then the signed-in
+//! phase (Home) rendered in `home.rs` (secrets, model call, agents, runs).
+//! All UI goes through `app_design` (rules R1–R4): no `gpui_kit`, no raw `px()`/colors.
 
 use std::sync::Arc;
 
@@ -67,15 +67,21 @@ struct Inputs {
 
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
     Inputs {
-        email: cx.new(|cx| AppInput::new(window, cx, "toi@exemple.com", false)),
-        code: cx.new(|cx| AppInput::new(window, cx, "code à 6 chiffres", false)),
+        email: cx.new(|cx| AppInput::new(window, cx, "you@example.com", false)),
+        code: cx.new(|cx| AppInput::new(window, cx, "6-digit code", false)),
         secret_name: cx.new(|cx| AppInput::new(window, cx, "mistral_api_key", false)),
         secret_value: cx.new(|cx| AppInput::new(window, cx, "sk-…", true)),
-        prompt: cx.new(|cx| AppInput::new(window, cx, "Écris un haïku sur Rust", false)),
-        agent_name: cx.new(|cx| AppInput::new(window, cx, "nom de l'agent", false)),
-        agent_mission: cx
-            .new(|cx| AppInput::new(window, cx, "mission (envoyée en system au modèle)", false)),
-        run_input: cx.new(|cx| AppInput::new(window, cx, "input du run", false)),
+        prompt: cx.new(|cx| AppInput::new(window, cx, "Write a haiku about Rust", false)),
+        agent_name: cx.new(|cx| AppInput::new(window, cx, "agent name", false)),
+        agent_mission: cx.new(|cx| {
+            AppInput::new(
+                window,
+                cx,
+                "mission (sent as the system prompt to the model)",
+                false,
+            )
+        }),
+        run_input: cx.new(|cx| AppInput::new(window, cx, "run input", false)),
     }
 }
 
@@ -115,10 +121,10 @@ fn spawn_health(api: &ApiClient, rt: &Arc<tokio::runtime::Runtime>, cx: &mut Con
             .await;
         match result {
             Ok(Ok(h)) => {
-                tracing::info!(status = %h.status, version = %h.version, "API connectée");
+                tracing::info!(status = %h.status, version = %h.version, "API connected");
             }
-            Ok(Err(e)) => tracing::warn!(error = %e, "API injoignable"),
-            Err(e) => tracing::warn!(error = %e, "requête health interrompue"),
+            Ok(Err(e)) => tracing::warn!(error = %e, "API unreachable"),
+            Err(e) => tracing::warn!(error = %e, "health request interrupted"),
         }
     })
     .detach();
@@ -188,12 +194,12 @@ impl RootView {
         }
         let email = Self::input_value(&self.email, cx).trim().to_string();
         if email.is_empty() {
-            self.status = "Indique ton email.".to_string();
+            self.status = "Enter your email.".to_string();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.status = "Envoi du code…".to_string();
+        self.status = "Sending code…".to_string();
         cx.notify();
         let api = self.api.clone();
         let rt = self.rt.clone();
@@ -203,9 +209,9 @@ impl RootView {
                 .await
             {
                 Ok(result) => result.map(|_| {
-                    "Code envoyé — vérifie ta boîte mail (ou les logs de l'API en dev).".to_string()
+                    "Code sent — check your mailbox (or the API logs in dev).".to_string()
                 }),
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -214,7 +220,7 @@ impl RootView {
                         this.status = message;
                         this.phase = Phase::LoginCode;
                     }
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -229,12 +235,12 @@ impl RootView {
         let email = Self::input_value(&self.email, cx).trim().to_string();
         let code = Self::input_value(&self.code, cx).trim().to_string();
         if code.len() != 6 {
-            self.status = "Le code de connexion fait 6 chiffres.".to_string();
+            self.status = "The login code is 6 digits.".to_string();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.status = "Vérification du code…".to_string();
+        self.status = "Verifying code…".to_string();
         cx.notify();
         let api = self.api.clone();
         let rt = self.rt.clone();
@@ -245,7 +251,7 @@ impl RootView {
                 .await
             {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -259,9 +265,9 @@ impl RootView {
                             workspace_id: resp.workspace_id,
                         };
                         if let Err(e) = session::save(&session) {
-                            this.status = format!("Erreur: session non sauvegardée: {e}");
+                            this.status = format!("Error: session not saved: {e}");
                         } else {
-                            this.status = "Connecté.".to_string();
+                            this.status = "Signed in.".to_string();
                         }
                         this.api.set_session(
                             Some(session.access_token.clone()),
@@ -271,7 +277,7 @@ impl RootView {
                         this.phase = Phase::Home;
                         spawn_home_loads(this, cx);
                     }
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -285,10 +291,10 @@ impl RootView {
             .flex_col()
             .gap_3()
             .w_96()
-            .child(AppLabel::new("Connexion — ton email"))
+            .child(AppLabel::new("Sign in — your email"))
             .child(self.email.clone())
             .child(
-                AppButton::new("send-code", "Envoyer le code")
+                AppButton::new("send-code", "Send code")
                     .primary()
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _event, _window, cx| this.send_code(cx))),
@@ -301,10 +307,10 @@ impl RootView {
             .flex_col()
             .gap_3()
             .w_96()
-            .child(AppLabel::new("Connexion — code à 6 chiffres"))
+            .child(AppLabel::new("Sign in — 6-digit code"))
             .child(self.code.clone())
             .child(
-                AppButton::new("verify", "Se connecter")
+                AppButton::new("verify", "Sign in")
                     .primary()
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _event, _window, cx| this.verify(cx))),
@@ -320,7 +326,7 @@ impl Render for RootView {
             Phase::Home => self.render_home(cx).into_any_element(),
         };
         let status = self.status.clone();
-        let status_color = if status.starts_with("Erreur") {
+        let status_color = if status.starts_with("Error") {
             cx.theme().danger
         } else {
             cx.theme().muted_foreground

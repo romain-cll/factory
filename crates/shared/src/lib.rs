@@ -1,4 +1,4 @@
-//! Types et erreurs partagés entre l'API et le desktop.
+//! Types and errors shared between the API and the desktop app.
 
 pub mod cascade;
 pub mod crypto;
