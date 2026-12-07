@@ -32,7 +32,10 @@ pub struct RootView {
     code: Entity<AppInput>,
     secret_name: Entity<AppInput>,
     secret_value: Entity<AppInput>,
+    prompt: Entity<AppInput>,
     secrets: Vec<SecretMeta>,
+    model_answer: String,
+    model_meta: String,
     status: String,
     busy: bool,
     _subscriptions: Vec<Subscription>,
@@ -65,6 +68,7 @@ impl RootView {
         let code = cx.new(|cx| AppInput::new(window, cx, "code à 6 chiffres", false));
         let secret_name = cx.new(|cx| AppInput::new(window, cx, "mistral_api_key", false));
         let secret_value = cx.new(|cx| AppInput::new(window, cx, "sk-…", true));
+        let prompt = cx.new(|cx| AppInput::new(window, cx, "Écris un haïku sur Rust", false));
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&email, |this, _input, event, cx| {
@@ -87,6 +91,11 @@ impl RootView {
                 this.save_secret(cx);
             }
         }));
+        subscriptions.push(cx.subscribe(&prompt, |this, _input, event, cx| {
+            if matches!(event, AppInputEvent::Submit) {
+                this.call_model(cx);
+            }
+        }));
 
         let session = session::load();
         let mut view = Self {
@@ -101,7 +110,10 @@ impl RootView {
             code,
             secret_name,
             secret_value,
+            prompt,
             secrets: Vec::new(),
+            model_answer: String::new(),
+            model_meta: String::new(),
             status: String::new(),
             busy: false,
             _subscriptions: subscriptions,
@@ -274,6 +286,54 @@ impl RootView {
         .detach();
     }
 
+    fn call_model(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let prompt = Self::input_value(&self.prompt, cx).trim().to_string();
+        if prompt.is_empty() {
+            self.status = "Indique un prompt.".to_string();
+            cx.notify();
+            return;
+        }
+        self.busy = true;
+        self.status = "Appel du modèle via l'API (clé déchiffrée côté serveur)…".to_string();
+        self.model_answer.clear();
+        self.model_meta.clear();
+        cx.notify();
+        let api = self.api.clone();
+        let rt = self.rt.clone();
+        cx.spawn(async move |this, cx| {
+            let outcome = match rt
+                .spawn(async move { api.call_model(&prompt, None).await })
+                .await
+            {
+                Ok(result) => result,
+                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                match outcome {
+                    Ok(resp) => {
+                        this.model_answer = resp.content;
+                        this.model_meta = format!(
+                            "{} — {} tokens in / {} out — coût ≈ {:.6} € — {} ms",
+                            resp.model,
+                            resp.prompt_tokens,
+                            resp.completion_tokens,
+                            resp.cost_eur.unwrap_or(0.0),
+                            resp.latency_ms
+                        );
+                        this.status = "Appel journalisé dans events (category=model).".to_string();
+                    }
+                    Err(e) => this.status = format!("Erreur: {e}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn logout(&mut self, cx: &mut Context<Self>) {
         session::clear();
         self.api.set_token(None);
@@ -366,6 +426,34 @@ impl RootView {
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _event, _window, cx| this.save_secret(cx))),
             )
+            .child(AppLabel::new(
+                "Appel modèle (clé envoyée au serveur, jamais au client)",
+            ))
+            .child(self.prompt.clone())
+            .child(
+                AppButton::new("call-model", "Appeler le modèle")
+                    .primary()
+                    .disabled(self.busy)
+                    .on_click(cx.listener(|this, _event, _window, cx| this.call_model(cx))),
+            )
+            .child(if self.model_answer.is_empty() {
+                div().into_any_element()
+            } else {
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().foreground)
+                    .child(self.model_answer.clone())
+                    .into_any_element()
+            })
+            .child(if self.model_meta.is_empty() {
+                div().into_any_element()
+            } else {
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(self.model_meta.clone())
+                    .into_any_element()
+            })
             .child(
                 AppButton::new("logout", "Se déconnecter")
                     .ghost()

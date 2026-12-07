@@ -5,6 +5,7 @@ pub mod crypto;
 pub mod error;
 pub mod identity;
 pub mod license;
+pub mod model;
 pub mod types;
 
 pub use error::AppError;
