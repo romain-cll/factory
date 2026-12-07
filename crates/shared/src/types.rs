@@ -157,3 +157,39 @@ pub struct SecretMeta {
     pub key_version: i32,
     pub updated_at: DateTime<Utc>,
 }
+
+/// Déclenchement manuel d'un run d'agent (jalon 2 : un réveil = un appel modèle).
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CreateRun {
+    #[validate(length(min = 1, max = 8_000))]
+    pub input: String,
+}
+
+/// Ligne de la table `runs` : état courant d'une exécution (le détail est dans `events`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Run {
+    pub id: RunId,
+    pub trace_id: Option<Uuid>,
+    pub tenant_id: TenantId,
+    pub group_id: GroupId,
+    pub agent_id: Option<AgentId>,
+    pub kind: String,
+    pub status: String,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Réponse d'un run lancé : état du run + réponse du modèle + usage journalisé.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunResponse {
+    pub run: Run,
+    pub answer: Option<String>,
+    pub model: Option<String>,
+    pub prompt_tokens: Option<u32>,
+    pub completion_tokens: Option<u32>,
+    pub cost_eur: Option<f64>,
+    pub latency_ms: Option<u64>,
+}

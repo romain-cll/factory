@@ -6,6 +6,7 @@ mod config;
 mod db;
 mod handlers;
 mod middleware;
+mod models;
 mod modules;
 mod routes;
 

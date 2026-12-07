@@ -114,6 +114,25 @@ pub fn model_call_event_data(resp: &ModelCallResponse) -> serde_json::Value {
     })
 }
 
+/// Construit les messages envoyés au provider pour un run d'agent :
+/// la mission de l'agent en `system`, l'input du déclencheur en `user`.
+/// Une mission vide n'envoie pas de message system.
+#[must_use]
+pub fn build_agent_messages(mission: &str, input: &str) -> Vec<MistralMessage> {
+    let mut messages = Vec::new();
+    if !mission.trim().is_empty() {
+        messages.push(MistralMessage {
+            role: "system".to_string(),
+            content: mission.to_string(),
+        });
+    }
+    messages.push(MistralMessage {
+        role: "user".to_string(),
+        content: input.to_string(),
+    });
+    messages
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,6 +164,23 @@ mod tests {
     #[test]
     fn cost_zero_tokens() {
         assert_eq!(cost_eur("mistral-small-latest", 0, 0), Some(0.0));
+    }
+
+    #[test]
+    fn agent_messages_ont_mission_en_system_et_input_en_user() {
+        let messages = build_agent_messages("Tu es un agent de veille.", "résume ceci");
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].role, "system");
+        assert_eq!(messages[0].content, "Tu es un agent de veille.");
+        assert_eq!(messages[1].role, "user");
+        assert_eq!(messages[1].content, "résume ceci");
+    }
+
+    #[test]
+    fn agent_messages_sans_mission() {
+        let messages = build_agent_messages("   ", "salut");
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].role, "user");
     }
 
     #[test]

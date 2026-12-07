@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE runs SET status = 'failed', error_code = $2, error_message = $3, ended_at = now()\n                   WHERE id = $1 AND tenant_id = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fcc84fb424976e31e417e88277e5581578d3a0f3d811780b73b289eebd5529ac"
+}
