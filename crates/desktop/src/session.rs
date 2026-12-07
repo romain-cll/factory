@@ -1,5 +1,5 @@
-//! Session locale persistée sur disque (`~/.factory/session.json`). Le token
-//! ne quitte jamais la machine du client.
+//! Local session persisted on disk (`~/.factory/session.json`). The token
+//! never leaves the client machine.
 
 use std::path::PathBuf;
 
@@ -27,7 +27,7 @@ pub fn load() -> Option<Session> {
     match serde_json::from_str(&content) {
         Ok(session) => Some(session),
         Err(e) => {
-            tracing::warn!(error = %e, "session illisible, reconnexion nécessaire");
+            tracing::warn!(error = %e, "unreadable session, sign-in required");
             None
         }
     }
@@ -39,7 +39,7 @@ pub fn save(session: &Session) -> AppResult<()> {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(session)
-        .map_err(|e| AppError::Internal(format!("sérialisation de la session: {e}")))?;
+        .map_err(|e| AppError::Internal(format!("session serialization: {e}")))?;
     std::fs::write(path, json)?;
     Ok(())
 }

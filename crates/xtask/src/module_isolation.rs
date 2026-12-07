@@ -26,7 +26,7 @@ pub fn run(root: &Path) -> Result<(), usize> {
                 for pattern in FORBIDDEN {
                     if line.contains(pattern) {
                         eprintln!(
-                            "{}:{}: référence à `{pattern}` interdite hors du point d'extension crates/api/src/modules/",
+                            "{}:{}: reference to `{pattern}` forbidden outside the extension point crates/api/src/modules/",
                             file.display(),
                             lineno + 1
                         );

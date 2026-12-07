@@ -1,4 +1,4 @@
-//! Erreurs typées de l'application. Jamais de `unwrap` hors tests.
+//! Typed application errors. Never `unwrap` outside tests.
 
 use thiserror::Error;
 

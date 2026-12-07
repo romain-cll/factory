@@ -1,11 +1,11 @@
-//! Décodage local (sans vérification de signature) du claim `exp` d'un JWT.
-//! Sert au client à refresher le token de manière proactive, avant expiration.
-//! La vérification cryptographique reste côté serveur (middleware `require_auth`).
+//! Local decoding (without signature verification) of the `exp` claim of a JWT.
+//! Used by the client to refresh the token proactively, before it expires.
+//! Cryptographic verification stays server-side (middleware `require_auth`).
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
-/// Extrait le claim `exp` (secondes UNIX) du payload d'un JWT, sans vérifier la signature.
-/// Retourne `None` si le token est malformé ou sans `exp`.
+/// Extracts the `exp` claim (UNIX seconds) from a JWT payload, without verifying the signature.
+/// Returns `None` if the token is malformed or has no `exp`.
 #[must_use]
 pub fn decode_exp(token: &str) -> Option<i64> {
     let payload = token.split('.').nth(1)?;
@@ -38,7 +38,7 @@ mod tests {
 
     #[test]
     fn decode_token_malforme() {
-        assert_eq!(decode_exp("pas-un-jwt"), None);
+        assert_eq!(decode_exp("not-a-jwt"), None);
         assert_eq!(decode_exp("a.!!!.c"), None);
         assert_eq!(decode_exp(""), None);
     }

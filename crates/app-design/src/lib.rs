@@ -1,10 +1,10 @@
-//! Design system de Factory Desktop.
+//! Factory Desktop design system.
 //!
-//! Seul crate du workspace autorisé à importer `gpui_kit` (règle R1, appliquée par le
-//! linter xtask) : les écrans n'importent que `app_design`. Les primitives de layout
-//! GPUI sont réexportées ici ; `px` / `rgb` / `rgba` ne le sont volontairement pas
-//! (règle R4) : couleurs via `cx.theme()`, tailles via les helpers rem (`gap_2()`,
-//! `text_sm()`, `p_4()`…), `px` réservé aux frontières physiques documentées.
+//! The only workspace crate allowed to import `gpui_kit` (rule R1, enforced by the
+//! xtask linter): screens only import `app_design`. GPUI layout primitives are
+//! re-exported here; `px` / `rgb` / `rgba` deliberately are not (rule R4): colors via
+//! `cx.theme()`, sizes via the rem helpers (`gap_2()`, `text_sm()`, `p_4()`…), `px`
+//! reserved for documented physical boundaries.
 
 mod components;
 mod theme;

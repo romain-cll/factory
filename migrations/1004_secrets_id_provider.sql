@@ -1,6 +1,6 @@
---- ── secrets : id uuid exposé au client (le nom n'est qu'un libellé) + provider NOT NULL ──
---- Le provider est choisi dans la liste des providers intégrés à l'app (catalogue côté code,
---- exposé par GET /api/v1/providers). Backfill : une clé nommée mistral_api_key est mistral.
+--- ── secrets: uuid id exposed to the client (the name is only a label) + provider NOT NULL ──
+--- The provider is chosen from the list of providers built into the app (catalog on the code
+--- side, exposed by GET /api/v1/providers). Backfill: a key named mistral_api_key is mistral.
 ALTER TABLE secrets ADD COLUMN id uuid NOT NULL DEFAULT uuidv7();
 CREATE UNIQUE INDEX idx_secrets_id ON secrets (id);
 

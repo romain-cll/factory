@@ -1,4 +1,4 @@
-//! Logique OTP pure (testable sans HTTP) : génération, hash, vérification.
+//! Pure OTP logic (testable without HTTP): generation, hashing, verification.
 
 use rand::Rng;
 use sha2::{Digest, Sha256};
@@ -65,7 +65,7 @@ mod tests {
         let h1 = hash_code("123456", "pepper");
         let h2 = hash_code("123456", "pepper");
         assert_eq!(h1, h2);
-        assert_ne!(h1, hash_code("123456", "autre"));
+        assert_ne!(h1, hash_code("123456", "other"));
         assert_ne!(h1, hash_code("654321", "pepper"));
     }
 

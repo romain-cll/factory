@@ -1,6 +1,6 @@
-//! Point d'extension unique vers les modules commerciaux (teams / enterprise).
-//! Seul ce dossier a le droit de référencer `modules_teams` / `modules_enterprise`
-//! (règle appliquée par le linter xtask).
+//! Single extension point to the commercial modules (teams / enterprise).
+//! Only this folder may reference `modules_teams` / `modules_enterprise`
+//! (rule enforced by the xtask linter).
 
 use shared::license::{FeatureFlags, LicenseStore};
 

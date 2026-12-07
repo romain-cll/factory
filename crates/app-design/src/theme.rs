@@ -1,11 +1,11 @@
-//! Initialisation du thème, une fois au démarrage de l'application.
+//! Theme initialization, once at application startup.
 
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::{px, App};
 
-/// Initialise GPUI Kit puis applique le thème Factory (sombre, fonte de base 14 px,
-/// qui ancre toute l'échelle `rem` de la fenêtre). À appeler dans `Application::run`,
-/// avant d'ouvrir la moindre fenêtre.
+/// Initializes GPUI Kit then applies the Factory theme (dark, 14 px base font,
+/// which anchors the window's whole `rem` scale). Call it in `Application::run`,
+/// before opening any window.
 pub fn init_app(cx: &mut App) {
     gpui_kit::init(cx);
     Theme::change(ThemeMode::Dark, None, cx);

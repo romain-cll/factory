@@ -1,4 +1,4 @@
-//! Handlers HTTP. Toute donnée entrante est validée par serde + validator.
+//! HTTP handlers. All incoming data is validated by serde + validator.
 
 mod agents;
 mod groups;

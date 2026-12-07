@@ -1,8 +1,8 @@
-//! Module entreprise (SSO/SCIM, SLA, vérification de licence Ed25519).
-//! La clé privée de signature ne vit jamais ici : seule la clé publique de
-//! vérification est embarquée dans le binaire. La paire de clés est générée
-//! hors ligne, le jour de la première licence émise.
-//! Jamais référencé depuis le cœur hors du point d'extension (linter xtask).
+//! Enterprise module (SSO/SCIM, SLA, Ed25519 license verification).
+//! The signing private key never lives here: only the verification public key
+//! is embedded in the binary. The key pair is generated offline, on the day
+//! the first license is issued.
+//! Never referenced from the core outside the extension point (xtask linter).
 
 use shared::error::{AppError, AppResult};
 use shared::license::{FeatureFlags, License};
@@ -24,14 +24,14 @@ impl EnterpriseModule {
 }
 
 impl EnterpriseModule {
-    /// Vérifie la signature Ed25519 d'un token de licence contre la clé publique
-    /// embarquée. Implémentée quand la première licence est émise (dormant en bêta).
+    /// Verifies the Ed25519 signature of a license token against the embedded
+    /// public key. Implemented when the first license is issued (dormant in beta).
     ///
     /// # Errors
-    /// Renvoie `Forbidden` tant que la vérification n'est pas active (bêta).
+    /// Returns `Forbidden` while verification is not active (beta).
     pub fn verify_license(_license: &License) -> AppResult<()> {
         Err(AppError::Forbidden(
-            "vérification de licence non active en bêta".to_string(),
+            "license verification not active in beta".to_string(),
         ))
     }
 }

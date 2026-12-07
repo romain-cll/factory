@@ -14,7 +14,7 @@ fn status_code_reflete_la_classe_erreur() {
 #[test]
 fn create_group_valide() {
     let g = CreateGroup {
-        name: "Développement appli".into(),
+        name: "App development".into(),
         visibility: "shared".to_string(),
     };
     assert!(g.validate().is_ok());

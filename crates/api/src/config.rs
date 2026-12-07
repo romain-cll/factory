@@ -1,4 +1,4 @@
-//! Configuration chargée depuis config/*.toml + variables d'environnement (préfixe FACTORY_).
+//! Configuration loaded from config/*.toml + environment variables (FACTORY_ prefix).
 
 use config::{Config as RawConfig, ConfigError, Environment, File};
 use serde::Deserialize;

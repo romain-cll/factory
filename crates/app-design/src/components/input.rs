@@ -1,5 +1,5 @@
-//! Champ texte applicatif : wrapper de `Input` / `InputState` (gpui-kit) avec caret,
-//! sélection, IME et copier-coller natifs. Événements domaine : [`AppInputEvent`].
+//! App text field: wrapper around `Input` / `InputState` (gpui-kit) with native caret,
+//! selection, IME and copy-paste. Domain events: [`AppInputEvent`].
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -7,7 +7,7 @@ use gpui_kit::{
     Subscription, Window,
 };
 
-/// Événements émis par [`AppInput`], à écouter via `cx.subscribe`.
+/// Events emitted by [`AppInput`], to listen to via `cx.subscribe`.
 pub enum AppInputEvent {
     Change,
     Submit,

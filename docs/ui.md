@@ -1,50 +1,50 @@
-# UI — règles du design system (gpui-kit)
+# UI — design system rules (gpui-kit)
 
-Source de vérité des composants et de l'API : le submodule `docs/reference/gpui-kit`
-(exemples + guides design/coding officiels, à faire lire aux agents avant toute tâche UI).
+Source of truth for components and API: the `docs/reference/gpui-kit` submodule
+(examples + official design/coding guides, to be read by agents before any UI task).
 
-Stack : `gpui-kit = "=0.12.0"` (umbrella gpui-pre + gpui-component + gpui-core), version
-épinglée exacte. Un seul crate y touche : `crates/app-design`.
+Stack: `gpui-kit = "=0.12.0"` (gpui-pre + gpui-component + gpui-core umbrella), exact
+pinned version. A single crate touches it: `crates/app-design`.
 
-## Règles
+## Rules
 
-**R1 — Import isolé (lint xtask `ui_isolation`).** Aucun `gpui_kit` / `gpui::` /
-`gpui_component` / `gpui_base` / `gpui_pre` hors de `crates/app-design`. Les écrans
-n'importent que `app_design`, qui réexporte les primitives autorisées (`div`, `Entity`,
+**R1 — Isolated import (xtask lint `ui_isolation`).** No `gpui_kit` / `gpui::` /
+`gpui_component` / `gpui_base` / `gpui_pre` outside `crates/app-design`. Screens
+only import `app_design`, which re-exports the allowed primitives (`div`, `Entity`,
 `Context`, `Window`, `SharedString`, prelude…).
 
-**R2 — Wrappers typés.** Tout composant tiers passe par un wrapper dans `app-design`
-(`AppButton`, `AppInput`, `AppLabel`…) avec une API simple et typée pour notre domaine.
-Aucun type de gpui-kit exposé aux écrans (wrappers de vues inclus, pas seulement d'éléments).
+**R2 — Typed wrappers.** Every third-party component goes through a wrapper in `app-design`
+(`AppButton`, `AppInput`, `AppLabel`…) with a simple, typed API for our domain.
+No gpui-kit type exposed to screens (view wrappers included, not just elements).
 
-**R3 — Thème figé dans app-design.** L'init (`gpui_kit::init`, `Root` par fenêtre via
-`open_window`, palette, fonte de base) et les semantic tokens vivent dans
-`crates/app-design/src/theme.rs`. Aucun style brut de gpui-kit exposé aux écrans.
+**R3 — Theme locked in app-design.** Init (`gpui_kit::init`, `Root` per window via
+`open_window`, palette, base font) and semantic tokens live in
+`crates/app-design/src/theme.rs`. No raw gpui-kit style exposed to screens.
 
-**R4 — Zéro literals (lint xtask `ui_isolation`).** Aucun `px(...)` / `rgb(...)` /
-`rgba(...)` / `hsla(...)` hors de `app-design`. Couleurs : `cx.theme()` par rôle
-sémantique. Tailles/espacements/typo : helpers rem (`gap_2()`, `p_4()`, `text_sm()`,
-`w_96()`…). `px()` réservé aux frontières physiques documentées (hairline 1 px, bitmap).
+**R4 — Zero literals (xtask lint `ui_isolation`).** No `px(...)` / `rgb(...)` /
+`rgba(...)` / `hsla(...)` outside `app-design`. Colors: `cx.theme()` by semantic
+role. Sizes/spacing/typography: rem helpers (`gap_2()`, `p_4()`, `text_sm()`,
+`w_96()`…). `px()` reserved for documented physical boundaries (1 px hairline, bitmap).
 
-**R5 — Bump isolé (conséquence de R1–R3, testable).** Monter la version de `gpui-kit`
-ne doit nécessiter des modifications que dans `crates/app-design` (vérifié par grep :
-aucune référence hors de ce crate).
+**R5 — Isolated bump (consequence of R1–R3, testable).** Upgrading the `gpui-kit`
+version must only require changes in `crates/app-design` (verified by grep:
+no reference outside that crate).
 
-**R6 — Bootstrap.** `app_design::init_app(cx)` une fois dans `Application::run`, avant
-toute fenêtre ; `open_window` de gpui-kit pose le `Root` de chaque fenêtre.
+**R6 — Bootstrap.** `app_design::init_app(cx)` once in `Application::run`, before
+any window; gpui-kit's `open_window` sets the `Root` of each window.
 
-**R7 — Patterns gpui.** `SharedString` pour tout texte retenu entre les frames ;
-`ElementId` stables sémantiques (jamais le label affiché, jamais d'index de liste) ;
-composants contrôlés (valeur en entrée, callback = intent, le owner met à jour puis
-`cx.notify()`) ; jamais de `notify` dans `render`.
+**R7 — gpui patterns.** `SharedString` for any text held across frames;
+semantic stable `ElementId`s (never the displayed label, never a list index);
+controlled components (value in, callback = intent, the owner updates then
+`cx.notify()`); never `notify` in `render`.
 
-**R8 — Organisation.** Les features (login, secrets, channels, agents…) sont des
-modules de `crates/desktop` (`src/features/…`). On ne split en crate que si un bénéfice
-concret apparaît (build, ownership, parallélisme) — pas par défaut.
+**R8 — Organization.** Features (login, secrets, channels, agents…) are modules of
+`crates/desktop` (`src/features/…`). We only split into a crate when a concrete benefit
+appears (build, ownership, parallelism) — not by default.
 
-**R9 — Process par écran.** Avant de dessiner un écran : écrire la tâche primaire, l'objet
-vu/modifié, les actions disponibles, les infos de décision, les états vide / chargement /
-erreur / offline, et le chemin clavier.
+**R9 — Process per screen.** Before drawing a screen: write the primary task, the
+object being viewed/edited, the available actions, the decision info, the
+empty / loading / error / offline states, and the keyboard path.
 
-R1, R4 et R5 sont exécutés par `cargo xtask check` (linter `ui_isolation`) ; R2, R3, R6,
-R7 sont des règles de revue ; R8 et R9 sont des règles de process.
+R1, R4 and R5 are enforced by `cargo xtask check` (linter `ui_isolation`); R2, R3, R6,
+R7 are review rules; R8 and R9 are process rules.

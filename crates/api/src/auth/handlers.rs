@@ -93,11 +93,11 @@ pub async fn refresh(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::Unauthorized("refresh token invalide ou révoqué".to_string()))?;
+    .ok_or_else(|| AppError::Unauthorized("invalid or revoked refresh token".to_string()))?;
 
     if row.expires_at <= Utc::now() {
         return Err(AppError::Unauthorized(
-            "session expirée, reconnecte-toi".to_string(),
+            "session expired, please sign in again".to_string(),
         ));
     }
 
@@ -130,11 +130,11 @@ async fn check_code(
 
     let Some(row) = row else {
         return Err(AppError::Unauthorized(
-            "code invalide ou expiré".to_string(),
+            "invalid or expired code".to_string(),
         ));
     };
     if row.attempts >= otp::MAX_ATTEMPTS {
-        return Err(AppError::Unauthorized("trop de tentatives".to_string()));
+        return Err(AppError::Unauthorized("too many attempts".to_string()));
     }
     sqlx::query!(
         r#"UPDATE auth_codes SET attempts = attempts + 1 WHERE id = $1"#,
@@ -145,7 +145,7 @@ async fn check_code(
     .map_err(AppError::Database)?;
     if !otp::verify_code(code, &row.code_hash, pepper) {
         return Err(AppError::Unauthorized(
-            "code invalide ou expiré".to_string(),
+            "invalid or expired code".to_string(),
         ));
     }
     sqlx::query!(
@@ -190,7 +190,7 @@ async fn ensure_workspace(pool: &sqlx::PgPool, account_id: Uuid, email: &str) ->
     }
     let ws = sqlx::query_scalar!(
         r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#,
-        format!("Workspace de {email}")
+        format!("{email}'s workspace")
     )
     .fetch_one(pool)
     .await
@@ -294,7 +294,7 @@ mod tests {
         .unwrap();
         assert_eq!(data.claims.sub, account_id.to_string());
         let ttl = data.claims.exp - Utc::now().timestamp();
-        assert!((890..=901).contains(&ttl), "ttl inattendu: {ttl}");
+        assert!((890..=901).contains(&ttl), "unexpected ttl: {ttl}");
     }
 
     #[test]

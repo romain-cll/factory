@@ -1,7 +1,7 @@
---- ── runs : état d'une exécution (pas un log, le détail est dans events) ──
---- MCD bloc 3 : statuts queued/running/waiting_validation/done/failed/cancelled.
---- Jalon 2 : un run = un réveil d'agent (kind 'agent'), champs stables posés,
---- les autres colonnes du MCD (parent_run_id, trigger_id, …) s'ajouteront au besoin.
+--- ── runs: state of a run (not a log, the detail is in events) ──
+--- Data model block 3: statuses queued/running/waiting_validation/done/failed/cancelled.
+--- Milestone 2: a run = an agent wake-up (kind 'agent'), stable fields set,
+--- the other columns of the data model (parent_run_id, trigger_id, …) will be added as needed.
 CREATE TABLE runs (
     tenant_id     uuid NOT NULL REFERENCES workspaces(id),
     group_id      uuid NOT NULL,

@@ -1,7 +1,7 @@
-//! Factory Desktop — client lourd en Rust + GPUI Kit (rendu GPU natif, sans moteur web).
-//! Le desktop est un simple client de l'API : toute la logique métier vit côté serveur.
-//! Toute l'UI passe par `app-design` (seul crate autorisé à toucher gpui-kit, lint xtask).
-//! Compile sur macOS, Linux et Windows.
+//! Factory Desktop — heavy Rust client + GPUI Kit (native GPU rendering, no web engine).
+//! The desktop is a thin client of the API: all business logic lives server-side.
+//! All UI goes through `app-design` (the only crate allowed to touch gpui-kit, xtask lint).
+//! Builds on macOS, Linux and Windows.
 
 mod api;
 mod app;
@@ -22,7 +22,7 @@ fn main() -> anyhow::Result<()> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    tracing::info!("démarrage de Factory Desktop");
+    tracing::info!("Factory Desktop starting up");
 
     let rt = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
@@ -36,7 +36,7 @@ fn main() -> anyhow::Result<()> {
             cx.new(|cx| app::RootView::new(window, cx, rt.clone()))
         });
         if let Err(e) = result {
-            tracing::error!(error = %e, "impossible d'ouvrir la fenêtre principale");
+            tracing::error!(error = %e, "could not open the main window");
         }
     });
 

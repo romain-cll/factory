@@ -1,8 +1,8 @@
-//! Cascade de réglages : global → groupe → agent → workflow → étape.
-//! Le réglage le plus précis (le plus à droite) l'emporte.
+//! Settings cascade: global → group → agent → workflow → step.
+//! The most specific setting (rightmost) wins.
 
-/// Résout un réglage en cascade. `levels` est ordonné du plus général au plus
-/// spécifique ; retourne le premier `Some` en partant de la droite.
+/// Resolves a cascading setting. `levels` is ordered from most general to most
+/// specific; returns the first `Some` starting from the right.
 #[must_use]
 pub fn resolve<T: Clone>(levels: &[Option<T>]) -> Option<T> {
     levels.iter().rev().find_map(Clone::clone)
@@ -20,14 +20,14 @@ mod tests {
 
     #[test]
     fn le_plus_specifique_gagne() {
-        let niveaux = [Some("global"), Some("groupe"), Some("agent"), None, None];
+        let niveaux = [Some("global"), Some("group"), Some("agent"), None, None];
         assert_eq!(resolve(&niveaux), Some("agent"));
     }
 
     #[test]
     fn retombe_sur_le_niveau_superieur_si_vide() {
-        let niveaux = [Some("global"), None, None, None, Some("étape")];
-        assert_eq!(resolve(&niveaux), Some("étape"));
+        let niveaux = [Some("global"), None, None, None, Some("step")];
+        assert_eq!(resolve(&niveaux), Some("step"));
         let niveaux2 = [Some("global"), None, Some("agent"), None, None];
         assert_eq!(resolve(&niveaux2), Some("agent"));
     }

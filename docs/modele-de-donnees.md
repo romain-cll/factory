@@ -1,65 +1,65 @@
-# Modèle de données factory
+# Factory data model
 
-Modèle de la bêta, construit bloc par bloc avec Romain. Postgres, `tenant_id` sur chaque ligne, RLS en filet, archivage plutôt que suppression.
+Beta model, built block by block with Romain. Postgres, `tenant_id` on every row, RLS as a safety net, archiving instead of deletion.
 
-validéen discussionaprès la bêta
+validated in discussion · after beta
 
-## Avancement
+## Progress
 
-1. **Socle** : comptes, workspaces, groupes fait
-2. **Agents, workflows, étapes** fait
-3. **Déclencheurs et exécutions** fait
-4. **Messagerie (canaux, fils, tags), état publié, mémoire de groupe** fait
-5. **Réglages en cascade, disjoncteurs, validations** fait
-6. **Providers, modèles, secrets** fait
-7. **Journal global** fait
-8. **Relecture globale** fait
+1. **Foundation**: accounts, workspaces, groups done
+2. **Agents, workflows, steps** done
+3. **Triggers and runs** done
+4. **Messaging (channels, threads, mentions), published state, group memory** done
+5. **Cascading settings, circuit breakers, approvals** done
+6. **Providers, models, secrets** done
+7. **Global log** done
+8. **Global review** done
 
-## Diagramme
+## Diagram
 
 ```mermaid
 erDiagram
-  ACCOUNTS ||--o{ WORKSPACE_MEMBERS : "appartient via"
-  WORKSPACES ||--o{ WORKSPACE_MEMBERS : "réunit"
-  WORKSPACES ||--o{ GROUPS : "contient"
-  GROUPS ||--o{ GROUP_ACCESS_GRANTS : "ouvre à (plus tard)"
-  WORKSPACES ||--o{ SETTINGS : "réglages"
-  GROUPS |o--o{ SETTINGS : "niveau groupe"
+  ACCOUNTS ||--o{ WORKSPACE_MEMBERS : "belongs via"
+  WORKSPACES ||--o{ WORKSPACE_MEMBERS : "gathers"
+  WORKSPACES ||--o{ GROUPS : "contains"
+  GROUPS ||--o{ GROUP_ACCESS_GRANTS : "opens to (later)"
+  WORKSPACES ||--o{ SETTINGS : "settings"
+  GROUPS |o--o{ SETTINGS : "group level"
   WORKSPACES ||--o{ SECRETS : "secrets"
-  GROUPS |o--o{ SECRETS : "niveau groupe"
+  GROUPS |o--o{ SECRETS : "group level"
   WORKSPACES ||--o{ CONFIGS : "configs"
   CONFIGS ||--o{ CONFIG_SNAPSHOTS : "versions"
-  CONFIGS ||--o{ AGENTS : "modèle de"
-  CONFIGS ||--o{ WORKFLOWS : "modèle de"
-  CONFIG_SNAPSHOTS ||--o{ AGENTS : "version appliquée"
-  GROUPS ||--o{ AGENTS : "contient"
-  CONFIG_SNAPSHOTS ||--o{ WORKFLOWS : "version appliquée"
-  AGENTS ||--o{ WORKFLOWS : "exécute"
-  AGENTS ||--o{ TRIGGERS : "réveillé par"
-  WORKSPACES ||--o{ CONNECTIONS : "comptes branchés"
-  CONNECTIONS |o--o{ TRIGGERS : "écoute"
-  CONNECTIONS ||--o{ EXTERNAL_ITEMS : "reçoit"
-  RUNS |o--o{ EXTERNAL_ITEMS : "quarantaine"
-  TRIGGERS |o--o{ RUNS : "a lancé"
-  AGENTS ||--o{ RUNS : "réveil"
+  CONFIGS ||--o{ AGENTS : "template of"
+  CONFIGS ||--o{ WORKFLOWS : "template of"
+  CONFIG_SNAPSHOTS ||--o{ AGENTS : "applied version"
+  GROUPS ||--o{ AGENTS : "contains"
+  CONFIG_SNAPSHOTS ||--o{ WORKFLOWS : "applied version"
+  AGENTS ||--o{ WORKFLOWS : "runs"
+  AGENTS ||--o{ TRIGGERS : "woken by"
+  WORKSPACES ||--o{ CONNECTIONS : "connected accounts"
+  CONNECTIONS |o--o{ TRIGGERS : "listens to"
+  CONNECTIONS ||--o{ EXTERNAL_ITEMS : "receives"
+  RUNS |o--o{ EXTERNAL_ITEMS : "quarantine"
+  TRIGGERS |o--o{ RUNS : "launched"
+  AGENTS ||--o{ RUNS : "wake-up"
   RUNS |o--o{ RUNS : "parent"
-  RUNS ||--o{ RUN_STEPS : "étapes"
-  RUNS ||--o{ BUDGET_RESERVATIONS : "réserve"
-  GROUPS ||--o{ CHANNELS : "contient"
-  CHANNELS ||--o{ CHANNEL_MEMBERS : "membres"
-  CHANNELS ||--o{ MESSAGES : "contient"
-  MESSAGES |o--o{ MESSAGES : "fil"
-  MESSAGES ||--o{ MENTIONS : "tague"
-  ACCOUNTS |o--o{ MESSAGES : "écrit"
-  AGENTS |o--o{ MESSAGES : "écrit"
-  AGENTS ||--o{ MENTIONS : "est tagué"
-  ACCOUNTS |o--o{ CHANNEL_MEMBERS : "membre"
-  AGENTS |o--o{ CHANNEL_MEMBERS : "membre"
-  MENTIONS |o--o| RUNS : "réveille"
-  GROUPS |o--o{ MEMORIES : "mémoire"
-  RUNS ||--o{ EVENTS : "journal"
-  WORKSPACES ||--o{ EVENTS : "journal"
-  ACCOUNTS |o--o{ MEMORIES : "mémoire perso"
+  RUNS ||--o{ RUN_STEPS : "steps"
+  RUNS ||--o{ BUDGET_RESERVATIONS : "reserves"
+  GROUPS ||--o{ CHANNELS : "contains"
+  CHANNELS ||--o{ CHANNEL_MEMBERS : "members"
+  CHANNELS ||--o{ MESSAGES : "contains"
+  MESSAGES |o--o{ MESSAGES : "thread"
+  MESSAGES ||--o{ MENTIONS : "mentions"
+  ACCOUNTS |o--o{ MESSAGES : "writes"
+  AGENTS |o--o{ MESSAGES : "writes"
+  AGENTS ||--o{ MENTIONS : "is mentioned"
+  ACCOUNTS |o--o{ CHANNEL_MEMBERS : "member"
+  AGENTS |o--o{ CHANNEL_MEMBERS : "member"
+  MENTIONS |o--o| RUNS : "wakes"
+  GROUPS |o--o{ MEMORIES : "memory"
+  RUNS ||--o{ EVENTS : "log"
+  WORKSPACES ||--o{ EVENTS : "log"
+  ACCOUNTS |o--o{ MEMORIES : "personal memory"
 
   ACCOUNTS {
     uuid id PK
@@ -75,14 +75,14 @@ erDiagram
   WORKSPACE_MEMBERS {
     uuid tenant_id PK,FK
     uuid account_id PK,FK
-    text role "owner seulement en beta"
+    text role "owner only in beta"
     timestamptz archived_at
   }
   GROUPS {
     uuid tenant_id FK
     uuid id PK "= group_id"
     text name
-    text visibility "shared ou isolated"
+    text visibility "shared or isolated"
     timestamptz archived_at
   }
   GROUP_ACCESS_GRANTS {
@@ -96,7 +96,7 @@ erDiagram
     text kind "agent, workflow"
     text name
     text status "draft, active"
-    text content "md ou JSON, version de travail"
+    text content "md or JSON, working version"
     text content_hash
     timestamptz archived_at
   }
@@ -105,7 +105,7 @@ erDiagram
     uuid id PK
     uuid config_id FK
     text content_hash
-    text content "copie exacte, figee"
+    text content "exact copy, frozen"
   }
   AGENTS {
     uuid tenant_id FK
@@ -132,23 +132,23 @@ erDiagram
     uuid group_id FK
     uuid id PK
     uuid agent_id FK
-    uuid workflow_id FK "vide = agent libre"
+    uuid workflow_id FK "empty = free agent"
     text kind "schedule, webhook, connector_event"
-    uuid connection_id FK "si connector_event"
-    text event_key "ex. event_created"
-    jsonb config "cron, filtre..."
+    uuid connection_id FK "if connector_event"
+    text event_key "e.g. event_created"
+    jsonb config "cron, filter..."
     bool enabled
     timestamptz archived_at
   }
   CONNECTIONS {
     uuid tenant_id FK
-    uuid group_id FK "vide = workspace"
+    uuid group_id FK "empty = workspace"
     uuid id PK
     text kind "model_provider, app"
-    text connector_key "ex. google_calendar"
-    text name "ex. Agenda perso"
-    text secret_name "jeton dans secrets"
-    numeric monthly_budget_cap "vide = sans plafond"
+    text connector_key "e.g. google_calendar"
+    text name "e.g. Personal agenda"
+    text secret_name "token in secrets"
+    numeric monthly_budget_cap "empty = no cap"
     text status
     timestamptz archived_at
   }
@@ -157,10 +157,10 @@ erDiagram
     uuid group_id FK
     uuid id PK
     uuid connection_id FK
-    text external_ref "id chez la source"
-    text raw "contenu brut, quarantaine seule"
-    jsonb extracted "extrait typé, validé"
-    uuid run_id FK "run de quarantaine"
+    text external_ref "id at the source"
+    text raw "raw content, quarantine only"
+    jsonb extracted "typed extract, validated"
+    uuid run_id FK "quarantine run"
   }
   RUNS {
     uuid tenant_id FK
@@ -170,10 +170,10 @@ erDiagram
     uuid parent_run_id FK
     text kind "agent, workflow, sub_agent, quarantine"
     uuid agent_id FK
-    uuid workflow_id FK "vide = improvise"
+    uuid workflow_id FK "empty = improvised"
     uuid config_snapshot_id FK
     uuid trigger_id FK
-    uuid source_message_id FK "tag"
+    uuid source_message_id FK "mention"
     text status
     text error_code
     text error_message
@@ -198,12 +198,12 @@ erDiagram
     uuid tenant_id FK
     uuid group_id FK
     uuid run_id FK
-    numeric max_cost "estimation avant appel"
+    numeric max_cost "estimate before call"
     timestamptz created_at
   }
   CHANNELS {
     uuid tenant_id FK
-    uuid group_id FK "vide si direct"
+    uuid group_id FK "empty if direct"
     uuid id PK
     text kind "channel, direct"
     text name
@@ -212,40 +212,40 @@ erDiagram
   CHANNEL_MEMBERS {
     uuid tenant_id FK
     uuid channel_id FK
-    uuid group_id FK "groupe du membre"
-    uuid account_id FK "un des deux"
-    uuid agent_id FK "un des deux"
+    uuid group_id FK "member's group"
+    uuid account_id FK "one of the two"
+    uuid agent_id FK "one of the two"
   }
   MESSAGES {
     uuid tenant_id FK
     uuid group_id FK
     uuid id PK
     uuid channel_id FK
-    uuid thread_root_id FK "vide = dans le canal"
+    uuid thread_root_id FK "empty = in the channel"
     uuid actor_account_id FK
     uuid actor_agent_id FK
     text kind "text, approval_request, approval_response"
     text body
-    jsonb payload "action, cible, empreinte"
+    jsonb payload "action, target, fingerprint"
     bool external_origin
     timestamptz created_at
   }
   MENTIONS {
     uuid tenant_id FK
-    uuid group_id FK "celui du message"
+    uuid group_id FK "the message's"
     uuid message_id FK
     uuid agent_id FK
-    uuid run_id FK "le réveil créé"
+    uuid run_id FK "the created wake-up"
   }
   MEMORIES {
     uuid tenant_id FK
-    uuid group_id FK "vide = workspace ou perso"
+    uuid group_id FK "empty = workspace or personal"
     uuid agent_id FK
-    uuid account_id FK "mémoire perso"
+    uuid account_id FK "personal memory"
     uuid id PK
     text name
-    text description "une ligne"
-    text body "markdown court"
+    text description "one line"
+    text body "short markdown"
     text category
     text origin "stated, inferred, external"
     uuid[] source_message_ids
@@ -259,19 +259,19 @@ erDiagram
     uuid tenant_id FK
     uuid group_id FK
     uuid id PK
-    timestamptz created_at "partition par mois"
+    timestamptz created_at "partitioned by month"
     uuid trace_id
     uuid run_id FK
     uuid actor_account_id FK
     uuid actor_agent_id FK
     text category "model, tool, guard, message..."
     text type "call, decision, changed..."
-    jsonb data "detail, jamais de secret"
+    jsonb data "detail, never a secret"
   }
   SETTINGS {
     uuid tenant_id FK
-    uuid group_id FK "vide = workspace"
-    uuid agent_id FK "vide = au-dessus"
+    uuid group_id FK "empty = workspace"
+    uuid agent_id FK "empty = above"
     uuid workflow_id FK
     text step_key
     text key
@@ -291,316 +291,316 @@ erDiagram
   }
 ```
 
-## Conventions communes
+## Common conventions
 
-- validé Chaque ligne porte `tenant_id` (le workspace). Les tables de contenu portent aussi `group_id`. La RLS filtre sur les deux.
-- validé Quand une action est faite, la ligne enregistre toujours le workspace **et** l'auteur, sans passer par une jointure. Le reste (nom de l'agent, mission, etc.) se retrouve par liaison.
-- validé L'auteur s'écrit avec deux colonnes, `actor_account_id` et `actor_agent_id`, dont une seule est remplie (contrainte CHECK).
-- validé Clés étrangères composites `(tenant_id, id)` : la base refuse qu'une ligne d'un workspace pointe vers un agent ou un groupe d'un autre workspace.
-- validé Pas de suppression : une colonne `archived_at` (vide tant que l'objet est actif), pour garder les liaisons.
-- validé Tout le nommage technique (tables, colonnes, valeurs) est en anglais, en snake_case, tables au pluriel. Les textes affichés restent en français.
-- validé Exceptions à l'archivage, supprimées pour de vrai : `settings` et `secrets` retirés (le journal en garde la trace), `budget_reservations` (table vivante). Tout le reste s'archive.
-- validé Lignes sans groupe : l'interface voit tout ; un agent lit les réglages et la mémoire du workspace et la tienne, jamais les événements du workspace.
-- validé Index de départ, à ajuster à l'usage : `(tenant_id, group_id)` partout, `messages (channel_id, thread_root_id, created_at)`, `runs` actifs (index partiel sur le statut), plein texte (GIN) sur `memories` et `messages`.
-- validé On garde le nom `tenant_id` (vocabulaire RLS habituel) ; il pointe vers `workspaces.id`. On le répète sur chaque ligne, avec `group_id`, parce que la RLS filtre ligne par ligne sans jointure. Pour le reste, on ne duplique que si c'est utile.
-- validé Identifiants `uuid` v7 (triables par date), et `created_at` sur chaque table, omis du diagramme.
+- validated Every row carries `tenant_id` (the workspace). Content tables also carry `group_id`. RLS filters on both.
+- validated When an action is performed, the row always records the workspace **and** the actor, without going through a join. The rest (agent name, mission, etc.) is found via the relation.
+- validated The actor is written with two columns, `actor_account_id` and `actor_agent_id`, only one of which is filled (CHECK constraint).
+- validated Composite foreign keys `(tenant_id, id)`: the database rejects a row from one workspace pointing to an agent or a group of another workspace.
+- validated No deletion: an `archived_at` column (empty while the object is active), to preserve relations.
+- validated All technical naming (tables, columns, values) is English, snake_case, tables plural. Displayed texts are English too (the whole codebase is English-only, enforced by the xtask linter).
+- validated Archiving exceptions, really deleted: `settings` and `secrets` removed (the log keeps the trace), `budget_reservations` (live table). Everything else is archived.
+- validated Group-less rows: the UI sees everything; an agent reads the workspace's and your settings and memory, never the workspace's events.
+- validated Starter indexes, to adjust with usage: `(tenant_id, group_id)` everywhere, `messages (channel_id, thread_root_id, created_at)`, active `runs` (partial index on status), full text (GIN) on `memories` and `messages`.
+- validated We keep the name `tenant_id` (usual RLS vocabulary); it points to `workspaces.id`. We repeat it on every row, along with `group_id`, because RLS filters row by row without a join. For the rest, we only duplicate when useful.
+- validated `uuid` v7 identifiers (sortable by date), and `created_at` on every table, omitted from the diagram.
 
-## Bloc 1 · Socle
+## Block 1 · Foundation
 
 ### accounts
 
-validé
+validated
 
-Une personne. Seule table sans `tenant_id`, puisqu'un compte peut appartenir à plusieurs workspaces. RLS : on voit son propre compte et ceux des membres de ses workspaces.
+A person. The only table without `tenant_id`, since an account can belong to several workspaces. RLS: you see your own account and those of your workspace members.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| id | uuid | Clé primaire |
-| email | text | Unique, sert à la connexion |
-| name | text | Nom affiché |
-| archived_at | timestamptz | Compte fermé, ses traces restent |
+| id | uuid | Primary key |
+| email | text | Unique, used to log in |
+| name | text | Display name |
+| archived_at | timestamptz | Closed account, its traces remain |
 
 ### workspaces
 
-validé
+validated
 
-L'espace de travail, c'est-à-dire le tenant. Son `id` est le `tenant_id` porté par toutes les autres lignes.
+The workspace, i.e. the tenant. Its `id` is the `tenant_id` carried by all other rows.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| id | uuid | Clé primaire, = tenant_id |
-| name | text | Nom affiché |
-| archived_at | timestamptz | Workspace fermé |
+| id | uuid | Primary key, = tenant_id |
+| name | text | Display name |
+| archived_at | timestamptz | Closed workspace |
 
 ### workspace_members
 
-validé
+validated
 
-Table de liaison compte ↔ workspace, posée dès la bêta pour éviter une migration (plusieurs-à-plusieurs plus tard). La bêta reste un outil pour un seul utilisateur : une seule ligne `owner` par workspace, aucune gestion de permissions entre utilisateurs.
+Account ↔ workspace link table, created as early as the beta to avoid a migration (many-to-many later). The beta remains a single-user tool: a single `owner` row per workspace, no permission management between users.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id | uuid | Clé primaire avec account_id, vers workspaces |
-| account_id | uuid | Vers accounts |
-| role | text | `owner` seulement en bêta |
-| archived_at | timestamptz | Membre retiré, ses actions restent attribuées |
+| tenant_id | uuid | Primary key with account_id, to workspaces |
+| account_id | uuid | To accounts |
+| role | text | `owner` only in beta |
+| archived_at | timestamptz | Removed member, their actions remain attributed |
 
 ### groups
 
-validé
+validated
 
-Ensemble d'agents qui travaillent ensemble (≈ un service). Son `id` est le `group_id` des lignes de contenu. Lecture : son groupe et les groupes partagés du workspace. Écriture : son groupe seulement.
+A set of agents that work together (≈ a team). Its `id` is the `group_id` of content rows. Read: own group and the workspace's shared groups. Write: own group only.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id | uuid | Vers workspaces |
-| id | uuid | Clé primaire, = group_id |
-| name | text | Ex. Dev, Community management |
-| visibility | text | `shared` (défaut) ou `isolated`. Une liste blanche s'ajoutera plus tard. |
-| archived_at | timestamptz | Groupe archivé |
+| tenant_id | uuid | To workspaces |
+| id | uuid | Primary key, = group_id |
+| name | text | e.g. Dev, Community management |
+| visibility | text | `shared` (default) or `isolated`. An allowlist will be added later. |
+| archived_at | timestamptz | Archived group |
 
 ### group_access_grants
 
-après la bêta
+after beta
 
-Liste blanche : un groupe isolé autorise nommément un autre groupe à le lire.
+Allowlist: an isolated group explicitly allows another group to read it.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id | uuid | Vers workspaces |
-| group_id | uuid | Le groupe qui ouvre |
-| granted_group_id | uuid | Le groupe autorisé à lire |
+| tenant_id | uuid | To workspaces |
+| group_id | uuid | The group that opens |
+| granted_group_id | uuid | The group allowed to read |
 
-## Réglages et secrets · la cascade
+## Settings and secrets · the cascade
 
-Une ligne = une valeur posée à un niveau. Plus la ligne remplit de colonnes de niveau, plus elle est précise. Pour une étape, le moteur lit toute sa chaîne (étape → workflow → agent → groupe → workspace) en une requête et garde, pour chaque clé, la valeur la plus précise.
+One row = one value set at one level. The more level columns a row fills, the more specific it is. For a step, the engine reads its whole chain (step → workflow → agent → group → workspace) in one query and keeps, for each key, the most specific value.
 
-| Niveau | Colonnes remplies | `models.default` |
+| Level | Columns filled | `models.default` |
 | --- | --- | --- |
 | workspace | tenant_id | Sonnet |
-| groupe Dev | + group_id | Opus |
-| étape « résumer » | + agent_id, workflow_id, step_key | Haiku |
+| Dev group | + group_id | Opus |
+| "summarize" step | + agent_id, workflow_id, step_key | Haiku |
 
-Résultat : l'étape « résumer » tourne sur Haiku, le reste du groupe Dev sur Opus, tout le reste sur Sonnet.
+Result: the "summarize" step runs on Haiku, the rest of the Dev group on Opus, everything else on Sonnet.
 
-- validé Réglages et secrets dans deux tables séparées, bâties sur le même principe, traitées pareil à tous les niveaux.
-- validé Un agent ne modifie **jamais** un réglage ni un secret. La connexion des agents n'a pas le droit d'écrire dans ces tables. Seule l'interface, utilisée par une personne, écrit. Le bâtisseur peut seulement proposer.
-- validé Colonnes de niveau explicites (et non un `target_type` + `target_id` générique), pour que la base vérifie que la cible existe et appartient au même workspace.
-- validé Le niveau workspace = une ligne sans `group_id`. Pas besoin du groupe `general` pour ça.
-- validé La liste des clés possibles et leur format sont définis dans le code (Zod), pas en base.
-- validé Pas de table d'historique : on modifie la ligne en place, et le journal global enregistre qui a changé quoi, l'ancienne et la nouvelle valeur. Pour un secret, le journal note seulement qu'il a changé, jamais sa valeur. Un réglage retiré est supprimé (rien ne pointe vers lui), le journal en garde la trace.
-- après la bêta Rôles à la Discord pour les permissions (ce qu'on a le droit de faire), pour les agents puis les humains : `roles`, `role_permissions`, `role_assignments`.
+- validated Settings and secrets in two separate tables, built on the same principle, treated the same at all levels.
+- validated An agent NEVER modifies a setting or a secret. The agents' connection is not allowed to write to these tables. Only the UI, used by a person, writes. The builder can only propose.
+- validated Explicit level columns (not a generic `target_type` + `target_id`), so the database checks that the target exists and belongs to the same workspace.
+- validated Workspace level = a row without `group_id`. No need for a `general` group for that.
+- validated The list of possible keys and their format are defined in code (Zod), not in the DB.
+- validated No history table: we update the row in place, and the global log records who changed what, the old and the new value. For a secret, the log only notes that it changed, never its value. A removed setting is deleted (nothing points to it), the log keeps the trace.
+- after beta Discord-style roles for permissions (what one is allowed to do), for agents then humans: `roles`, `role_permissions`, `role_assignments`.
 
 ### settings
 
-validé
+validated
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id | uuid | Toujours rempli |
-| group_id | uuid | Vide = niveau workspace |
-| agent_id | uuid | Vide = niveau groupe ou au-dessus |
-| workflow_id | uuid | Vide = niveau agent ou au-dessus |
-| step_key | text | Rempli = niveau étape |
-| key | text | Ex. `models.default`, `models.fallback`, `limits.monthly_budget` |
-| value | jsonb | Validée par le schéma Zod de la clé |
-| updated_at | timestamptz | Dernière modification (l'historique est dans le journal) |
+| tenant_id | uuid | Always filled |
+| group_id | uuid | Empty = workspace level |
+| agent_id | uuid | Empty = group level or above |
+| workflow_id | uuid | Empty = agent level or above |
+| step_key | text | Filled = step level |
+| key | text | e.g. `models.default`, `models.fallback`, `limits.monthly_budget` |
+| value | jsonb | Validated by the key's Zod schema |
+| updated_at | timestamptz | Last modification (history is in the log) |
 
-Unicité : une seule ligne par niveau et par clé, avec `UNIQUE NULLS NOT DISTINCT` (deux colonnes de niveau vides comptent comme égales). Qui l'a posée : dans le journal, pas en colonne (une seule personne en bêta).
+Uniqueness: a single row per level and per key, with `UNIQUE NULLS NOT DISTINCT` (two empty level columns count as equal). Who set it: in the log, not in a column (a single person in beta).
 
 ### secrets
 
-validé
+validated
 
-Mêmes colonnes de niveau. La valeur est chiffrée avec la clé maîtresse, rangée hors de la base. Le moteur déchiffre et injecte le secret au moment de l'appel. L'agent ne le voit jamais.
+Same level columns. The value is encrypted with the master key, stored outside the database. The engine decrypts and injects the secret at call time. The agent never sees it.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id … step_key | uuid | Comme `settings` |
-| name | text | Ex. `anthropic_api_key` |
-| ciphertext | bytea | Valeur chiffrée (avec son nonce) |
-| key_version | int | Quelle clé maîtresse a chiffré, pour pouvoir la changer |
-| updated_at | timestamptz | Dernière modification |
+| tenant_id … step_key | uuid | Like `settings` |
+| name | text | e.g. `anthropic_api_key` |
+| ciphertext | bytea | Encrypted value (with its nonce) |
+| key_version | int | Which master key encrypted it, so it can be rotated |
+| updated_at | timestamptz | Last modification |
 
-## Bloc 2 · Agents, workflows, étapes
+## Block 2 · Agents, workflows, steps
 
-- validé Un agent appartient à un seul groupe et il est unique. S'il sert à deux groupes, on le duplique, ou les groupes échangent par messages directs, selon le besoin.
-- validé On distingue la **config** (le modèle réutilisable, au format d'un .md d'agent de Claude, stocké en base) et l'**instance** (l'agent réel, dans un groupe). Une config d'agent « Dev » peut donner 15 agents dans 6 groupes : 15 entités séparées, même config de départ. Même principe pour les workflows.
-- validé Un workflow (instance) appartient à un seul agent ; on le duplique si besoin.
-- validé **Changé le 3 décembre : c'est la base qui fait foi.** Les configs gardent les formats standards (agents en `.md` avec en-tête YAML, workflows en JSON), mais elles sont stockées dans la table `configs` et modifiées depuis l'interface. Import et export `.md` / JSON à la demande, sans rien perdre. Plus de dossiers ni de `config_path`.
-- validé `configs` porte la version de travail. Quand on l'applique à un agent ou un workflow, le serveur crée un **instantané** figé (`config_snapshots`). Un agent reste sur son instantané tant qu'on n'applique pas. Chaque exécution sait quelle version exacte a tourné.
-- validé À prévoir dans l'interface : « Cette config a changé. L'appliquer à cet agent ? », avec un bouton, agent par agent. Il apparaît quand l'empreinte de la config ne correspond plus à l'instantané de l'agent.
-- validé Les étapes vivent dans le JSON du workflow, chacune avec une clé stable (`step_key`, ex. `summarize`). Réglages, secrets et exécutions visent cette clé.
-- validé Modifier la config ne change rien tant qu'on n'applique pas : l'instance tourne sur son instantané. À l'application, le serveur valide le JSON, signale les étapes disparues dont des réglages deviennent orphelins, puis crée le nouvel instantané. Le journal note qui a appliqué, l'ancienne et la nouvelle empreinte. Ce qui a changé se lit en comparant les deux instantanés.
-- validé Skills : pas d'instantané ni de version (Claude Code et les autres ne versionnent pas). Le journal note chaque lecture d'une skill (nom + empreinte) et chaque modification (`skill_edit`).
-- validé Brouillons d'un agent : il passe par un outil serveur qui crée une ligne `configs` en `status = draft`. Seul toi la passes en `active`. Plus de dossier `drafts/`.
-- validé La sécurité est appliquée par le serveur, jamais par le prompt. Le prompt est le client, et on ne confie pas la sécurité au client.
-- validé Journal d'événements (pour l'utilisateur, en base) séparé des logs techniques (pour nous, en fichiers). Le journal aura un identifiant de suivi sur chaque événement et sera découpé par mois.
+- validated An agent belongs to a single group and is unique. If it is needed in two groups, we duplicate it, or the groups exchange via direct messages, depending on the need.
+- validated We distinguish the **config** (the reusable template, in the format of a Claude agent .md, stored in the DB) from the **instance** (the real agent, in a group). A "Dev" agent config can yield 15 agents in 6 groups: 15 separate entities, same starting config. Same principle for workflows.
+- validated A workflow (instance) belongs to a single agent; we duplicate it if needed.
+- validated **Changed on December 3rd: the database is the source of truth.** Configs keep the standard formats (agents in `.md` with YAML header, workflows in JSON), but they are stored in the `configs` table and edited from the UI. On-demand `.md` / JSON import and export, losing nothing. No more folders or `config_path`.
+- validated `configs` holds the working version. When it is applied to an agent or a workflow, the server creates a frozen **snapshot** (`config_snapshots`). An agent stays on its snapshot until one is applied. Every run knows exactly which version ran.
+- validated To provide in the UI: "This config has changed. Apply it to this agent?", with a button, agent by agent. It appears when the config's fingerprint no longer matches the agent's snapshot.
+- validated Steps live in the workflow's JSON, each with a stable key (`step_key`, e.g. `summarize`). Settings, secrets and runs target this key.
+- validated Editing the config changes nothing until applied: the instance runs on its snapshot. On apply, the server validates the JSON, flags removed steps whose settings become orphaned, then creates the new snapshot. The log records who applied it, the old and the new fingerprint. What changed is read by comparing the two snapshots.
+- validated Skills: no snapshot or version (Claude Code and others don't version them). The log records each skill read (name + fingerprint) and each edit (`skill_edit`).
+- validated Agent drafts: they go through a server tool that creates a `configs` row with `status = draft`. Only you promote it to `active`. No more `drafts/` folder.
+- validated Security is enforced by the server, never by the prompt. The prompt is the client, and we don't entrust security to the client.
+- validated Event log (for the user, in the DB) separate from technical logs (for us, in files). The log will carry a trace identifier on each event and will be partitioned by month.
 
 ### configs
 
-validé
+validated
 
-La config réutilisable (le modèle « Dev »), qui fait foi. Une config peut donner plusieurs agents dans plusieurs groupes. Niveau workspace, sans groupe. Chaque modification est notée au journal (qui, ancienne et nouvelle empreinte).
+The reusable config (the "Dev" template), which is the source of truth. One config can yield several agents in several groups. Workspace level, without a group. Each modification is recorded in the log (who, old and new fingerprint).
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id | uuid | Son workspace |
-| id | uuid | Clé primaire |
-| kind | text | `agent` ou `workflow` (revient : plus de chemin pour le déduire) |
-| name | text | Ex. « Dev » |
-| status | text | `draft` (proposé par un agent) ou `active` |
-| content | text | Le `.md` ou le JSON, version de travail, exportable tel quel |
-| content_hash | text | Empreinte, comparée à l'instantané des instances |
-| archived_at | timestamptz | Config archivée |
+| tenant_id | uuid | Its workspace |
+| id | uuid | Primary key |
+| kind | text | `agent` or `workflow` (comes back: no more path to infer it from) |
+| name | text | e.g. "Dev" |
+| status | text | `draft` (proposed by an agent) or `active` |
+| content | text | The `.md` or JSON, working version, exportable as is |
+| content_hash | text | Fingerprint, compared to the instances' snapshot |
+| archived_at | timestamptz | Archived config |
 
 ### config_snapshots
 
-validé
+validated
 
-Copie figée d'une config, prise quand on l'applique à un agent ou à un workflow. Jamais modifiée. Deux instances sur le même contenu partagent le même instantané (même empreinte). Le type se lit sur la config.
+Frozen copy of a config, taken when it is applied to an agent or a workflow. Never modified. Two instances on the same content share the same snapshot (same fingerprint). The type is read from the config.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id | uuid | Son workspace |
-| id | uuid | Clé primaire |
-| config_id | uuid | La config d'origine |
-| content_hash | text | Empreinte du contenu, pour repérer un changement |
-| content | text | Le contenu tel quel, en-tête compris |
+| tenant_id | uuid | Its workspace |
+| id | uuid | Primary key |
+| config_id | uuid | The original config |
+| content_hash | text | Content fingerprint, to detect a change |
+| content | text | The content as is, header included |
 
 ### agents
 
-validé
+validated
 
-L'agent réel, unique, dans un seul groupe. Ses réglages (modèle, plafonds) viennent de la cascade de `settings`.
+The real agent, unique, in a single group. Its settings (model, caps) come from the `settings` cascade.
 
-| Champ | Type | Rôle |
+| Field | Type | Role |
 | --- | --- | --- |
-| tenant_id, group_id | uuid | Son workspace et son groupe |
-| id | uuid | Clé primaire |
-| config_id | uuid | La config qu'il suit, ex. « Dev » |
-| config_snapshot_id | uuid | L'instantané qu'il applique |
-| name | text | Ex. « Dev du projet X » |
+| tenant_id, group_id | uuid | Its workspace and its group |
+| id | uuid | Primary key |
+| config_id | uuid | The config it follows, e.g. "Dev" |
+| config_snapshot_id | uuid | The snapshot it applies |
+| name | text | e.g. "Project X Dev" |
 | status | text | `active`, `paused` |
-| archived_at | timestamptz | Agent archivé |
+| archived_at | timestamptz | Archived agent |
 
 ### workflows
 
-validé
+validated
 
-Même principe que `agents` : une config JSON en base qui fait foi, un instantané appliqué, et l'instance rattachée à un seul agent et à son groupe.
+Same principle as `agents`: a JSON config in the DB as source of truth, an applied snapshot, and the instance attached to a single agent and its group.
 
-## Bloc 3 · Déclencheurs et exécutions
+## Block 3 · Triggers and runs
 
-Repris de l'architecture fonctionnelle validée (carte de l'app, section 8).
+Taken from the validated functional architecture (app map, section 8).
 
-- validé `triggers` ne contient que les déclencheurs **configurés** : planning, webhook, événement d'un connecteur. Un tag dans un message, la fin d'un workflow enfant ou une relance manuelle lancent un run directement : le run garde sa source (`trigger_id`, `source_message_id` ou `parent_run_id`).
-- validé **Connecteurs ouverts.** Un connecteur (Gmail, Google Calendar, LinkedIn, X, un serveur MCP…) est un module de code qui déclare ses *événements* (entrées) et ses *actions* (sorties). Le catalogue est dans le code, pas en base : ajouter un connecteur = zéro migration.
-- validé `connections` : un compte branché (ton Google Calendar), une seule fois, utilisable en entrée **et** en sortie. Un déclencheur écoute un événement de la connexion (`event_key`) ; un agent appelle une action de la même connexion comme un outil (`action_key`, tracée au journal). Rien n'est dupliqué. Rattachée au workspace ou à un groupe, comme les secrets.
-- validé `runs` : une ligne par réveil. Les workflows enfants, les sous-agents et la quarantaine sont des runs rattachés au parent, sous le même `trace_id`. `workflow_id` vide = workflow improvisé.
-- validé Statuts d'un run : `queued`, `running`, `waiting_validation`, `done`, `failed`, `cancelled`. Une panne n'est pas un statut à part : `failed` + `error_code` (ex. `provider_down`, `budget_exceeded`), `error_message` (libellé lisible) et `resumable` (l'interface affiche « Relancer », reprise à l'étape).
-- validé `run_steps` : chaque étape terminée est marquée, pour reprendre à l'étape après une panne. Une action porte son état (`pending`, `done`, `unknown`) et sa criticité.
-- validé **`runs` est un état, pas un log.** Une ligne par réveil, modifiée au fil de l'eau (en file, en cours, en attente de validation, terminé…). Le moteur s'en sert pour reprendre, mettre en pause, afficher ce qui tourne. Elle ne contient aucun détail : le détail est dans le journal, dont chaque événement pointe vers son `run_id`. Comme un ticket (son statut actuel) et son historique d'activité.
-- validé **Pas de compteur à part : on additionne le journal** (comme Nod, idée de Romain). Chaque appel au modèle est un événement du journal avec son coût. Le disjoncteur fait la somme du mois en cours pour la clé concernée (`connection_id` noté dans `data`) sur l'index partiel des appels de modèle (voir bloc 7), et le découpage par mois limite la lecture au mois courant. Une seule source, rien à garder synchronisé. On n'ajoutera des compteurs (façon LiteLLM) que si une mesure montre que c'est trop lent.
-- validé **Réservation avant l'appel** (Nod et LiteLLM) : `budget_reservations`, petite table vivante. Avant un appel, le moteur réserve le coût maximum estimé ; le disjoncteur compte journal + réservations en cours ; la ligne est supprimée dès que le coût réel est au journal. Deux runs en parallèle ne peuvent pas dépasser le plafond ensemble.
-- relecture Romain fera une relecture globale du modèle une fois tous les blocs posés.
-- validé pg-boss garde sa propre file dans son schéma. `runs` est notre table métier, lisible par l'interface et la RLS.
+- validated `triggers` contains only **configured** triggers: schedule, webhook, connector event. A mention in a message, the end of a child workflow, or a manual retry start a run directly: the run keeps its source (`trigger_id`, `source_message_id` or `parent_run_id`).
+- validated **Open connectors.** A connector (Gmail, Google Calendar, LinkedIn, X, an MCP server…) is a code module that declares its *events* (inputs) and its *actions* (outputs). The catalog is in code, not in the DB: adding a connector = zero migrations.
+- validated `connections`: a connected account (your Google Calendar), once only, usable as input **and** output. A trigger listens to an event of the connection (`event_key`); an agent calls an action of the same connection as a tool (`action_key`, logged). Nothing is duplicated. Attached to the workspace or to a group, like secrets.
+- validated `runs`: one row per wake-up. Child workflows, sub-agents and quarantine are runs attached to the parent, under the same `trace_id`. Empty `workflow_id` = improvised workflow.
+- validated Run statuses: `queued`, `running`, `waiting_validation`, `done`, `failed`, `cancelled`. A failure is not a separate status: `failed` + `error_code` (e.g. `provider_down`, `budget_exceeded`), `error_message` (human-readable label) and `resumable` (the UI shows "Retry", resuming at the step).
+- validated `run_steps`: each completed step is marked, to resume at the step after a failure. An action carries its state (`pending`, `done`, `unknown`) and its criticality.
+- validated **`runs` is a state, not a log.** One row per wake-up, updated as it goes (queued, running, waiting for approval, done…). The engine uses it to resume, pause, and show what is running. It contains no detail: the detail is in the log, whose every event points to its `run_id`. Like a ticket (its current status) and its activity history.
+- validated **No separate counter: we sum the log** (like Nod, Romain's idea). Every model call is a log event with its cost. The circuit breaker sums the current month for the relevant key (`connection_id` recorded in `data`) on the partial index of model calls (see block 7), and the monthly partitioning limits reads to the current month. A single source, nothing to keep in sync. We will only add counters (LiteLLM-style) if a measurement shows it is too slow.
+- validated **Reservation before the call** (Nod and LiteLLM): `budget_reservations`, a small live table. Before a call, the engine reserves the estimated maximum cost; the circuit breaker counts log + ongoing reservations; the row is deleted as soon as the real cost is in the log. Two parallel runs cannot exceed the cap together.
+- review Romain will do a global review of the model once all blocks are in place.
+- validated pg-boss keeps its own queue in its schema. `runs` is our business table, readable by the UI and RLS.
 
-## Bloc 4 · Messagerie, état publié, mémoire de groupe
+## Block 4 · Messaging, published state, group memory
 
-Repris de l'architecture validée : canaux à la Slack, fils, un tag réveille seulement l'agent tagué.
+Taken from the validated architecture: Slack-like channels, threads, a mention wakes only the mentioned agent.
 
-- validé `channels`, deux sortes seulement, comme Slack et Discord qui rangent aussi les messages directs dans leurs « conversations » / « channels » : `channel` = le canal que tu vois (#dev, #general), rattaché à un groupe ; `direct` = une conversation privée entre deux membres ou plus, sans groupe propre. L'interface les affiche différemment.
-- validé **Pas de passerelle à gérer.** Un échange entre groupes, c'est un message direct entre un agent du groupe A et un agent du groupe B. Les parties prenantes sont dans `channel_members`, chacune avec son groupe. Le serveur voit que les membres viennent de deux groupes et applique les règles strictes (le destinataire accepte l'expéditeur, le gardien juge chaque message). Rien à configurer pour toi.
-- validé `channel_members` : comptes et agents (un des deux par ligne), avec le `group_id` du membre. RLS : on voit un canal de son groupe, ou une conversation directe dont un membre est de son groupe.
-- validé `messages` : auteur humain ou agent, `thread_root_id` pour les fils, étiquette `external_origin`. Les messages sont du contenu, pas le journal : le journal note seulement qu'un message a été posté, avec son id.
-- validé `mentions` : le texte garde le tag (ex. `<@id>`, comme Slack et Discord), et le serveur l'extrait à l'écriture dans une ligne à part. Chez nous un tag réveille un agent : la ligne relie le message au run créé, et sert à filtrer « mes mentions ».
-- validé `external_items` : le contenu brut reçu d'une connexion (mail, page, webhook), lisible seulement par les runs `quarantine`. La quarantaine écrit l'extrait typé dans `extracted` (jsonb, format imposé, validé par le serveur) ; seul cet extrait passe aux autres agents.
-- validé `permissions.accepted_senders` : réglage (groupe ou agent) qui liste les expéditeurs acceptés d'autres groupes. Selon le contexte, c'est toi ou le gardien qui valide un nouvel expéditeur.
-- plus tard `devices` (compte, plateforme, jeton push) quand on fera les notifications mobiles.
-- validé **Le gardien juge des actions, pas des messages.** Envoyer un message (`send_message`) est une action parmi d'autres (`pay`, `send_email`, `create_ticket`…). Le gardien regarde sa nature et sa cible : un message dans son groupe passe, un message vers un autre groupe tombe sous les règles strictes, un paiement demande ta validation. Ses décisions vont au journal, rattachées au run.
-- validé **Mémoire : table `memories`, une ligne par note** (type Grok Bot, mais sur ton serveur ; ni fichier unique comme Nod, ni SQLite comme OpenBot). Quatre niveaux comme la cascade : workspace, groupe, agent, et toi (`account_id` : nom, fuseau, préférences, lisible par tous tes agents).
-- validé Métadonnées inspirées de Claude Code (`name`, `description`, type) et de Nod (origine, sources, citation, expiration, raison d'archivage). `origin` : `stated` (dit par toi), `inferred` (déduit par un agent), `external`. Une note que tu as modifiée (`edited_by_human_at`) ne peut plus être écrasée par un agent.
-- validé Un agent écrit librement au niveau de son groupe ou de lui-même, toujours via l'outil serveur (groupe contrôlé, secrets retirés, journal). Aux niveaux workspace et toi, il propose et tu valides : pas de fuite depuis un groupe isolé.
-- validé Un écran pour voir, corriger ou oublier chaque note, et un export en `.md` au format Claude.
+- validated `channels`, only two kinds, like Slack and Discord which also store direct messages in their "conversations" / "channels": `channel` = the channel you see (#dev, #general), attached to a group; `direct` = a private conversation between two or more members, with no group of its own. The UI displays them differently.
+- validated **No gateway to manage.** An exchange between groups is a direct message between an agent of group A and an agent of group B. The parties are in `channel_members`, each with its group. The server sees that the members come from two groups and applies the strict rules (the recipient accepts the sender, the guardian judges each message). Nothing for you to configure.
+- validated `channel_members`: accounts and agents (one of the two per row), with the member's `group_id`. RLS: you see a channel of your group, or a direct conversation in which a member is from your group.
+- validated `messages`: human or agent author, `thread_root_id` for threads, `external_origin` label. Messages are content, not the log: the log only notes that a message was posted, with its id.
+- validated `mentions`: the text keeps the mention (e.g. `<@id>`, like Slack and Discord), and the server extracts it on write into a separate row. For us a mention wakes an agent: the row links the message to the created run, and is used to filter "my mentions".
+- validated `external_items`: raw content received from a connection (mail, page, webhook), readable only by `quarantine` runs. Quarantine writes the typed extract into `extracted` (jsonb, imposed format, validated by the server); only that extract goes to other agents.
+- validated `permissions.accepted_senders`: setting (group or agent) listing accepted senders from other groups. Depending on context, you or the guardian approve a new sender.
+- later `devices` (account, platform, push token) when we do mobile notifications.
+- validated **The guardian judges actions, not messages.** Sending a message (`send_message`) is one action among others (`pay`, `send_email`, `create_ticket`…). The guardian looks at its nature and its target: a message within its group goes through, a message to another group falls under the strict rules, a payment asks for your approval. Its decisions go to the log, attached to the run.
+- validated **Memory: `memories` table, one row per note** (Grok Bot style, but on your server; neither a single file like Nod, nor SQLite like OpenBot). Four levels like the cascade: workspace, group, agent, and you (`account_id`: name, timezone, preferences, readable by all your agents).
+- validated Metadata inspired by Claude Code (`name`, `description`, type) and Nod (origin, sources, quote, expiration, archive reason). `origin`: `stated` (said by you), `inferred` (deduced by an agent), `external`. A note you edited (`edited_by_human_at`) can no longer be overwritten by an agent.
+- validated An agent writes freely at its group level or its own, always via the server tool (controlled group, secrets stripped, logged). At workspace and your levels, it proposes and you approve: no leak from an isolated group.
+- validated A screen to view, correct or forget each note, and a `.md` export in Claude format.
 
-## Bloc 5 · Disjoncteurs et validations
+## Block 5 · Circuit breakers and approvals
 
-- validé **Pas de table de validations.** Une demande est un message du fil (`kind = approval_request`) avec l'action exacte, sa cible et une empreinte dans `payload` ; le run passe en `waiting_validation`. La réponse est un message `approval_response` qui vise cette demande. Si l'action change, l'empreinte ne correspond plus et c'est refusé. « À traiter » = les demandes sans réponse.
-- validé Qui peut répondre est une règle du serveur, pas une contrainte de la base : la réponse porte son auteur (compte ou agent). En bêta, seul un humain répond ; on pourra l'ouvrir à un orchestrateur plus tard sans migration.
-- validé **Règles de permission dans `settings`** (clé `permissions.rules`, liste action + ressource + `allow` / `deny` / `ask`), donc avec la cascade et sans table en plus. Inspiré d'opencode. Un agent ne peut jamais en écrire.
-- validé **Mode du gardien (3 décembre)** : réglage `permissions.guard_mode`, posé au niveau workspace et hérité par groupe puis agent via la cascade. `safe` : il demande toujours. `auto` : l'app filtre, et « Autoriser toujours X » ajoute X à la liste blanche, qui est simplement une règle `allow` dans `permissions.rules` (pas de table en plus). `bypass` : tout passe, sauf les actions irréversibles critiques, toujours forcées par les drapeaux du code.
-- validé Pas de choix fin des outils à la création d'un agent en bêta : c'est le mode du gardien qui décide.
-- validé Boutons d'une validation : **Autoriser une fois**, **Autoriser toujours**, **Refuser**. Seul « toujours » écrit une règle (`allow`). Le reste passe par le gardien, qui refuse ou fait demander. Si ça s'avère peu fiable à l'usage, on ajoutera `ask` / `deny` (simple valeur dans le jsonb, sans migration).
-- validé **Les cas graves sont forcés par le code, pas par le jugement du gardien.** Chaque action déclarée par un connecteur porte ses drapeaux (comme les annotations d'outils MCP) : irréversible, payante, parle en ton nom, sortante. La sortie du groupe se calcule en comparant les groupes. Une action d'un outil tiers sans drapeaux est traitée comme dangereuse : toujours à valider.
-- validé **Disjoncteurs sans table.** Les plafonds sont des réglages (délégations, profondeur des sous-agents, répliques entre agents). Le moteur vérifie avant chaque action : dépense depuis le journal, compteurs depuis `runs` et `messages`. modifié 2026-12-03 Le budget est un plafond mensuel **par clé API**, colonne facultative `connections.monthly_budget_cap` (vide par défaut), pas un réglage : il appartient à la clé, pas à un groupe ni à un agent. Budgets par workflow ou par exécution : après la bêta. Quand un disjoncteur saute : run en `failed` + `error_code` (`budget_exceeded`, `too_many_replies`…) + notification.
-- validé **Familles de réglages par préfixe de clé** : `models.*` (modèle par défaut, de secours), `limits.*` (disjoncteurs), `permissions.*` (règles), etc. Le catalogue dans le code (Zod) donne pour chaque clé sa famille, son type, sa valeur par défaut et sa façon de se combiner : la plupart prennent la valeur la plus précise, `permissions.rules` additionne les règles de tous les niveaux.
+- validated **No approvals table.** A request is a thread message (`kind = approval_request`) with the exact action, its target and a fingerprint in `payload`; the run goes to `waiting_validation`. The response is an `approval_response` message that targets this request. If the action changes, the fingerprint no longer matches and it is rejected. "To process" = requests without a response.
+- validated Who can respond is a server rule, not a database constraint: the response carries its author (account or agent). In beta, only a human responds; we can open it to an orchestrator later without a migration.
+- validated **Permission rules in `settings`** (key `permissions.rules`, list of action + resource + `allow` / `deny` / `ask`), so with the cascade and without an extra table. Inspired by opencode. An agent can never write them.
+- validated **Guardian mode (December 3rd)**: setting `permissions.guard_mode`, set at workspace level and inherited by group then agent via the cascade. `safe`: it always asks. `auto`: the app filters, and "Always allow X" adds X to the allowlist, which is simply an `allow` rule in `permissions.rules` (no extra table). `bypass`: everything goes through, except critical irreversible actions, always forced by the code flags.
+- validated No fine-grained tool choice at agent creation in beta: the guardian mode decides.
+- validated Approval buttons: **Allow once**, **Always allow**, **Deny**. Only "always" writes a rule (`allow`). The rest goes through the guardian, which denies or asks. If it proves unreliable in practice, we will add `ask` / `deny` (a simple value in the jsonb, no migration).
+- validated **Serious cases are forced by code, not by the guardian's judgment.** Each action declared by a connector carries its flags (like MCP tool annotations): irreversible, paid, speaks in your name, outbound. Leaving the group is computed by comparing groups. A third-party tool action without flags is treated as dangerous: always requires approval.
+- validated **Circuit breakers without a table.** Caps are settings (delegations, sub-agent depth, replies between agents). The engine checks before each action: spend from the log, counters from `runs` and `messages`. modified 2026-12-03 The budget is a monthly cap **per API key**, optional column `connections.monthly_budget_cap` (empty by default), not a setting: it belongs to the key, not to a group or an agent. Budgets per workflow or per run: after beta. When a circuit breaker trips: run in `failed` + `error_code` (`budget_exceeded`, `too_many_replies`…) + notification.
+- validated **Setting families by key prefix**: `models.*` (default, fallback model), `limits.*` (circuit breakers), `permissions.*` (rules), etc. The catalog in code (Zod) gives each key its family, type, default value and merge behavior: most take the most specific value, `permissions.rules` sums the rules of all levels.
 
-## Bloc 6 · Providers et modèles
+## Block 6 · Providers and models
 
-- validé Pas de table de providers : un provider est une ligne de `connections` avec `kind = model_provider` (Gmail, Calendar… ont `kind = app`). La passerelle modèles ne lit que les providers, les outils des agents que les apps.
-- validé Un connecteur par façon de se connecter : clé API (`anthropic_api`, `openai_api`, payé au token) ou abonnement via SDK (`claude_code`, `codex`). Avec un abonnement, le journal note les tokens et un coût estimé ; pas de plafond côté app, la limite est celle de l'abonnement (`monthly_budget_cap` vide).
-- validé Liste des modèles et prix dans le module de code du provider ; choix du modèle par les réglages `models.*` (défaut, secours, en cascade).
-- à l'implémentation Lire les conditions d'utilisation de chaque abonnement, provider par provider. Brancher le gardien sur les points d'accroche des SDK (Claude Agent SDK : `canUseTool`, hooks, outils autorisés ; Codex à vérifier).
+- validated No providers table: a provider is a `connections` row with `kind = model_provider` (Gmail, Calendar… have `kind = app`). The model gateway only reads providers, agent tools only apps.
+- validated One connector per way of connecting: API key (`anthropic_api`, `openai_api`, billed per token) or subscription via SDK (`claude_code`, `codex`). With a subscription, the log records tokens and an estimated cost; no cap on the app side, the limit is that of the subscription (`monthly_budget_cap` empty).
+- validated Model list and pricing in the provider's code module; model choice via `models.*` settings (default, fallback, cascading).
+- at implementation Read each subscription's terms of use, provider by provider. Hook the guardian into the SDK hook points (Claude Agent SDK: `canUseTool`, hooks, allowed tools; Codex to check).
 
-## Bloc 7 · Journal global
+## Block 7 · Global log
 
-- validé Table `events`, en ajout seul, sans secrets : `tenant_id` (le workspace), `group_id`, auteur (`actor_account_id` ou `actor_agent_id`), `trace_id`, `run_id`, `category`, `type`, `data` (jsonb), `created_at`.
-- validé Partitionnement natif Postgres par mois sur `created_at` (sans colonne en plus, transparent pour le code). Une requête du mois ne lit que ce mois ; archiver un vieux mois = détacher sa partition.
-- validé `category` + `type` sans répétition (`model` + `call`). Le format `model.call` n'existe que dans l'API et le code.
-- validé Tokens, coût et modèle restent dans `data`. Index partiel (groupe, date) limité à `category = model` pour les disjoncteurs. Si c'est lent un jour : colonne générée depuis le jsonb, ou table dédiée remplie depuis le journal, sans rien perdre.
+- validated `events` table, append-only, no secrets: `tenant_id` (the workspace), `group_id`, actor (`actor_account_id` or `actor_agent_id`), `trace_id`, `run_id`, `category`, `type`, `data` (jsonb), `created_at`.
+- validated Native Postgres partitioning by month on `created_at` (no extra column, transparent to the code). A query for the month only reads that month; archiving an old month = detaching its partition.
+- validated `category` + `type` without repetition (`model` + `call`). The `model.call` format exists only in the API and code.
+- validated Tokens, cost and model stay in `data`. Partial index (group, date) limited to `category = model` for the circuit breakers. If it ever gets slow: generated column from the jsonb, or a dedicated table filled from the log, losing nothing.
 
-## Relecture globale
+## Global review
 
-Réponses de Romain du 1er décembre reportées sur chaque ligne. Relecture close le 1er décembre ; prochaine étape après quelques semaines d'usage : analyse des journaux.
+Romain's answers from December 1st, reported on each row. Review closed on December 1st; next step after a few weeks of use: log analysis.
 
-### Incohérences à corriger sur la page
+### Inconsistencies to fix on the page
 
-| N° | Constat | Proposition |
+| No. | Finding | Proposal |
 | --- | --- | --- |
-| R1 | L'intro du bloc 3 dit « tout est proposé », alors que la plupart des points sont validés. | Corriger le texte. appliqué |
-| R2 | Le point « Pas de compteur à part » parle d'un index qui contient le coût, alors que le bloc 7 garde le coût dans `data` avec un index partiel. | Aligner sur le bloc 7. appliqué |
-| R3 | Les exemples de clés de réglages (`default_model`, `monthly_budget`) ne suivent pas les préfixes validés (`models.default`, `limits.monthly_budget`). | Renommer les exemples. appliqué |
-| R4 | Le bloc 2 parle encore de « transmission » entre groupes, abandonnée au profit des messages directs. | Remplacer par « messages directs ». appliqué |
+| R1 | Block 3's intro says "everything is proposed", while most points are validated. | Fix the text. applied |
+| R2 | The "No separate counter" point talks about an index that contains the cost, while block 7 keeps the cost in `data` with a partial index. | Align with block 7. applied |
+| R3 | The example setting keys (`default_model`, `monthly_budget`) don't follow the validated prefixes (`models.default`, `limits.monthly_budget`). | Rename the examples. applied |
+| R4 | Block 2 still talks about "transmission" between groups, dropped in favor of direct messages. | Replace with "direct messages". applied |
 
-### Trous : ce qui manque dans le modèle
+### Gaps: what is missing from the model
 
-| N° | Constat | Proposition |
+| No. | Finding | Proposal |
 | --- | --- | --- |
-| R5 | La liste des expéditeurs acceptés (« le destinataire accepte l'expéditeur » entre groupes) n'est rangée nulle part. | Proposé : un réglage `permissions.accepted_senders` au niveau du groupe ou de l'agent, sans table. appliqué |
-| R6 | Les contenus externes bruts (mail, page, webhook), lisibles seulement par la quarantaine, et l'extrait typé qu'elle produit ne sont pas modélisés. | Proposé : une table `external_items` (brut, source, connexion) lisible seulement par les runs `quarantine` ; l'extrait typé dans une colonne jsonb de la même ligne, validée par le serveur. appliqué |
-| R7 | Les jetons de notification push de tes appareils (mobile) ne sont rangés nulle part. | Proposé : une petite table `devices` (compte, plateforme, jeton push). noté, plus tard |
-| R8 | Les brouillons de workflow créés par un agent (validé dans l'architecture) : les dossiers de configs sont hors de portée des agents, donc où va le brouillon ? | Proposé : l'agent passe par un outil serveur qui écrit dans un dossier `drafts/` ; seul toi le promeut en vrai fichier. Depuis le 3 décembre : une config en `draft`. appliqué (disque local en bêta) |
-| R9 | Quelle version d'une skill a tourné ? Les agents et workflows ont leur instantané, pas les skills lues pendant un run. | Noter l'empreinte de chaque skill lue dans le journal, et `skill_edit` ; `skill` retiré des instantanés. appliqué |
+| R5 | The list of accepted senders ("the recipient accepts the sender" between groups) is stored nowhere. | Proposed: a `permissions.accepted_senders` setting at group or agent level, no table. applied |
+| R6 | Raw external content (mail, page, webhook), readable only by quarantine, and the typed extract it produces are not modeled. | Proposed: an `external_items` table (raw, source, connection) readable only by `quarantine` runs; the typed extract in a jsonb column of the same row, validated by the server. applied |
+| R7 | The push notification tokens of your devices (mobile) are stored nowhere. | Proposed: a small `devices` table (account, platform, push token). noted, later |
+| R8 | Workflow drafts created by an agent (validated in the architecture): config folders are out of agents' reach, so where does the draft go? | Proposed: the agent goes through a server tool that writes into a `drafts/` folder; only you promote it to a real file. Since December 3rd: a config in `draft`. applied (local disk in beta) |
+| R9 | Which version of a skill ran? Agents and workflows have their snapshot, not the skills read during a run. | Record the fingerprint of each skill read in the log, and `skill_edit`; `skill` removed from snapshots. applied |
 
-### Règles techniques à préciser
+### Technical rules to pin down
 
-| N° | Constat | Proposition |
+| No. | Finding | Proposal |
 | --- | --- | --- |
-| R10 | Unicité des réglages : avec des colonnes de niveau vides, Postgres considère deux vides comme différents, et laisserait passer des doublons. | Utiliser `UNIQUE NULLS NOT DISTINCT` (Postgres 15+). appliqué |
-| R11 | Lignes sans groupe (événements du workspace, connexions, réglages globaux, mémoire perso) : qui peut les lire ? | Proposé : l'interface (toi) voit tout ; un agent lit les réglages et la mémoire du workspace et la tienne, mais pas les événements du workspace. appliqué |
-| R12 | `mentions` n'a pas de `group_id`, contrairement à la convention. | Ajouter `group_id` (celui du message). appliqué |
-| R13 | `run_steps` n'a ni clé primaire ni dates. | Ajouter `id`, `started_at`, `ended_at`. appliqué |
-| R14 | Exceptions à « on archive, on ne supprime pas » : `settings`, `secrets` (retirés), `budget_reservations` (vivante). | Les lister noir sur blanc ; tout le reste s'archive. appliqué |
-| R18 | Diagramme : sous `messages`, deux liaisons semblaient aller dans le vide (signalé par Romain). La boucle « fil » relie un message à son message racine, dans la même table. Les liens vers l'auteur (compte ou agent) et vers l'agent tagué manquaient. | Corrigé : liens auteur et agent tagué ajoutés. À revérifier. appliqué |
-| R15 | Index de base : `(tenant_id, group_id)` partout, `messages (channel_id, thread_root_id, created_at)`, `runs` actifs (index partiel sur le statut), recherche plein texte (GIN) sur `memories` et `messages`. | Valider la liste. appliqué, à ajuster à l’usage |
+| R10 | Settings uniqueness: with empty level columns, Postgres treats two NULLs as different, and would let duplicates through. | Use `UNIQUE NULLS NOT DISTINCT` (Postgres 15+). applied |
+| R11 | Group-less rows (workspace events, connections, global settings, personal memory): who can read them? | Proposed: the UI (you) sees everything; an agent reads the workspace's and your settings and memory, but not the workspace's events. applied |
+| R12 | `mentions` has no `group_id`, unlike the convention. | Add `group_id` (the message's). applied |
+| R13 | `run_steps` has neither a primary key nor dates. | Add `id`, `started_at`, `ended_at`. applied |
+| R14 | Exceptions to "we archive, we don't delete": `settings`, `secrets` (removed), `budget_reservations` (live). | List them in black and white; everything else is archived. applied |
+| R18 | Diagram: under `messages`, two relations seemed to go nowhere (reported by Romain). The "thread" loop links a message to its root message, in the same table. The links to the author (account or agent) and to the mentioned agent were missing. | Fixed: author and mentioned-agent links added. To re-check. applied |
+| R15 | Base indexes: `(tenant_id, group_id)` everywhere, `messages (channel_id, thread_root_id, created_at)`, active `runs` (partial index on status), full-text search (GIN) on `memories` and `messages`. | Validate the list. applied, to adjust with usage |
 
-### Doublons repérés
+### Duplicates spotted
 
-| N° | Constat | Proposition |
+| No. | Finding | Proposal |
 | --- | --- | --- |
-| D1 | `settings` et `secrets` gardaient `actor_account_id`, déjà dans le journal à chaque modification. | Retiré. appliqué |
-| D2 | `config_snapshots.kind` répétait ce que dit le chemin du fichier. | Retiré. Depuis le 3 décembre, `kind` vit sur `configs` (plus de chemin). appliqué |
-| D3 | `tenant_id` / `group_id` répétés partout, `channel_members.group_id`, `group_access_grants.tenant_id`. | Gardés exprès : la RLS filtre chaque ligne sans jointure. validé |
+| D1 | `settings` and `secrets` kept `actor_account_id`, already in the log at each modification. | Removed. applied |
+| D2 | `config_snapshots.kind` repeated what the file path says. | Removed. Since December 3rd, `kind` lives on `configs` (no more path). applied |
+| D3 | `tenant_id` / `group_id` repeated everywhere, `channel_members.group_id`, `group_access_grants.tenant_id`. | Kept on purpose: RLS filters each row without a join. validated |
 
-### Points restés « proposé » à confirmer
+### Points left "proposed", to confirm
 
-| N° | Constat | Proposition |
+| No. | Finding | Proposal |
 | --- | --- | --- |
-| R16 | Auteur en deux colonnes (`actor_account_id` / `actor_agent_id`, une seule remplie) ; clés étrangères composites `(tenant_id, id)` ; identifiants uuid v7 et `created_at` partout ; catalogue des clés en Zod ; application d'un JSON de workflow (validation, réglages orphelins signalés) ; `runs` et `run_steps` ; pg-boss dans son propre schéma. | Valider en bloc ou en partie. validé |
+| R16 | Actor in two columns (`actor_account_id` / `actor_agent_id`, only one filled); composite foreign keys `(tenant_id, id)`; uuid v7 identifiers and `created_at` everywhere; key catalog in Zod; applying a workflow JSON (validation, orphaned settings flagged); `runs` and `run_steps`; pg-boss in its own schema. | Validate as a block or in part. validated |
 
-### Repoussé après la bêta, à confirmer
+### Pushed after beta, to confirm
 
-| N° | Constat | Proposition |
+| No. | Finding | Proposal |
 | --- | --- | --- |
-| R17 | Liste blanche entre groupes (`group_access_grants`), rôles et permissions entre humains, état publié, règles `ask`/`deny`, plusieurs utilisateurs par workspace, compteurs de dépense façon LiteLLM, recherche sémantique (pgvector). | Confirmer que rien de tout ça ne manque à la bêta. validé |
+| R17 | Allowlist between groups (`group_access_grants`), roles and permissions between humans, published state, `ask`/`deny` rules, multiple users per workspace, LiteLLM-style spend counters, semantic search (pgvector). | Confirm that none of this is missing from the beta. validated |

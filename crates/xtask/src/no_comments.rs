@@ -61,7 +61,7 @@ fn scan(src: &str) -> Vec<(usize, String)> {
                     }
                     findings.push((
                         line,
-                        "commentaire `//` interdit (doc autorisée : /// ou //!)".to_string(),
+                        "forbidden `//` comment (docs allowed: /// or //!)".to_string(),
                     ));
                     state = State::LineComment;
                     i += 2;
@@ -75,8 +75,7 @@ fn scan(src: &str) -> Vec<(usize, String)> {
                     }
                     findings.push((
                         line,
-                        "commentaire bloc `/* */` interdit (doc autorisée : /** ou /*!)"
-                            .to_string(),
+                        "forbidden block comment `/* */` (docs allowed: /** or /*!)".to_string(),
                     ));
                     state = State::BlockComment;
                     i += 2;
@@ -115,8 +114,7 @@ fn scan(src: &str) -> Vec<(usize, String)> {
                     if rest.starts_with("#[allow(") {
                         findings.push((
                             line,
-                            "`#[allow(...)]` interdit : corriger la cause, pas le symptôme"
-                                .to_string(),
+                            "`#[allow(...)]` forbidden: fix the cause, not the symptom".to_string(),
                         ));
                     }
                 }
@@ -187,7 +185,7 @@ mod tests {
 
     #[test]
     fn interdit_les_commentaires_inline() {
-        let src = "fn f() {\n    // ceci est interdit\n    let x = 1;\n}\n";
+        let src = "fn f() {\n    // this is forbidden\n    let x = 1;\n}\n";
         assert_eq!(scan(src).len(), 1);
     }
 

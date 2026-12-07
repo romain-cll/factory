@@ -1,7 +1,7 @@
-//! Licence commerciale et feature flags. La mécanique existe dès le jour 1
-//! mais dort tant qu'aucune clé de licence n'est émise (tout est gratuit en bêta).
-//! La vérification de signature Ed25519 vit dans `crates/modules/enterprise` ;
-//! ici il n'y a que les types et le chargement.
+//! Commercial license and feature flags. The mechanism exists from day 1
+//! but stays dormant as long as no license key is issued (everything is free in beta).
+//! Ed25519 signature verification lives in `crates/modules/enterprise`;
+//! here there are only the types and loading.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};

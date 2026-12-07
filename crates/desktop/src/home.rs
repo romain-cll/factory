@@ -1,5 +1,5 @@
-//! Phase connectée (Home) : secrets, appel modèle direct, agents et runs.
-//! Toute l'UI passe par `app_design` (règles R1–R4).
+//! Signed-in phase (Home): secrets, direct model call, agents and runs.
+//! All UI goes through `app_design` (rules R1–R4).
 
 use app_design::{
     div, ActiveTheme, AnyElement, AppButton, AppLabel, Context, IntoElement, ParentElement, Styled,
@@ -18,12 +18,12 @@ impl RootView {
         cx.spawn(async move |this, cx| {
             let outcome = match rt.spawn(async move { api.list_secrets().await }).await {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 match outcome {
                     Ok(secrets) => this.secrets = secrets,
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -38,17 +38,17 @@ impl RootView {
         let name = Self::input_value(&self.secret_name, cx).trim().to_string();
         let value = Self::input_value(&self.secret_value, cx);
         let Some(provider) = self.selected_provider.clone() else {
-            self.status = "Choisis d'abord un provider pour cette clé.".to_string();
+            self.status = "Pick a provider for this key first.".to_string();
             cx.notify();
             return;
         };
         if name.is_empty() || value.is_empty() {
-            self.status = "Nom et valeur requis.".to_string();
+            self.status = "Name and value required.".to_string();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.status = "Enregistrement (chiffré côté serveur)…".to_string();
+        self.status = "Saving (encrypted server-side)…".to_string();
         cx.notify();
         let api = self.api.clone();
         let rt = self.rt.clone();
@@ -60,17 +60,17 @@ impl RootView {
                 .await
             {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match outcome {
                     Ok(_) => {
                         this.status =
-                            format!("Secret « {name} » enregistré (chiffré, jamais affiché).");
+                            format!("Secret \"{name}\" saved (encrypted, never displayed).");
                         this.refresh_secrets(cx);
                     }
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -83,14 +83,14 @@ impl RootView {
             return;
         }
         self.busy = true;
-        self.status = "Suppression de la clé…".to_string();
+        self.status = "Deleting key…".to_string();
         cx.notify();
         let api = self.api.clone();
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
             let outcome = match rt.spawn(async move { api.delete_secret(id).await }).await {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -99,10 +99,10 @@ impl RootView {
                         if this.selected_key == Some(id) {
                             this.selected_key = None;
                         }
-                        this.status = "Clé supprimée.".to_string();
+                        this.status = "Key deleted.".to_string();
                         this.refresh_secrets(cx);
                     }
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -112,7 +112,7 @@ impl RootView {
 
     pub(crate) fn select_key(&mut self, cx: &mut Context<Self>, id: Uuid) {
         self.selected_key = Some(id);
-        self.status = "Clé sélectionnée pour les prochains appels.".to_string();
+        self.status = "Key selected for upcoming calls.".to_string();
         cx.notify();
     }
 
@@ -127,7 +127,7 @@ impl RootView {
         cx.spawn(async move |this, cx| {
             let outcome = match rt.spawn(async move { api.list_providers().await }).await {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 match outcome {
@@ -137,7 +137,7 @@ impl RootView {
                         }
                         this.providers = providers;
                     }
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -151,17 +151,17 @@ impl RootView {
         }
         let prompt = Self::input_value(&self.prompt, cx).trim().to_string();
         let Some(key) = self.selected_key else {
-            self.status = "Sélectionne d'abord une clé API dans la section Secrets.".to_string();
+            self.status = "Select an API key in the Secrets section first.".to_string();
             cx.notify();
             return;
         };
         if prompt.is_empty() {
-            self.status = "Indique un prompt.".to_string();
+            self.status = "Enter a prompt.".to_string();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.status = "Appel du modèle via l'API (clé déchiffrée côté serveur)…".to_string();
+        self.status = "Calling the model via the API (key decrypted server-side)…".to_string();
         self.model_answer.clear();
         self.model_meta.clear();
         cx.notify();
@@ -173,7 +173,7 @@ impl RootView {
                 .await
             {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -181,15 +181,15 @@ impl RootView {
                     Ok(resp) => {
                         this.model_answer = resp.content;
                         this.model_meta = format!(
-                            "{} — {} tokens in / {} out — {} ms — coût journalisé dans events (tarifs sur la page officielle du provider)",
+                            "{} — {} tokens in / {} out — {} ms — cost logged in events (pricing on the provider's official page)",
                             resp.model,
                             resp.prompt_tokens,
                             resp.completion_tokens,
                             resp.latency_ms
                         );
-                        this.status = "Appel journalisé dans events (category=model).".to_string();
+                        this.status = "Call logged in events (category=model).".to_string();
                     }
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -208,7 +208,7 @@ impl RootView {
                     cx.notify();
                 }
                 Err(e) => {
-                    this.status = format!("Erreur: {e}");
+                    this.status = format!("Error: {e}");
                     cx.notify();
                 }
             });
@@ -222,12 +222,12 @@ impl RootView {
         cx.spawn(async move |this, cx| {
             let outcome = match rt.spawn(async move { api.list_agents().await }).await {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 match outcome {
                     Ok(agents) => this.agents = agents,
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -241,12 +241,12 @@ impl RootView {
         cx.spawn(async move |this, cx| {
             let outcome = match rt.spawn(async move { api.list_runs().await }).await {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 match outcome {
                     Ok(runs) => this.runs = runs,
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -259,7 +259,7 @@ impl RootView {
             return;
         }
         let Some(group) = self.groups.first().cloned() else {
-            self.status = "Aucun groupe disponible (attends le chargement).".to_string();
+            self.status = "No group available yet (wait for it to load).".to_string();
             cx.notify();
             return;
         };
@@ -268,12 +268,12 @@ impl RootView {
             .trim()
             .to_string();
         if name.is_empty() {
-            self.status = "Donne un nom à l'agent.".to_string();
+            self.status = "Give the agent a name.".to_string();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.status = format!("Création de l'agent « {name} »…");
+        self.status = format!("Creating agent \"{name}\"…");
         cx.notify();
         let api = self.api.clone();
         let rt = self.rt.clone();
@@ -286,16 +286,16 @@ impl RootView {
                 .await
             {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match outcome {
                     Ok(_) => {
-                        this.status = format!("Agent « {name} » créé dans « {} ».", group.name);
+                        this.status = format!("Agent \"{name}\" created in \"{}\".", group.name);
                         this.refresh_agents(cx);
                     }
-                    Err(e) => this.status = format!("Erreur: {e}"),
+                    Err(e) => this.status = format!("Error: {e}"),
                 }
                 cx.notify();
             });
@@ -308,18 +308,18 @@ impl RootView {
             return;
         }
         let Some(key) = self.selected_key else {
-            self.status = "Sélectionne d'abord une clé API dans la section Secrets.".to_string();
+            self.status = "Select an API key in the Secrets section first.".to_string();
             cx.notify();
             return;
         };
         let input = Self::input_value(&self.run_input, cx).trim().to_string();
         if input.is_empty() {
-            self.status = "Indique un input pour le run.".to_string();
+            self.status = "Enter an input for the run.".to_string();
             cx.notify();
             return;
         }
         self.busy = true;
-        self.status = "Run lancé (agent → modèle, journalisé)…".to_string();
+        self.status = "Run launched (agent → model, logged)…".to_string();
         self.run_answer.clear();
         self.run_meta.clear();
         cx.notify();
@@ -331,7 +331,7 @@ impl RootView {
                 .await
             {
                 Ok(result) => result,
-                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -339,7 +339,7 @@ impl RootView {
                     Ok(resp) => {
                         this.run_answer = resp.answer.unwrap_or_default();
                         this.run_meta = format!(
-                            "run {} — {} — {} tokens in / {} out — {} ms (coût journalisé dans events)",
+                            "run {} — {} — {} tokens in / {} out — {} ms (cost logged in events)",
                             resp.run.status,
                             resp.model.unwrap_or_default(),
                             resp.prompt_tokens.unwrap_or(0),
@@ -347,11 +347,11 @@ impl RootView {
                             resp.latency_ms.unwrap_or(0),
                         );
                         this.status =
-                            "Run terminé, journalisé (run.started + model.call).".to_string();
+                            "Run finished, logged (run.started + model.call).".to_string();
                         this.refresh_runs(cx);
                     }
                     Err(e) => {
-                        this.status = format!("Erreur: {e}");
+                        this.status = format!("Error: {e}");
                         this.refresh_runs(cx);
                     }
                 }
@@ -370,7 +370,7 @@ impl RootView {
         self.agents.clear();
         self.runs.clear();
         self.groups.clear();
-        self.status = "Déconnecté.".to_string();
+        self.status = "Signed out.".to_string();
         cx.notify();
     }
 
@@ -381,12 +381,12 @@ impl RootView {
             .flex_col()
             .gap_3()
             .w_96()
-            .child(AppLabel::new(format!("Connecté en tant que {email}")))
+            .child(AppLabel::new(format!("Signed in as {email}")))
             .child(self.render_agents_section(cx))
             .child(self.render_model_section(cx))
             .child(self.render_secrets_section(cx))
             .child(
-                AppButton::new("logout", "Se déconnecter")
+                AppButton::new("logout", "Sign out")
                     .ghost()
                     .on_click(cx.listener(|this, _event, _window, cx| this.logout(cx))),
             )
@@ -410,7 +410,7 @@ impl RootView {
                             .child(format!("{} — {} ({})", a.name, a.mission, a.status)),
                     )
                     .child(
-                        AppButton::new(format!("run-{}", a.id), "Lancer un run")
+                        AppButton::new(format!("run-{}", a.id), "Launch run")
                             .primary()
                             .disabled(self.busy)
                             .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -453,7 +453,7 @@ impl RootView {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Aucun agent. Crée-en un ci-dessous.")
+                    .child("No agent yet. Create one below.")
                     .into_any_element()
             } else {
                 div()
@@ -463,18 +463,18 @@ impl RootView {
                     .children(agent_rows)
                     .into_any_element()
             })
-            .child(AppLabel::new("Input du prochain run"))
+            .child(AppLabel::new("Input for the next run"))
             .child(self.run_input.clone())
-            .child(AppLabel::new("Nouvel agent (nom + mission)"))
+            .child(AppLabel::new("New agent (name + mission)"))
             .child(self.agent_name.clone())
             .child(self.agent_mission.clone())
             .child(
-                AppButton::new("create-agent", "Créer l'agent")
+                AppButton::new("create-agent", "Create agent")
                     .primary()
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _event, _window, cx| this.create_agent(cx))),
             )
-            .child(AppLabel::new("Dernier run"))
+            .child(AppLabel::new("Latest run"))
             .child(if self.run_answer.is_empty() {
                 div().into_any_element()
             } else {
@@ -493,12 +493,12 @@ impl RootView {
                     .child(self.run_meta.clone())
                     .into_any_element()
             })
-            .child(AppLabel::new("Runs récents"))
+            .child(AppLabel::new("Recent runs"))
             .child(if run_rows.is_empty() {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Aucun run pour l'instant.")
+                    .child("No run yet.")
                     .into_any_element()
             } else {
                 div()
@@ -516,11 +516,11 @@ impl RootView {
             .flex_col()
             .gap_3()
             .child(AppLabel::new(
-                "Appel modèle (clé envoyée au serveur, jamais au client)",
+                "Model call (key sent to the server, never to the client)",
             ))
             .child(self.prompt.clone())
             .child(
-                AppButton::new("call-model", "Appeler le modèle")
+                AppButton::new("call-model", "Call model")
                     .primary()
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _event, _window, cx| this.call_model(cx))),
@@ -562,16 +562,12 @@ impl RootView {
                             .text_sm()
                             .text_color(cx.theme().foreground)
                             .child(format!(
-                                "{} ({}) — clé v{}, maj le {}{}",
+                                "{} ({}) — key v{}, updated on {}{}",
                                 s.name,
                                 s.provider,
                                 s.key_version,
                                 s.updated_at.format("%d/%m/%Y %H:%M"),
-                                if is_selected {
-                                    " — SÉLECTIONNÉE"
-                                } else {
-                                    ""
-                                }
+                                if is_selected { " — SELECTED" } else { "" }
                             )),
                     )
                     .child(
@@ -580,7 +576,7 @@ impl RootView {
                             .flex_row()
                             .gap_2()
                             .child(
-                                AppButton::new(format!("use-{}", s.id), "Utiliser")
+                                AppButton::new(format!("use-{}", s.id), "Use")
                                     .ghost()
                                     .disabled(self.busy || is_selected)
                                     .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -588,7 +584,7 @@ impl RootView {
                                     })),
                             )
                             .child(
-                                AppButton::new(format!("del-{}", s.id), "Supprimer")
+                                AppButton::new(format!("del-{}", s.id), "Delete")
                                     .ghost()
                                     .disabled(self.busy)
                                     .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -633,13 +629,13 @@ impl RootView {
             .flex_col()
             .gap_3()
             .child(AppLabel::new(
-                "Clés API enregistrées (la valeur n'est jamais affichée ni renvoyée ; les appels passent par l'id)",
+                "Saved API keys (the value is never displayed or returned; calls go through the id)",
             ))
             .child(if secret_rows.is_empty() {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Aucune clé pour l'instant.")
+                    .child("No key yet.")
                     .into_any_element()
             } else {
                 div()
@@ -649,7 +645,7 @@ impl RootView {
                     .children(secret_rows)
                     .into_any_element()
             })
-            .child(AppLabel::new("Nouvelle clé — choisis le provider (tarifs sur sa page officielle)"))
+            .child(AppLabel::new("New key — pick the provider (pricing on its official page)"))
             .child(
                 div()
                     .flex()
@@ -660,7 +656,7 @@ impl RootView {
             .child(self.secret_name.clone())
             .child(self.secret_value.clone())
             .child(
-                AppButton::new("save-secret", "Enregistrer la clé")
+                AppButton::new("save-secret", "Save key")
                     .primary()
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _event, _window, cx| this.save_secret(cx))),
@@ -680,8 +676,7 @@ async fn ensure_default_group_async(
     api: &crate::api::ApiClient,
     rt: &std::sync::Arc<tokio::runtime::Runtime>,
 ) -> AppResult<Vec<Group>> {
-    let join_err =
-        |e: tokio::task::JoinError| AppError::Internal(format!("tâche interrompue: {e}"));
+    let join_err = |e: tokio::task::JoinError| AppError::Internal(format!("task interrupted: {e}"));
     let groups = rt
         .spawn({
             let api = api.clone();
@@ -694,7 +689,7 @@ async fn ensure_default_group_async(
     }
     rt.spawn({
         let api = api.clone();
-        async move { api.create_group("Général").await }
+        async move { api.create_group("General").await }
     })
     .await
     .map_err(join_err)??;

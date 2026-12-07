@@ -1,5 +1,5 @@
-//! Wrappers applicatifs des composants gpui-kit (règle R2) : API simple et typée,
-//! aucun type de gpui-kit exposé aux écrans.
+//! App wrappers around gpui-kit components (rule R2): simple, typed API,
+//! no gpui-kit type exposed to screens.
 
 mod button;
 mod input;

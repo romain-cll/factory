@@ -1,4 +1,4 @@
-# Clippy : les tests sont le seul endroit où unwrap/expect/panic/dbg sont tolérés.
+# Clippy: tests are the only place where unwrap/expect/panic/dbg are tolerated.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true

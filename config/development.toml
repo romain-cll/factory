@@ -1,4 +1,4 @@
-# Overrides pour le développement local.
+# Overrides for local development.
 host = "127.0.0.1"
 port = 8080
 database_url = "postgres://factory:factory@127.0.0.1:5434/factory"

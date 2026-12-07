@@ -1,6 +1,6 @@
-//! Provider Mistral : seul provider intégré pour l'instant. Le trait `ModelProvider`
-//! est le seul point d'entrée — aucun autre module ne doit appeler api.mistral.ai
-//! (règle xtask `provider_isolation`).
+//! Mistral provider: the only built-in provider for now. The `ModelProvider`
+//! trait is the only entry point — no other module may call api.mistral.ai
+//! (xtask rule `provider_isolation`).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -71,7 +71,7 @@ impl ModelProvider for MistralProvider {
             if !status.is_success() {
                 let err_body = resp.text().await.unwrap_or_default();
                 return Err(AppError::Internal(format!(
-                    "Mistral a répondu HTTP {status}: {err_body}"
+                    "Mistral returned HTTP {status}: {err_body}"
                 )));
             }
             let parsed: MistralChatResponse = resp.json().await.map_err(AppError::Http)?;

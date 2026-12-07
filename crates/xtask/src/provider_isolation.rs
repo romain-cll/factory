@@ -2,7 +2,7 @@ use std::{fs, path::Path};
 
 use crate::collect_rs_files;
 
-/// Domaines des providers LLM connus : aucun appel direct hors de la gateway.
+/// Known LLM provider domains: no direct calls outside the gateway.
 const PROVIDER_DOMAINS: &[&str] = &[
     "api.mistral.ai",
     "api.openai.com",
@@ -11,13 +11,13 @@ const PROVIDER_DOMAINS: &[&str] = &[
     "api.resend.com",
 ];
 
-/// Seuls ces répertoires de `crates/api/src` peuvent tenir un client HTTP sortant
-/// (la gateway des providers, et l'envoi d'email Resend).
+/// Only these directories of `crates/api/src` may hold an outgoing HTTP client
+/// (the provider gateway, and Resend email sending).
 const HTTP_ALLOWED_DIRS: &[&str] = &["models", "auth"];
 
-/// Règle : dans `crates/api`, tout appel HTTP vers un provider (ou tout usage de
-/// `reqwest`) est interdit hors de `src/models/` (gateway) et `src/auth/`
-/// (Resend). Un provider ne s'appelle que via le trait `ModelProvider`.
+/// Rule: in `crates/api`, any HTTP call to a provider (or any use of `reqwest`)
+/// is forbidden outside `src/models/` (gateway) and `src/auth/` (Resend).
+/// A provider is only ever called through the `ModelProvider` trait.
 pub fn run(root: &Path) -> Result<(), usize> {
     let api_src = root.join("crates").join("api").join("src");
     let mut files = Vec::new();
@@ -33,7 +33,7 @@ pub fn run(root: &Path) -> Result<(), usize> {
         for (lineno, line) in src.lines().enumerate() {
             if !http_allowed && PROVIDER_DOMAINS.iter().any(|d| line.contains(d)) {
                 eprintln!(
-                    "{}:{}: domaine provider `{}` interdit hors de crates/api/src/models/ et src/auth/",
+                    "{}:{}: provider domain `{}` forbidden outside crates/api/src/models/ and src/auth/",
                     file.display(),
                     lineno + 1,
                     PROVIDER_DOMAINS
@@ -45,7 +45,7 @@ pub fn run(root: &Path) -> Result<(), usize> {
             }
             if !http_allowed && line.contains("reqwest::") {
                 eprintln!(
-                    "{}:{}: `reqwest` interdit hors de crates/api/src/models/ et src/auth/ (passe par la gateway)",
+                    "{}:{}: `reqwest` forbidden outside crates/api/src/models/ and src/auth/ (go through the gateway)",
                     file.display(),
                     lineno + 1
                 );

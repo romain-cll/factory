@@ -1,4 +1,4 @@
-//! Définition du router Axum.
+//! Axum router definition.
 
 use std::sync::Arc;
 
