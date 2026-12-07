@@ -5,7 +5,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::component::Sizable;
-use gpui_kit::{IntoElement, Pixels, RenderOnce, Styled, Window};
+use gpui_kit::{AbsoluteLength, IntoElement, RenderOnce, Styled, Window};
 
 use crate::tokens::rem;
 
@@ -37,7 +37,7 @@ impl AppIconName {
 #[derive(IntoElement)]
 pub struct AppIcon {
     name: AppIconName,
-    size: Pixels,
+    size: AbsoluteLength,
 }
 
 impl AppIcon {
@@ -50,16 +50,20 @@ impl AppIcon {
     }
 
     #[must_use]
-    pub fn size(mut self, size: Pixels) -> Self {
+    pub fn size(mut self, size: AbsoluteLength) -> Self {
         self.size = size;
         self
     }
 }
 
 impl RenderOnce for AppIcon {
-    fn render(self, _window: &mut Window, _cx: &mut gpui_kit::App) -> impl IntoElement {
+    fn render(self, window: &mut Window, _cx: &mut gpui_kit::App) -> impl IntoElement {
+        let size_px = match self.size {
+            AbsoluteLength::Pixels(p) => p,
+            AbsoluteLength::Rems(r) => r.to_pixels(window.rem_size()),
+        };
         Icon::from(self.name.lucide())
-            .with_size(self.size)
+            .with_size(size_px)
             .flex_shrink_0()
     }
 }
