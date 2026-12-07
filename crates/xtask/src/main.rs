@@ -12,6 +12,7 @@ use std::{
 mod conventional_commit;
 mod module_isolation;
 mod no_comments;
+mod provider_isolation;
 mod ui_isolation;
 
 fn main() -> ExitCode {
@@ -118,13 +119,16 @@ fn run_check() -> ExitCode {
     if ui_isolation::run(&root).is_err() {
         ok = false;
     }
+    if provider_isolation::run(&root).is_err() {
+        ok = false;
+    }
     ok &= run(
         "cargo",
         &["nextest", "run", "-p", "shared", "-p", "api", "-p", "xtask"],
     );
 
     if ok {
-        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest shared/api/xtask)");
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + provider-isolation + nextest shared/api/xtask)");
         ExitCode::SUCCESS
     } else {
         eprintln!("xtask check: ÉCHEC");

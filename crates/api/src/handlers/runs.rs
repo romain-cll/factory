@@ -11,12 +11,12 @@ use validator::Validate;
 
 use shared::{
     error::{AppError, AppResult},
-    model::{self, MistralMessage},
+    model,
     types::{Agent, CreateRun, Run, RunResponse},
 };
 
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
-use crate::{models, routes::AppState};
+use crate::routes::AppState;
 
 pub async fn create_run(
     State(state): State<AppState>,
@@ -63,9 +63,34 @@ pub async fn create_run(
     )
     .await?;
 
-    let messages: Vec<MistralMessage> = model::build_agent_messages(&agent.mission, &payload.input);
-    match models::call_mistral(&state, tenant_id, agent.model.clone(), messages).await {
+    execute_run(&state, tenant_id, agent, run, payload).await
+}
+
+async fn execute_run(
+    state: &AppState,
+    tenant_id: Uuid,
+    agent: Agent,
+    run: Run,
+    payload: CreateRun,
+) -> AppResult<Json<RunResponse>> {
+    let messages = model::build_agent_messages(&agent.mission, &payload.input);
+    let model_override = agent.model.clone();
+    match state
+        .gateway
+        .chat_for_key(
+            &state.pool,
+            &state.master_key,
+            tenant_id,
+            payload.key,
+            model_override,
+            messages,
+        )
+        .await
+    {
         Ok(call) => {
+            let mut data = model::model_call_event_data(&call.response);
+            data["provider"] = serde_json::json!(call.provider);
+            data["secret_id"] = serde_json::json!(payload.key);
             sqlx::query!(
                 r#"INSERT INTO events (tenant_id, group_id, run_id, trace_id, actor_agent_id, category, type, data)
                    VALUES ($1, $2, $3, $4, $5, 'model', 'call', $6)"#,
@@ -74,7 +99,7 @@ pub async fn create_run(
                 run.id,
                 run.trace_id,
                 agent.id,
-                model::model_call_event_data(&call)
+                data
             )
             .execute(&state.pool)
             .await
@@ -95,12 +120,12 @@ pub async fn create_run(
 
             Ok(Json(RunResponse {
                 run,
-                answer: Some(call.content),
-                model: Some(call.model),
-                prompt_tokens: Some(call.prompt_tokens),
-                completion_tokens: Some(call.completion_tokens),
-                cost_eur: call.cost_eur,
-                latency_ms: Some(call.latency_ms),
+                answer: Some(call.response.content),
+                model: Some(call.response.model),
+                prompt_tokens: Some(call.response.prompt_tokens),
+                completion_tokens: Some(call.response.completion_tokens),
+                cost_eur: call.response.cost_eur,
+                latency_ms: Some(call.response.latency_ms),
             }))
         }
         Err(e) => {
@@ -118,7 +143,7 @@ pub async fn create_run(
             .await
             .map_err(AppError::Database)?;
             insert_run_event(
-                &state,
+                state,
                 &run,
                 "failed",
                 serde_json::json!({ "error_code": error_code }),

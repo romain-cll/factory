@@ -140,27 +140,46 @@ pub struct RefreshResponse {
     pub access_token: String,
 }
 
-/// Écriture d'un secret (niveau workspace). La valeur en clair n'est jamais
-/// journalisée et n'est jamais renvoyée ensuite par l'API.
+/// Écriture d'un secret (niveau workspace). `provider` est l'id d'un provider du
+/// catalogue (GET /api/v1/providers) choisi à l'enregistrement : la clé est nommée
+/// par son usage, le provider est porté par la ligne. La valeur en clair n'est
+/// jamais journalisée ni renvoyée ensuite.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateSecret {
     #[validate(length(min = 1, max = 200))]
     pub name: String,
     #[validate(length(min = 1, max = 16_384))]
     pub value: String,
+    #[validate(length(min = 1, max = 100))]
+    pub provider: String,
 }
 
 /// Métadonnées d'un secret enregistré (table `secrets`). Le ciphertext ne sort jamais.
+/// Le client référence un secret par son `id`, jamais par son nom (simple libellé).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecretMeta {
+    pub id: Uuid,
     pub name: String,
+    pub provider: String,
     pub key_version: i32,
     pub updated_at: DateTime<Utc>,
 }
 
+/// Provider intégré à l'app, exposé par GET /api/v1/providers. Pas de prix ici :
+/// les tarifs bougent, ils se consultent sur la page officielle du provider.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderInfo {
+    pub id: String,
+    pub name: String,
+    pub capabilities: Vec<String>,
+    pub models: Vec<String>,
+}
+
 /// Déclenchement manuel d'un run d'agent (jalon 2 : un réveil = un appel modèle).
+/// `key` = id du secret (table `secrets`) portant le provider et la clé API.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateRun {
+    pub key: Uuid,
     #[validate(length(min = 1, max = 8_000))]
     pub input: String,
 }

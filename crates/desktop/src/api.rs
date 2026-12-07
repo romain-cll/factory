@@ -9,11 +9,11 @@ use serde::{de::DeserializeOwned, Serialize};
 use shared::{
     error::{AppError, AppResult},
     jwt,
-    model::{ModelCallRequest, ModelCallResponse},
+    model::{ChatResponse, ModelCallRequest},
     types::{
         Agent, CreateAgent, CreateGroup, CreateRun, CreateSecret, Group, HealthResponse,
-        RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, Run, RunResponse,
-        SecretMeta, VerifyCode, VerifyCodeResponse,
+        ProviderInfo, RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, Run,
+        RunResponse, SecretMeta, VerifyCode, VerifyCodeResponse,
     },
 };
 use uuid::Uuid;
@@ -151,27 +151,39 @@ impl ApiClient {
         self.get_json("/api/v1/secrets").await
     }
 
-    pub async fn create_secret(&self, name: &str, value: &str) -> AppResult<SecretMeta> {
+    pub async fn create_secret(
+        &self,
+        name: &str,
+        value: &str,
+        provider: &str,
+    ) -> AppResult<SecretMeta> {
         self.post_json(
             "/api/v1/secrets",
             &CreateSecret {
                 name: name.to_string(),
                 value: value.to_string(),
+                provider: provider.to_string(),
             },
         )
         .await
     }
 
+    pub async fn list_providers(&self) -> AppResult<Vec<ProviderInfo>> {
+        self.get_json("/api/v1/providers").await
+    }
+
     pub async fn call_model(
         &self,
+        key: Uuid,
         prompt: &str,
         model: Option<&str>,
-    ) -> AppResult<ModelCallResponse> {
+    ) -> AppResult<ChatResponse> {
         self.post_json(
             "/api/v1/model/call",
             &ModelCallRequest {
-                prompt: prompt.to_string(),
+                key,
                 model: model.map(str::to_string),
+                prompt: prompt.to_string(),
             },
         )
         .await
@@ -215,10 +227,16 @@ impl ApiClient {
         .await
     }
 
-    pub async fn create_run(&self, agent_id: Uuid, input: &str) -> AppResult<RunResponse> {
+    pub async fn create_run(
+        &self,
+        agent_id: Uuid,
+        key: Uuid,
+        input: &str,
+    ) -> AppResult<RunResponse> {
         self.post_json(
             &format!("/api/v1/agents/{agent_id}/runs"),
             &CreateRun {
+                key,
                 input: input.to_string(),
             },
         )
@@ -229,8 +247,8 @@ impl ApiClient {
         self.get_json("/api/v1/runs").await
     }
 
-    pub async fn delete_secret(&self, name: &str) -> AppResult<()> {
-        let url = format!("{}/api/v1/secrets/{name}", self.base_url);
+    pub async fn delete_secret(&self, id: Uuid) -> AppResult<()> {
+        let url = format!("{}/api/v1/secrets/{id}", self.base_url);
         self.send_json(move || self.http.delete(url.clone())).await
     }
 

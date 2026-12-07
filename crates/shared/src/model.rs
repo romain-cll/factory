@@ -1,34 +1,47 @@
-//! Appel modèle (provider Mistral) : DTOs du contrat public, DTOs du provider,
-//! calcul du coût et construction du journal `events` (category `model`, type `call`).
-//! La clé provider ne transite jamais par le client : elle est déchiffrée côté serveur.
+//! Contrat neutre d'appel aux modèles (provider-agnostique) : c'est ce que voit le
+//! trait `ModelProvider` côté API. Le client ne voit que l'HTTP (`ModelCallRequest`).
+//! La clé provider est référencée par l'`id` du secret en base, jamais par sa valeur.
+//! Journal `events` (category `model`, type `call`) : usage, coût estimé, latence,
+//! `provider` et `secret_id` — jamais le prompt ni la réponse.
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 use validator::Validate;
 
-/// Endpoint chat de Mistral.
-pub const MISTRAL_CHAT_URL: &str = "https://api.mistral.ai/v1/chat/completions";
-
-/// Modèle utilisé si la requête n'en précise pas.
-pub const DEFAULT_MODEL: &str = "mistral-small-latest";
-
-/// Nom du secret (niveau workspace) contenant la clé API Mistral.
-pub const SECRET_NAME_API_KEY: &str = "mistral_api_key";
-
-/// `max_tokens` envoyé au provider pour un appel de test.
+/// Modèle par défaut quand la requête n'en précise pas (premier du catalogue provider).
 pub const DEFAULT_MAX_TOKENS: u32 = 1024;
 
-/// Requête publique d'un appel modèle (API + desktop).
+/// Appel manuel au modèle (HTTP). `key` = id du secret ; `model` = nom du modèle
+/// chez le provider de cette clé (ex. `mistral-small-latest`), défaut = premier du catalogue.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct ModelCallRequest {
-    #[validate(length(min = 1, max = 8_000))]
-    pub prompt: String,
+    pub key: Uuid,
     #[validate(length(max = 100))]
     pub model: Option<String>,
+    #[validate(length(min = 1, max = 8_000))]
+    pub prompt: String,
 }
 
-/// Réponse publique d'un appel modèle (contenu + usage + coût journalisé).
+/// Un message de chat, neutre (rôle + contenu).
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ModelCallResponse {
+pub struct ChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+/// Requête neutre vers n'importe quel provider chat.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChatRequest {
+    pub model: String,
+    pub messages: Vec<ChatMessage>,
+    pub max_tokens: u32,
+}
+
+/// Réponse neutre d'un provider chat. `cost_eur` n'est jamais affiché dans l'`UI`
+/// (tarifs indicatifs) : il sert uniquement au journal `events` et aux futurs
+/// disjoncteurs par clé.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatResponse {
     pub model: String,
     pub content: String,
     pub prompt_tokens: u32,
@@ -38,47 +51,8 @@ pub struct ModelCallResponse {
     pub latency_ms: u64,
 }
 
-/// Corps de requête vers le provider Mistral.
-#[derive(Debug, Serialize)]
-pub struct MistralChatRequest {
-    pub model: String,
-    pub messages: Vec<MistralMessage>,
-    pub max_tokens: u32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct MistralMessage {
-    pub role: String,
-    pub content: String,
-}
-
-/// Réponse du provider Mistral (champs utiles uniquement).
-#[derive(Debug, Deserialize)]
-pub struct MistralChatResponse {
-    pub model: String,
-    pub choices: Vec<MistralChoice>,
-    pub usage: MistralUsage,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MistralChoice {
-    pub message: MistralReplyMessage,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MistralReplyMessage {
-    pub content: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct MistralUsage {
-    pub prompt_tokens: u32,
-    pub completion_tokens: u32,
-    pub total_tokens: u32,
-}
-
-/// Prix indicatifs Mistral en EUR par million de tokens (entrée, sortie).
-/// À mettre à jour quand les tarifs officiels changent ; `None` = modèle inconnu.
+/// Prix indicatifs en EUR par million de tokens (entrée, sortie), réservés au calcul
+/// interne du coût journalisé. Ne jamais exposer dans l'UI ni l'API publique.
 fn pricing_eur_per_million(model: &str) -> Option<(f64, f64)> {
     match model {
         "mistral-small-latest" => Some((0.15, 0.60)),
@@ -88,7 +62,7 @@ fn pricing_eur_per_million(model: &str) -> Option<(f64, f64)> {
     }
 }
 
-/// Coût estimé en EUR d'un appel. `None` si le modèle n'a pas de tarif connu.
+/// Coût estimé en EUR d'un appel (journal uniquement). `None` si tarif inconnu.
 #[must_use]
 pub fn cost_eur(model: &str, prompt_tokens: u32, completion_tokens: u32) -> Option<f64> {
     let (input_eur, output_eur) = pricing_eur_per_million(model)?;
@@ -98,10 +72,28 @@ pub fn cost_eur(model: &str, prompt_tokens: u32, completion_tokens: u32) -> Opti
     )
 }
 
-/// Construit le `data` jsonb de l'event `model.call`. Ne contient jamais le prompt
-/// ni la réponse : le journal n'est pas un lieu de stockage de contenu utilisateur.
+/// Construit les messages d'un run d'agent : mission en `system`, input en `user`.
+/// Une mission vide n'envoie pas de message system.
 #[must_use]
-pub fn model_call_event_data(resp: &ModelCallResponse) -> serde_json::Value {
+pub fn build_agent_messages(mission: &str, input: &str) -> Vec<ChatMessage> {
+    let mut messages = Vec::new();
+    if !mission.trim().is_empty() {
+        messages.push(ChatMessage {
+            role: "system".to_string(),
+            content: mission.to_string(),
+        });
+    }
+    messages.push(ChatMessage {
+        role: "user".to_string(),
+        content: input.to_string(),
+    });
+    messages
+}
+
+/// `data` jsonb de l'event `model.call`. Ne contient jamais le prompt ni la réponse.
+/// `provider` et `secret_id` sont ajoutés par l'appelant (handler).
+#[must_use]
+pub fn model_call_event_data(resp: &ChatResponse) -> serde_json::Value {
     serde_json::json!({
         "model": resp.model,
         "usage": {
@@ -114,31 +106,12 @@ pub fn model_call_event_data(resp: &ModelCallResponse) -> serde_json::Value {
     })
 }
 
-/// Construit les messages envoyés au provider pour un run d'agent :
-/// la mission de l'agent en `system`, l'input du déclencheur en `user`.
-/// Une mission vide n'envoie pas de message system.
-#[must_use]
-pub fn build_agent_messages(mission: &str, input: &str) -> Vec<MistralMessage> {
-    let mut messages = Vec::new();
-    if !mission.trim().is_empty() {
-        messages.push(MistralMessage {
-            role: "system".to_string(),
-            content: mission.to_string(),
-        });
-    }
-    messages.push(MistralMessage {
-        role: "user".to_string(),
-        content: input.to_string(),
-    });
-    messages
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn sample_response() -> ModelCallResponse {
-        ModelCallResponse {
+    fn sample_response() -> ChatResponse {
+        ChatResponse {
             model: "mistral-small-latest".to_string(),
             content: "bonjour".to_string(),
             prompt_tokens: 1_000_000,
