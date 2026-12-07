@@ -6,8 +6,9 @@
 use std::sync::Arc;
 
 use app_design::{
-    div, tokens, AnyElement, App, AppContext, AppInput, AppInputEvent, AppNavItem, AppShell,
-    AppSidebar, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
+    div, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent, AppNavItem,
+    AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement, Render, Styled,
+    Subscription, Window,
 };
 use shared::error::AppError;
 use shared::types::{Agent, Group, ProviderInfo, Run, SecretMeta};
@@ -33,6 +34,7 @@ pub struct RootView {
     pub(crate) session: Option<Session>,
     pub(crate) phase: Phase,
     pub(crate) page: Page,
+    pub(crate) sidebar_collapsed: bool,
     pub(crate) email: Entity<AppInput>,
     pub(crate) code: Entity<AppInput>,
     pub(crate) secret_name: Entity<AppInput>,
@@ -149,6 +151,7 @@ impl RootView {
                 Phase::LoginEmail
             },
             page: Page::Home,
+            sidebar_collapsed: false,
             email: inputs.email,
             code: inputs.code,
             secret_name: inputs.secret_name,
@@ -301,25 +304,53 @@ impl RootView {
     }
 
     fn render_shell(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let nav_item =
-            |id: &'static str, label: &'static str, page: Page, cx: &mut Context<Self>| {
-                AppNavItem::new(id, label, self.page == page).on_click(cx.listener(
-                    move |this, _event, _window, cx| {
-                        this.page = page;
-                        cx.notify();
-                    },
-                ))
-            };
+        let collapsed = self.sidebar_collapsed;
+        let nav_item = |id: &'static str,
+                        icon: AppIconName,
+                        label: &'static str,
+                        page: Page,
+                        cx: &mut Context<Self>| {
+            AppNavItem::new(id, icon, label, self.page == page)
+                .collapsed(collapsed)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    this.page = page;
+                    cx.notify();
+                }))
+        };
         let sidebar = AppSidebar::new(text::app::title())
-            .item(nav_item("nav-home", text::nav::home(), Page::Home, cx))
+            .collapsed(collapsed)
+            .on_toggle(cx.listener(|this, _event, _window, cx| {
+                this.sidebar_collapsed = !this.sidebar_collapsed;
+                cx.notify();
+            }))
+            .item(nav_item(
+                "nav-home",
+                AppIconName::House,
+                text::nav::home(),
+                Page::Home,
+                cx,
+            ))
             .item(nav_item(
                 "nav-agents",
+                AppIconName::Bot,
                 text::nav::agents(),
                 Page::Agents,
                 cx,
             ))
-            .item(nav_item("nav-model", text::nav::model(), Page::Model, cx))
-            .item(nav_item("nav-keys", text::nav::keys(), Page::Keys, cx));
+            .item(nav_item(
+                "nav-model",
+                AppIconName::Cpu,
+                text::nav::model(),
+                Page::Model,
+                cx,
+            ))
+            .item(nav_item(
+                "nav-keys",
+                AppIconName::KeyRound,
+                text::nav::keys(),
+                Page::Keys,
+                cx,
+            ));
 
         let page: AnyElement = match self.page {
             Page::Home => screens::home::render(self, cx).into_any_element(),

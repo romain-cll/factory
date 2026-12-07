@@ -1,6 +1,9 @@
 //! App shell layout (rules R2/R3): `AppShell` = `AppSidebar` + content, `AppPage` =
 //! header (title only) + scrollable content. All styles come from `FxTokens`
 //! (the sidebar carries the `border-sidebar` on its right edge).
+//!
+//! The sidebar has two modes: expanded (icon + label, 224 px) and collapsed
+//! "icon mode" (icon only, 56 px), switched by the toggle button in its header.
 
 use std::rc::Rc;
 
@@ -9,9 +12,10 @@ use gpui_kit::{
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
 };
 
+use crate::components::icon::{AppIcon, AppIconName};
 use crate::tokens::{tokens, TextToken};
 
-type NavHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 fn text_style(
     el: gpui_kit::Stateful<gpui_kit::Div>,
@@ -22,7 +26,7 @@ fn text_style(
         .font_weight(t.weight)
 }
 
-/// App shell: fixed sidebar on the left, content filling the rest.
+/// App shell: sidebar on the left, content filling the rest.
 #[derive(IntoElement)]
 pub struct AppShell {
     sidebar: AnyElement,
@@ -49,14 +53,17 @@ impl RenderOnce for AppShell {
             .bg(t.main)
             .text_color(t.ink)
             .child(self.sidebar)
-            .child(div().flex_1().h_full().child(self.content))
+            .child(div().flex_1().h_full().min_w_0().child(self.content))
     }
 }
 
 /// Sidebar on the `bg` surface, carrying the `border-sidebar` right border.
+/// `collapsed` switches to icon mode (icon-only items, narrower rail).
 #[derive(IntoElement)]
 pub struct AppSidebar {
     title: SharedString,
+    collapsed: bool,
+    toggle: Option<ClickHandler>,
     items: Vec<AnyElement>,
 }
 
@@ -65,8 +72,26 @@ impl AppSidebar {
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
+            collapsed: false,
+            toggle: None,
             items: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
+    }
+
+    /// Toggle button in the sidebar header (collapse / expand).
+    #[must_use]
+    pub fn on_toggle(
+        mut self,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.toggle = Some(Rc::new(handler));
+        self
     }
 
     #[must_use]
@@ -79,50 +104,111 @@ impl AppSidebar {
 impl RenderOnce for AppSidebar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = tokens(cx);
+        let width = if self.collapsed {
+            t.w_sidebar_collapsed
+        } else {
+            t.w_sidebar
+        };
+
+        let toggle_icon = if self.collapsed {
+            AppIconName::PanelLeftOpen
+        } else {
+            AppIconName::PanelLeftClose
+        };
+        let toggle = self.toggle.map(|on_click| {
+            div()
+                .id("sidebar-toggle")
+                .h(t.h_control)
+                .w(t.h_control)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(t.radius_md)
+                .cursor_pointer()
+                .text_color(t.ink_3)
+                .hover(|s| s.bg(t.fill).text_color(t.ink))
+                .child(AppIcon::new(toggle_icon).size(t.icon_nav))
+                .on_click(move |event: &ClickEvent, window, cx| on_click(event, window, cx))
+                .into_any_element()
+        });
+
+        let header = if self.collapsed {
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(t.space_2)
+                .pt(t.space_4)
+                .child(toggle.unwrap_or_else(|| div().into_any_element()))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .px(t.space_7)
+                .py(t.space_4)
+                .child(text_style(div().id("sidebar-title"), &t.title).child(self.title))
+                .child(toggle.unwrap_or_else(|| div().into_any_element()))
+                .into_any_element()
+        };
+
         div()
-            .w(t.w_sidebar)
+            .w(width)
             .h_full()
             .flex()
             .flex_col()
             .bg(t.bg)
             .border_r_1()
             .border_color(t.border_sidebar)
-            .child(
-                div()
-                    .px(t.space_7)
-                    .py(t.space_6)
-                    .child(text_style(div().id("sidebar-title"), &t.title).child(self.title)),
-            )
+            .child(header)
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(t.space_1)
-                    .px(t.space_3)
+                    .px(if self.collapsed { t.space_2 } else { t.space_3 })
                     .py(t.space_2)
                     .children(self.items),
             )
     }
 }
 
-/// Sidebar nav item: active = `fill-active` tint, no border.
+/// Sidebar nav item: icon + label when expanded, icon only (centered) when collapsed.
+/// Active = `fill-active` tint, no border.
 #[derive(IntoElement)]
 pub struct AppNavItem {
     id: ElementId,
+    icon: AppIconName,
     label: SharedString,
     active: bool,
-    on_click: Option<NavHandler>,
+    collapsed: bool,
+    on_click: Option<ClickHandler>,
 }
 
 impl AppNavItem {
     #[must_use]
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool) -> Self {
+    pub fn new(
+        id: impl Into<ElementId>,
+        icon: AppIconName,
+        label: impl Into<SharedString>,
+        active: bool,
+    ) -> Self {
         Self {
             id: id.into(),
+            icon,
             label: label.into(),
             active,
+            collapsed: false,
             on_click: None,
         }
+    }
+
+    #[must_use]
+    pub fn collapsed(mut self, collapsed: bool) -> Self {
+        self.collapsed = collapsed;
+        self
     }
 
     #[must_use]
@@ -138,17 +224,25 @@ impl AppNavItem {
 impl RenderOnce for AppNavItem {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = tokens(cx);
+        let icon = AppIcon::new(self.icon).size(t.icon_nav);
         let mut el = div()
             .id(self.id)
             .w_full()
             .h(t.h_control)
-            .px(t.space_4)
+            .rounded(t.radius_md)
+            .cursor_pointer()
             .flex()
             .flex_row()
             .items_center()
-            .rounded(t.radius_md)
-            .cursor_pointer()
-            .child(text_style(div().id("nav-label"), &t.body).child(self.label));
+            .gap(t.space_3);
+        if self.collapsed {
+            el = el.px_0().justify_center().child(icon);
+        } else {
+            el = el
+                .px(t.space_4)
+                .child(icon)
+                .child(text_style(div().id("nav-label"), &t.body).child(self.label));
+        }
         if self.active {
             el = el.bg(t.fill_active).text_color(t.ink);
         } else {
@@ -190,6 +284,7 @@ impl RenderOnce for AppPage {
         div()
             .flex_1()
             .h_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .bg(t.main)
