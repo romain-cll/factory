@@ -9,15 +9,16 @@
 //! Screens never hardcode colors/sizes: they read `tokens(cx)` or `cx.theme()`.
 
 use gpui_kit::component::Theme;
-use gpui_kit::{px, rgb, App, BoxShadow, FontWeight, Global, Hsla, Pixels, Point};
+use gpui_kit::{px, rgb, AbsoluteLength, App, BoxShadow, FontWeight, Global, Hsla, Point, Rems};
 
 /// Base font size: 1 rem = `14 px` at zoom 100 %.
 pub const BASE_FONT_SIZE: f32 = 14.0;
 
-/// Converts a DS value (`px` at base 14) into the window's relative unit.
+/// Converts a DS value (`px` at base 14) into the window's relative unit:
+/// `v px` at base 14 = `v / 14 rem`, so the whole UI scales with the app zoom.
 #[must_use]
-pub fn rem(v: f32) -> Pixels {
-    px(v / BASE_FONT_SIZE)
+pub fn rem(v: f32) -> AbsoluteLength {
+    AbsoluteLength::Rems(Rems(v / BASE_FONT_SIZE))
 }
 
 /// Opaque color from a 0xRRGGBB hex literal.
@@ -44,14 +45,14 @@ fn shadow(
             color: c(ring_hex),
             offset: Point::default(),
             blur_radius: px(0.0),
-            spread_radius: rem(1.0),
+            spread_radius: px(1.0),
             inset: false,
         },
         BoxShadow {
             color: ca(rgb_hex, alpha),
-            offset: Point::new(px(0.0), rem(dy)),
-            blur_radius: rem(blur),
-            spread_radius: rem(spread),
+            offset: Point::new(px(0.0), px(dy)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
             inset: false,
         },
     ]
@@ -60,8 +61,8 @@ fn shadow(
 /// One text style of the DS type scale.
 #[derive(Clone, Copy, Debug)]
 pub struct TextToken {
-    pub size: Pixels,
-    pub leading: Pixels,
+    pub size: AbsoluteLength,
+    pub leading: AbsoluteLength,
     pub weight: FontWeight,
     pub tracking: f32,
 }
@@ -112,33 +113,33 @@ pub struct FxTokens {
     pub shadow_node: Vec<BoxShadow>,
     pub shadow_menu: Vec<BoxShadow>,
     pub shadow_panel: Vec<BoxShadow>,
-    pub radius_xs: Pixels,
-    pub radius_sm: Pixels,
-    pub radius_avatar: Pixels,
-    pub radius_md: Pixels,
-    pub radius_input: Pixels,
-    pub radius_lg: Pixels,
-    pub radius_xl: Pixels,
-    pub space_1: Pixels,
-    pub space_2: Pixels,
-    pub space_3: Pixels,
-    pub space_4: Pixels,
-    pub space_5: Pixels,
-    pub space_6: Pixels,
-    pub space_7: Pixels,
-    pub space_8: Pixels,
-    pub space_9: Pixels,
-    pub h_chip: Pixels,
-    pub h_filter: Pixels,
-    pub h_control: Pixels,
-    pub h_button: Pixels,
-    pub h_input: Pixels,
-    pub h_header: Pixels,
-    pub w_sidebar: Pixels,
-    pub w_sidebar_collapsed: Pixels,
-    pub icon_nav: Pixels,
-    pub icon_sm: Pixels,
-    pub dot: Pixels,
+    pub radius_xs: AbsoluteLength,
+    pub radius_sm: AbsoluteLength,
+    pub radius_avatar: AbsoluteLength,
+    pub radius_md: AbsoluteLength,
+    pub radius_input: AbsoluteLength,
+    pub radius_lg: AbsoluteLength,
+    pub radius_xl: AbsoluteLength,
+    pub space_1: AbsoluteLength,
+    pub space_2: AbsoluteLength,
+    pub space_3: AbsoluteLength,
+    pub space_4: AbsoluteLength,
+    pub space_5: AbsoluteLength,
+    pub space_6: AbsoluteLength,
+    pub space_7: AbsoluteLength,
+    pub space_8: AbsoluteLength,
+    pub space_9: AbsoluteLength,
+    pub h_chip: AbsoluteLength,
+    pub h_filter: AbsoluteLength,
+    pub h_control: AbsoluteLength,
+    pub h_button: AbsoluteLength,
+    pub h_input: AbsoluteLength,
+    pub h_header: AbsoluteLength,
+    pub w_sidebar: AbsoluteLength,
+    pub w_sidebar_collapsed: AbsoluteLength,
+    pub icon_nav: AbsoluteLength,
+    pub icon_sm: AbsoluteLength,
+    pub dot: AbsoluteLength,
     pub page_title: TextToken,
     pub title: TextToken,
     pub body: TextToken,
@@ -262,9 +263,9 @@ impl FxTokens {
             theme.font_family = "Inter".into();
             theme.mono_font_family = "JetBrains Mono".into();
             theme.font_size = px(BASE_FONT_SIZE);
-            theme.mono_font_size = rem(12.0);
-            theme.radius = t.radius_md;
-            theme.radius_lg = t.radius_lg;
+            theme.mono_font_size = px(12.0);
+            theme.radius = px(8.0);
+            theme.radius_lg = px(12.0);
             let colors = &mut theme.colors;
             colors.background = t.main;
             colors.foreground = t.ink;
