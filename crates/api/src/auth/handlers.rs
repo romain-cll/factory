@@ -19,9 +19,7 @@ pub async fn request_code(
     State(state): State<AppState>,
     Json(payload): Json<RequestCode>,
 ) -> AppResult<Json<RequestCodeResponse>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let code = otp::generate_code();
     let code_hash = otp::hash_code(&code, &state.hash_pepper);
@@ -47,9 +45,7 @@ pub async fn verify_code(
     State(state): State<AppState>,
     Json(payload): Json<VerifyCode>,
 ) -> AppResult<Json<VerifyCodeResponse>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let code_row = check_code(
         &state.pool,
@@ -79,9 +75,7 @@ pub async fn refresh(
     State(state): State<AppState>,
     Json(payload): Json<RefreshRequest>,
 ) -> AppResult<Json<RefreshResponse>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let refresh_hash = otp::hash_code(&payload.refresh_token, &state.hash_pepper);
     let row = sqlx::query!(

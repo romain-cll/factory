@@ -24,9 +24,7 @@ pub async fn create_run(
     Path(agent_id): Path<Uuid>,
     Json(payload): Json<CreateRun>,
 ) -> AppResult<Json<RunResponse>> {
-    payload
-        .validate()
-        .map_err(|e| AppError::Validation(e.to_string()))?;
+    payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let agent = sqlx::query_as!(

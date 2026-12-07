@@ -41,6 +41,7 @@ When you fix or add something, invest in this order:
 - English only: the whole codebase (code, comments, error messages, logs, docs) is in English — this is an open source project. Enforced by the `english_only` xtask linter on `.rs` / `.md` / `.sql` / `.toml` / `.yml` / `.yaml` / `.env.example` files, excluding `docs/reference/` and `target/`.
 - API error wire format is `{"error": {"code": ..., "detail": ...}}`: `code` is a stable machine-readable identifier from `shared::error::codes` (the desktop translates it via `text::errors::*`), `detail` is English, never contains a secret, and serves logs/tests/fallback.
 - UI strings in desktop screens (`crates/desktop/src/screens/`) come only from the i18n layer (`text::*`, language files named by BCP 47 tag, default `en`). Enforced by the `ui_strings` xtask linter (no string literal with a space + a word in screens).
+- Screens never display raw error details (no Rust/validator debug on screen): what the user sees comes only from `text::errors::translate(code)`; the raw `detail` goes to the logs (`tracing`). Enforced by the `ui_strings` xtask linter (no `{e}` / `{err}` / `{error}` literal in screens). The API sends clean English details (`AppError::validation` maps validator errors to `invalid <field>`).
 
 ## Process: a detected problem becomes a written rule
 

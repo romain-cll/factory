@@ -300,6 +300,14 @@ impl FxTokens {
             colors.button_foreground = t.ink_2;
             colors.button_hover = t.fill_pressed;
             colors.button_active = t.fill_active;
+            colors.button_primary = t.accent;
+            colors.button_primary_foreground = t.on_accent;
+            colors.button_primary_hover = c(0x45_43_c9);
+            colors.button_primary_active = c(0x3b_38_b3);
+            colors.button_secondary = t.fill_button;
+            colors.button_secondary_foreground = t.ink_2;
+            colors.button_secondary_hover = t.fill_pressed;
+            colors.button_secondary_active = t.fill_pressed;
             colors.danger = t.blocked.dot;
             colors.danger_foreground = t.on_accent;
             colors.success = t.done.dot;
