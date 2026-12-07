@@ -87,6 +87,22 @@ impl ApiClient {
         .await
     }
 
+    pub async fn delete_secret(&self, name: &str) -> AppResult<()> {
+        let mut req = self
+            .http
+            .delete(format!("{}/api/v1/secrets/{name}", self.base_url));
+        if let Some(token) = &self.token {
+            req = req.bearer_auth(token);
+        }
+        let resp = req.send().await.map_err(AppError::Http)?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(http_error(status.as_u16(), &body));
+        }
+        Ok(())
+    }
+
     async fn get_json<R: DeserializeOwned>(&self, path: &str) -> AppResult<R> {
         let mut req = self.http.get(format!("{}{}", self.base_url, path));
         if let Some(token) = &self.token {

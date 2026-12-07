@@ -267,6 +267,39 @@ impl RootView {
         .detach();
     }
 
+    fn delete_secret(&mut self, cx: &mut Context<Self>, name: String) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.status = format!("Suppression de « {name} »…");
+        cx.notify();
+        let api = self.api.clone();
+        let rt = self.rt.clone();
+        let name_req = name.clone();
+        cx.spawn(async move |this, cx| {
+            let outcome = match rt
+                .spawn(async move { api.delete_secret(&name_req).await })
+                .await
+            {
+                Ok(result) => result,
+                Err(e) => Err(AppError::Internal(format!("tâche interrompue: {e}"))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                match outcome {
+                    Ok(()) => {
+                        this.status = format!("Secret « {name} » supprimé.");
+                        this.refresh_secrets(cx);
+                    }
+                    Err(e) => this.status = format!("Erreur: {e}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn refresh_secrets(&mut self, cx: &mut Context<Self>) {
         let api = self.api.clone();
         let rt = self.rt.clone();
@@ -382,15 +415,32 @@ impl RootView {
             .secrets
             .iter()
             .map(|s| {
+                let name = s.name.clone();
                 div()
-                    .text_sm()
-                    .text_color(cx.theme().foreground)
-                    .child(format!(
-                        "{} — clé v{}, maj le {}",
-                        s.name,
-                        s.key_version,
-                        s.updated_at.format("%d/%m/%Y %H:%M")
-                    ))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().foreground)
+                            .child(format!(
+                                "{} — clé v{}, maj le {}",
+                                s.name,
+                                s.key_version,
+                                s.updated_at.format("%d/%m/%Y %H:%M")
+                            )),
+                    )
+                    .child(
+                        AppButton::new(format!("del-{}", s.name), "Supprimer")
+                            .ghost()
+                            .disabled(self.busy)
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                this.delete_secret(cx, name.clone());
+                            })),
+                    )
                     .into_any_element()
             })
             .collect();

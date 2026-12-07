@@ -1,7 +1,8 @@
 //! Secrets chiffrés (clés provider, tokens) : écriture et liste masquée, niveau workspace.
 
 use axum::{
-    extract::{Extension, State},
+    extract::{Extension, Path, State},
+    http::StatusCode,
     Json,
 };
 use validator::Validate;
@@ -45,6 +46,31 @@ pub async fn create_secret(
     .await
     .map_err(AppError::Database)?;
     Ok(Json(meta))
+}
+
+pub async fn delete_secret(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Path(name): Path<String>,
+) -> AppResult<StatusCode> {
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+
+    let result = sqlx::query!(
+        r#"DELETE FROM secrets
+           WHERE tenant_id = $1 AND name = $2
+             AND group_id IS NULL AND agent_id IS NULL
+             AND workflow_id IS NULL AND step_key IS NULL"#,
+        tenant_id,
+        name
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound(format!("secret « {name} » introuvable")));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn list_secrets(
