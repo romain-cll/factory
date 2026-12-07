@@ -10,7 +10,7 @@ mod session;
 
 use std::sync::Arc;
 
-use app_design::{application, init_app, open_window, AppContext, WindowOptions};
+use app_design::{app_window_options, application, init_app, open_window, AppContext};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 fn main() -> anyhow::Result<()> {
@@ -32,7 +32,7 @@ fn main() -> anyhow::Result<()> {
 
     application().run(move |cx| {
         init_app(cx);
-        let result = open_window(WindowOptions::default(), cx, |window, cx| {
+        let result = open_window(app_window_options(cx), cx, |window, cx| {
             cx.new(|cx| app::RootView::new(window, cx, rt.clone()))
         });
         if let Err(e) = result {
