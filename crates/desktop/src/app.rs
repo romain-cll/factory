@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use app_design::{
     div, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent, AppNavItem,
-    AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement, Render, Styled,
-    Subscription, Window,
+    AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement, Render,
+    Styled, Subscription, Window,
 };
 use shared::error::AppError;
 use shared::types::{Agent, Group, ProviderInfo, Run, SecretMeta};
@@ -46,7 +46,8 @@ pub struct RootView {
     pub(crate) secrets: Vec<SecretMeta>,
     pub(crate) providers: Vec<ProviderInfo>,
     pub(crate) selected_key: Option<Uuid>,
-    pub(crate) selected_provider: Option<String>,
+    pub(crate) provider_select: AppSelectState,
+    pub(crate) provider_select_filled: bool,
     pub(crate) groups: Vec<Group>,
     pub(crate) agents: Vec<Agent>,
     pub(crate) runs: Vec<Run>,
@@ -163,7 +164,8 @@ impl RootView {
             secrets: Vec::new(),
             providers: Vec::new(),
             selected_key: None,
-            selected_provider: None,
+            provider_select: AppSelectState::new(Vec::new(), None, window, cx),
+            provider_select_filled: false,
             groups: Vec::new(),
             agents: Vec::new(),
             runs: Vec::new(),
@@ -386,7 +388,12 @@ impl RootView {
 }
 
 impl Render for RootView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.phase == Phase::Home && !self.provider_select_filled && !self.providers.is_empty() {
+            let labels = self.providers.iter().map(|p| p.name.clone()).collect();
+            self.provider_select.set_items(labels, window, cx);
+            self.provider_select_filled = true;
+        }
         match self.phase {
             Phase::LoginEmail | Phase::LoginCode => {
                 screens::login::render(self, cx).into_any_element()

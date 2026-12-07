@@ -1,11 +1,11 @@
 //! Keys screen: saved API keys (metadata only) + register a new key.
 
 use app_design::{
-    div, tokens, AnyElement, AppButton, AppLabel, AppPage, Context, IntoElement, ParentElement,
-    Styled,
+    div, tokens, AnyElement, AppButton, AppLabel, AppPage, AppSelect, Context, IntoElement,
+    ParentElement, Styled,
 };
 use shared::error::AppError;
-use shared::types::{Group, ProviderInfo, SecretMeta};
+use shared::types::{Group, SecretMeta};
 use uuid::Uuid;
 
 use crate::app::RootView;
@@ -39,20 +39,12 @@ impl RootView {
             };
             let _ = this.update(cx, |this, cx| match outcome {
                 Ok(providers) => {
-                    if this.selected_provider.is_none() {
-                        this.selected_provider = providers.first().map(|p| p.id.clone());
-                    }
                     this.providers = providers;
                 }
                 Err(e) => this.set_error(&e, cx),
             });
         })
         .detach();
-    }
-
-    fn select_provider(&mut self, provider: String, cx: &mut Context<Self>) {
-        self.selected_provider = Some(provider);
-        cx.notify();
     }
 
     fn select_key(&mut self, id: Uuid, cx: &mut Context<Self>) {
@@ -69,7 +61,17 @@ pub(crate) fn save_secret(view: &mut RootView, cx: &mut Context<RootView>) {
         .trim()
         .to_string();
     let value = RootView::input_value(&view.secret_value, cx);
-    let Some(provider) = view.selected_provider.clone() else {
+    let provider = view
+        .provider_select
+        .value()
+        .and_then(|label| {
+            view.providers
+                .iter()
+                .find(|p| p.name == label)
+                .map(|p| p.id.clone())
+        })
+        .or_else(|| view.providers.first().map(|p| p.id.clone()));
+    let Some(provider) = provider else {
         view.set_status(text::keys::pick_provider_first().to_string(), cx);
         return;
     };
@@ -189,26 +191,9 @@ fn secret_rows(view: &RootView, cx: &mut Context<RootView>) -> Vec<AnyElement> {
         .collect()
 }
 
-fn provider_buttons(view: &RootView, cx: &mut Context<RootView>) -> Vec<AnyElement> {
-    view.providers
-        .iter()
-        .map(|p: &ProviderInfo| {
-            let pid = p.id.clone();
-            let is_selected = view.selected_provider.as_deref() == Some(pid.as_str());
-            AppButton::new(format!("prov-{}", p.id), p.name.clone())
-                .selected(is_selected)
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    this.select_provider(pid.clone(), cx);
-                }))
-                .into_any_element()
-        })
-        .collect()
-}
-
 pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl IntoElement {
     let t = app(cx).clone();
     let secret_rows = secret_rows(view, cx);
-    let provider_buttons = provider_buttons(view, cx);
     AppPage::new(text::keys::title())
         .child(AppLabel::new(text::keys::hint()))
         .child(if secret_rows.is_empty() {
@@ -226,13 +211,7 @@ pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl In
                 .into_any_element()
         })
         .child(AppLabel::new(text::keys::new_key_label()))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .gap(t.space_2)
-                .children(provider_buttons),
-        )
+        .child(AppSelect::new(&view.provider_select).placeholder(text::keys::pick_provider()))
         .child(view.secret_name.clone())
         .child(view.secret_value.clone())
         .child(

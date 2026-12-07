@@ -141,6 +141,9 @@ pub mod keys {
     pub fn pick_provider_first() -> &'static str {
         "Pick a provider for this key first."
     }
+    pub fn pick_provider() -> &'static str {
+        "Select a provider"
+    }
     pub fn name_value_required() -> &'static str {
         "Name and value required."
     }
