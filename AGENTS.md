@@ -73,4 +73,5 @@ cargo run -p api         # API on http://127.0.0.1:8080 (Postgres on 127.0.0.1:5
 cargo run -p desktop     # GPUI client
 ```
 
-Dev database: `docker compose up -d postgres` (variables come from `.env` at the root, git-ignored), then `sqlx database create && sqlx migrate run`. `.env` is exported automatically into the shell by **direnv** (`.envrc` committed, `brew install direnv`, zsh hook, `direnv allow` at the root) — no manual export. Compilation without a database: `SQLX_OFFLINE=true` (queries pre-verified in `.sqlx/`).
+- Migrations are immutable once applied: sqlx stores a SHA-384 checksum of each migration file in `_sqlx_migrations` and refuses to start if a file changed. Never edit an existing migration (not even a comment): always add a new one, and write its SQL comments in English from the start.
+- Dev database: `docker compose up -d postgres` (variables come from `.env` at the root, git-ignored), then `sqlx database create && sqlx migrate run`. `.env` is exported automatically into the shell by **direnv** (`.envrc` committed, `brew install direnv`, zsh hook, `direnv allow` at the root) — no manual export. Compilation without a database: `SQLX_OFFLINE=true` (queries pre-verified in `.sqlx/`).
