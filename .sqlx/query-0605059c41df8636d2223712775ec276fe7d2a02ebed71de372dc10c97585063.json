@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO groups (tenant_id, name, visibility)\n           VALUES ($1, $2, $3)\n           RETURNING id, tenant_id, name, visibility, created_at",
+  "query": "SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at\n           FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -20,11 +20,26 @@
       },
       {
         "ordinal": 3,
-        "name": "visibility",
+        "name": "mission",
         "type_info": "Text"
       },
       {
         "ordinal": 4,
+        "name": "model",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "fallback_model",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -32,8 +47,7 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Text",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -41,8 +55,11 @@
       false,
       false,
       false,
+      true,
+      true,
+      false,
       false
     ]
   },
-  "hash": "1f976e04abd65828119e4ac99316412c6e1fd6fbf87a8b57a51cbe688b9c3c26"
+  "hash": "0605059c41df8636d2223712775ec276fe7d2a02ebed71de372dc10c97585063"
 }

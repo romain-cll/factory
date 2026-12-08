@@ -1,9 +1,9 @@
 use shared::error::AppError;
-use shared::types::CreateGroup;
+use shared::types::CreateAgent;
 use validator::Validate;
 
 #[test]
-fn status_code_reflete_la_classe_erreur() {
+fn status_code_reflects_error_class() {
     assert_eq!(AppError::NotFound("x".into()).status_code(), 404);
     assert_eq!(AppError::Unauthorized("x".into()).status_code(), 401);
     assert_eq!(AppError::Forbidden("x".into()).status_code(), 403);
@@ -12,28 +12,34 @@ fn status_code_reflete_la_classe_erreur() {
 }
 
 #[test]
-fn create_group_valide() {
-    let g = CreateGroup {
+fn create_agent_valid() {
+    let a = CreateAgent {
         name: "App development".into(),
-        visibility: "shared".to_string(),
+        mission: String::new(),
+        model: None,
+        fallback_model: None,
     };
-    assert!(g.validate().is_ok());
+    assert!(a.validate().is_ok());
 }
 
 #[test]
-fn create_group_rejette_un_nom_vide() {
-    let g = CreateGroup {
+fn create_agent_rejects_empty_name() {
+    let a = CreateAgent {
         name: String::new(),
-        visibility: "shared".to_string(),
+        mission: String::new(),
+        model: None,
+        fallback_model: None,
     };
-    assert!(g.validate().is_err());
+    assert!(a.validate().is_err());
 }
 
 #[test]
-fn create_group_rejette_un_nom_trop_long() {
-    let g = CreateGroup {
+fn create_agent_rejects_too_long_name() {
+    let a = CreateAgent {
         name: "x".repeat(201),
-        visibility: "isolated".to_string(),
+        mission: String::new(),
+        model: None,
+        fallback_model: None,
     };
-    assert!(g.validate().is_err());
+    assert!(a.validate().is_err());
 }

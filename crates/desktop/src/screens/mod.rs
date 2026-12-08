@@ -19,7 +19,6 @@ pub(crate) enum Page {
 }
 
 pub(crate) fn spawn_home_loads(view: &mut RootView, cx: &mut Context<RootView>) {
-    view.ensure_default_group(cx);
     view.refresh_agents(cx);
     view.refresh_runs(cx);
     view.refresh_secrets(cx);

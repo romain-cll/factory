@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE runs SET status = 'done', ended_at = now()\n                   WHERE id = $1 AND tenant_id = $2\n                   RETURNING id, trace_id, tenant_id, group_id, agent_id, kind, status, error_code, error_message,\n                             started_at, ended_at, created_at",
+  "query": "UPDATE runs SET status = 'done', ended_at = now()\n                   WHERE id = $1 AND tenant_id = $2\n                   RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,\n                             started_at, ended_at, created_at",
   "describe": {
     "columns": [
       {
@@ -20,7 +20,7 @@
       },
       {
         "ordinal": 3,
-        "name": "group_id",
+        "name": "channel_id",
         "type_info": "Uuid"
       },
       {
@@ -74,7 +74,7 @@
       false,
       true,
       false,
-      false,
+      true,
       true,
       false,
       false,
@@ -85,5 +85,5 @@
       false
     ]
   },
-  "hash": "646e33e48496f77dfe46ce8b0e2149c35da7a4d84b5d55bc3cf3b3c2823a33e9"
+  "hash": "3c36a2dd18b6f9f534bd286f9b4dd42e8af5aa455db76e94a402b83262894e40"
 }

@@ -22,7 +22,7 @@ pub async fn list_agents(
 
     let agents = sqlx::query_as!(
         Agent,
-        r#"SELECT id, tenant_id, group_id, name, mission, model, fallback_model, status, created_at
+        r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
            FROM agents WHERE tenant_id = $1 ORDER BY created_at DESC"#,
         tenant_id
     )
@@ -42,7 +42,7 @@ pub async fn get_agent(
 
     let agent = sqlx::query_as!(
         Agent,
-        r#"SELECT id, tenant_id, group_id, name, mission, model, fallback_model, status, created_at
+        r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
            FROM agents WHERE id = $1 AND tenant_id = $2"#,
         id,
         tenant_id
@@ -66,11 +66,10 @@ pub async fn create_agent(
 
     let agent = sqlx::query_as!(
         Agent,
-        r#"INSERT INTO agents (tenant_id, group_id, name, mission, model, fallback_model, status)
-           VALUES ($1, $2, $3, $4, $5, $6, 'active')
-           RETURNING id, tenant_id, group_id, name, mission, model, fallback_model, status, created_at"#,
+        r#"INSERT INTO agents (tenant_id, name, mission, model, fallback_model, status)
+           VALUES ($1, $2, $3, $4, $5, 'active')
+           RETURNING id, tenant_id, name, mission, model, fallback_model, status, created_at"#,
         tenant_id,
-        payload.group_id,
         payload.name,
         payload.mission,
         payload.model,

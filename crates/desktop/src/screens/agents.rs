@@ -10,23 +10,9 @@ use uuid::Uuid;
 
 use crate::app::RootView;
 use crate::screens::app;
-use crate::screens::keys::ensure_default_group_async;
 use crate::text;
 
 impl RootView {
-    pub(crate) fn ensure_default_group(&mut self, cx: &mut Context<Self>) {
-        let api = self.api.clone();
-        let rt = self.rt.clone();
-        cx.spawn(async move |this, cx| {
-            let outcome = ensure_default_group_async(&api, &rt).await;
-            let _ = this.update(cx, |this, cx| match outcome {
-                Ok(groups) => this.groups = groups,
-                Err(e) => this.set_error(&e, cx),
-            });
-        })
-        .detach();
-    }
-
     pub(crate) fn refresh_agents(&mut self, cx: &mut Context<Self>) {
         let api = self.api.clone();
         let rt = self.rt.clone();
@@ -64,10 +50,6 @@ pub(crate) fn create_agent(view: &mut RootView, cx: &mut Context<RootView>) {
     if view.busy {
         return;
     }
-    let Some(group) = view.groups.first().cloned() else {
-        view.set_status(text::agents::no_group().to_string(), cx);
-        return;
-    };
     let name = RootView::input_value(&view.agent_name, cx)
         .trim()
         .to_string();
@@ -82,13 +64,11 @@ pub(crate) fn create_agent(view: &mut RootView, cx: &mut Context<RootView>) {
     view.set_status(text::agents::creating(&name), cx);
     let api = view.api.clone();
     let rt = view.rt.clone();
-    let group_id = group.id;
-    let group_name = group.name.clone();
     let name_req = name.clone();
     let mission_req = mission.clone();
     cx.spawn(async move |this, cx| {
         let outcome = match rt
-            .spawn(async move { api.create_agent(group_id, &name_req, &mission_req).await })
+            .spawn(async move { api.create_agent(&name_req, &mission_req).await })
             .await
         {
             Ok(result) => result,
@@ -98,7 +78,7 @@ pub(crate) fn create_agent(view: &mut RootView, cx: &mut Context<RootView>) {
             this.busy = false;
             match outcome {
                 Ok(_) => {
-                    this.status = text::agents::created(&name, &group_name);
+                    this.status = text::agents::created(&name);
                     this.refresh_agents(cx);
                 }
                 Err(e) => this.set_error(&e, cx),

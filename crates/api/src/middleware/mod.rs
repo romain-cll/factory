@@ -1,3 +1,3 @@
-//! Middleware Axum (auth, contexte tenant/groupe, etc.)
+//! Axum middleware (auth, tenant context, etc.)
 
 pub mod auth;

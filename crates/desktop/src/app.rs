@@ -11,7 +11,7 @@ use app_design::{
     Styled, Subscription, Window,
 };
 use shared::error::AppError;
-use shared::types::{Agent, Group, ProviderInfo, Run, SecretMeta};
+use shared::types::{Agent, ProviderInfo, Run, SecretMeta};
 use uuid::Uuid;
 
 use crate::api::ApiClient;
@@ -48,7 +48,6 @@ pub struct RootView {
     pub(crate) selected_key: Option<Uuid>,
     pub(crate) provider_select: AppSelectState,
     pub(crate) provider_select_filled: bool,
-    pub(crate) groups: Vec<Group>,
     pub(crate) agents: Vec<Agent>,
     pub(crate) runs: Vec<Run>,
     pub(crate) model_answer: String,
@@ -166,7 +165,6 @@ impl RootView {
             selected_key: None,
             provider_select: AppSelectState::new(Vec::new(), None, window, cx),
             provider_select_filled: false,
-            groups: Vec::new(),
             agents: Vec::new(),
             runs: Vec::new(),
             model_answer: String::new(),
@@ -302,7 +300,6 @@ impl RootView {
         self.secrets.clear();
         self.agents.clear();
         self.runs.clear();
-        self.groups.clear();
         self.set_status(text::home::signed_out().to_string(), cx);
     }
 

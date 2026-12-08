@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, name, visibility, created_at\n           FROM groups WHERE id = $1 AND tenant_id = $2",
+  "query": "SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at\n           FROM agents WHERE id = $1 AND tenant_id = $2",
   "describe": {
     "columns": [
       {
@@ -20,11 +20,26 @@
       },
       {
         "ordinal": 3,
-        "name": "visibility",
+        "name": "mission",
         "type_info": "Text"
       },
       {
         "ordinal": 4,
+        "name": "model",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "fallback_model",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -40,8 +55,11 @@
       false,
       false,
       false,
+      true,
+      true,
+      false,
       false
     ]
   },
-  "hash": "9c0d4c46da29265bef7ae02d0b398f82f03eabe815efe9475b1672148d485719"
+  "hash": "7192a92f41766aaee498fa7c3705828d88bf91804c421e8b3771f1fb80b60deb"
 }

@@ -11,9 +11,9 @@ use shared::{
     jwt,
     model::{ChatResponse, ModelCallRequest},
     types::{
-        Agent, CreateAgent, CreateGroup, CreateRun, CreateSecret, Group, HealthResponse,
-        ProviderInfo, RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, Run,
-        RunResponse, SecretMeta, VerifyCode, VerifyCodeResponse,
+        Agent, CreateAgent, CreateRun, CreateSecret, HealthResponse, ProviderInfo, RefreshRequest,
+        RefreshResponse, RequestCode, RequestCodeResponse, Run, RunResponse, SecretMeta,
+        VerifyCode, VerifyCodeResponse,
     },
 };
 use uuid::Uuid;
@@ -189,35 +189,14 @@ impl ApiClient {
         .await
     }
 
-    pub async fn list_groups(&self) -> AppResult<Vec<Group>> {
-        self.get_json("/api/v1/groups").await
-    }
-
-    pub async fn create_group(&self, name: &str) -> AppResult<Group> {
-        self.post_json(
-            "/api/v1/groups",
-            &CreateGroup {
-                name: name.to_string(),
-                visibility: "shared".to_string(),
-            },
-        )
-        .await
-    }
-
     pub async fn list_agents(&self) -> AppResult<Vec<Agent>> {
         self.get_json("/api/v1/agents").await
     }
 
-    pub async fn create_agent(
-        &self,
-        group_id: Uuid,
-        name: &str,
-        mission: &str,
-    ) -> AppResult<Agent> {
+    pub async fn create_agent(&self, name: &str, mission: &str) -> AppResult<Agent> {
         self.post_json(
             "/api/v1/agents",
             &CreateAgent {
-                group_id,
                 name: name.to_string(),
                 mission: mission.to_string(),
                 model: None,
