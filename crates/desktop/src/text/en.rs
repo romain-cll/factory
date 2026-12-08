@@ -16,6 +16,9 @@ pub mod nav {
     pub fn home() -> &'static str {
         "Home"
     }
+    pub fn channels() -> &'static str {
+        "Channels"
+    }
     pub fn agents() -> &'static str {
         "Agents"
     }
@@ -198,6 +201,24 @@ pub mod model {
     }
     pub fn logged() -> &'static str {
         "Call logged in events (category=model)."
+    }
+}
+
+pub mod channels {
+    pub fn title() -> &'static str {
+        "Channels"
+    }
+    pub fn list_title() -> &'static str {
+        "Channels"
+    }
+    pub fn placeholder() -> &'static str {
+        "Message #channel — mention an agent with <@id>"
+    }
+    pub fn send() -> &'static str {
+        "Send"
+    }
+    pub fn pick_channel() -> &'static str {
+        "Pick a channel first."
     }
 }
 

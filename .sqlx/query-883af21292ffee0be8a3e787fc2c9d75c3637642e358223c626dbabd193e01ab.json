@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mentions (tenant_id, channel_id, message_id, agent_id, run_id)\n                       VALUES ($1, $2, $3, $4, $5)\n                       ON CONFLICT (tenant_id, message_id, agent_id) DO UPDATE SET run_id = EXCLUDED.run_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "883af21292ffee0be8a3e787fc2c9d75c3637642e358223c626dbabd193e01ab"
+}

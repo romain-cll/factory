@@ -189,3 +189,71 @@ pub struct RunResponse {
     pub cost_eur: Option<f64>,
     pub latency_ms: Option<u64>,
 }
+
+/// Row of the `channels` table: a category, a channel or a direct conversation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Channel {
+    pub id: ChannelId,
+    pub tenant_id: TenantId,
+    pub kind: String,
+    pub parent_id: Option<ChannelId>,
+    pub name: Option<String>,
+    pub is_private: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Channel creation: `kind = category` needs no parent, `channel` needs one.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CreateChannel {
+    #[validate(length(min = 1, max = 20))]
+    pub kind: String,
+    pub parent_id: Option<ChannelId>,
+    #[validate(length(max = 100))]
+    pub name: Option<String>,
+    pub is_private: Option<bool>,
+}
+
+/// Row of the `messages` table.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Message {
+    pub id: Uuid,
+    pub tenant_id: TenantId,
+    pub channel_id: ChannelId,
+    pub thread_root_id: Option<Uuid>,
+    pub actor_account_id: Option<AccountId>,
+    pub actor_agent_id: Option<AgentId>,
+    pub kind: String,
+    pub body: String,
+    pub external_origin: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Post a message in a channel. Mentions (`<@agent_id>`) are extracted server-side.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CreateMessage {
+    #[validate(length(min = 1, max = 8_000))]
+    pub body: String,
+    pub thread_root_id: Option<Uuid>,
+}
+
+/// WebSocket event pushed to channel subscribers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WsEvent {
+    MessageCreated {
+        channel_id: ChannelId,
+        message: Message,
+    },
+    RunUpdated {
+        channel_id: ChannelId,
+        run: Run,
+    },
+}
+
+/// WebSocket client -> server frame.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WsCommand {
+    Subscribe { channel_id: ChannelId },
+    Unsubscribe { channel_id: ChannelId },
+}

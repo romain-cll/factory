@@ -11,9 +11,9 @@ use shared::{
     jwt,
     model::{ChatResponse, ModelCallRequest},
     types::{
-        Agent, CreateAgent, CreateRun, CreateSecret, HealthResponse, ProviderInfo, RefreshRequest,
-        RefreshResponse, RequestCode, RequestCodeResponse, Run, RunResponse, SecretMeta,
-        VerifyCode, VerifyCodeResponse,
+        Agent, Channel, CreateAgent, CreateMessage, CreateRun, CreateSecret, HealthResponse,
+        Message, ProviderInfo, RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse,
+        Run, RunResponse, SecretMeta, VerifyCode, VerifyCodeResponse,
     },
 };
 use uuid::Uuid;
@@ -60,6 +60,14 @@ impl ApiClient {
         if let Ok(mut guard) = self.refresh_token.write() {
             *guard = refresh_token;
         }
+    }
+
+    pub fn access_token(&self) -> Option<String> {
+        self.current_token()
+    }
+
+    pub fn base_url(&self) -> &str {
+        &self.base_url
     }
 
     fn current_token(&self) -> Option<String> {
@@ -163,6 +171,26 @@ impl ApiClient {
                 name: name.to_string(),
                 value: value.to_string(),
                 provider: provider.to_string(),
+            },
+        )
+        .await
+    }
+
+    pub async fn list_channels(&self) -> AppResult<Vec<Channel>> {
+        self.get_json("/api/v1/channels").await
+    }
+
+    pub async fn list_messages(&self, channel_id: Uuid) -> AppResult<Vec<Message>> {
+        self.get_json(&format!("/api/v1/channels/{channel_id}/messages"))
+            .await
+    }
+
+    pub async fn post_message(&self, channel_id: Uuid, body: &str) -> AppResult<Message> {
+        self.post_json(
+            &format!("/api/v1/channels/{channel_id}/messages"),
+            &CreateMessage {
+                body: body.to_string(),
+                thread_root_id: None,
             },
         )
         .await

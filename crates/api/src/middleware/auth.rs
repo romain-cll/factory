@@ -22,6 +22,22 @@ struct Claims {
     sub: String,
 }
 
+/// Verifies a raw JWT and returns the account id. Shared by the HTTP middleware
+/// (Authorization header) and the WebSocket handler (query param).
+pub fn authenticate_token(access_secret: &str, token: &str) -> AppResult<Uuid> {
+    let mut validation = jsonwebtoken::Validation::default();
+    validation.validate_exp = true;
+    let data = jsonwebtoken::decode::<Claims>(
+        token,
+        &jsonwebtoken::DecodingKey::from_secret(access_secret.as_bytes()),
+        &validation,
+    )
+    .map_err(|_| AppError::coded(codes::AUTH_TOKEN_INVALID, 401, "invalid or expired token"))?;
+
+    Uuid::parse_str(&data.claims.sub)
+        .map_err(|_| AppError::coded(codes::AUTH_TOKEN_INVALID, 401, "invalid sub"))
+}
+
 pub async fn require_auth(
     State(state): State<AppState>,
     mut req: Request,
@@ -43,17 +59,7 @@ pub async fn require_auth(
         .strip_prefix("Bearer ")
         .ok_or_else(|| AppError::coded(codes::AUTH_BAD_FORMAT, 401, "expected Bearer format"))?;
 
-    let mut validation = jsonwebtoken::Validation::default();
-    validation.validate_exp = true;
-    let data = jsonwebtoken::decode::<Claims>(
-        token,
-        &jsonwebtoken::DecodingKey::from_secret(state.access_secret.as_bytes()),
-        &validation,
-    )
-    .map_err(|_| AppError::coded(codes::AUTH_TOKEN_INVALID, 401, "invalid or expired token"))?;
-
-    let account_id = Uuid::parse_str(&data.claims.sub)
-        .map_err(|_| AppError::coded(codes::AUTH_TOKEN_INVALID, 401, "invalid sub"))?;
+    let account_id = authenticate_token(&state.access_secret, token)?;
 
     req.extensions_mut().insert(AuthAccount(account_id));
     Ok(next.run(req).await)

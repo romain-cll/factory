@@ -13,6 +13,7 @@ use crate::tokens::rem;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppIconName {
     House,
+    Hash,
     Bot,
     Cpu,
     KeyRound,
@@ -24,6 +25,7 @@ impl AppIconName {
     fn lucide(self) -> IconName {
         match self {
             AppIconName::House => IconName::House,
+            AppIconName::Hash => IconName::Hash,
             AppIconName::Bot => IconName::Bot,
             AppIconName::Cpu => IconName::Cpu,
             AppIconName::KeyRound => IconName::KeyRound,

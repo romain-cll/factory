@@ -29,11 +29,16 @@ Design source of truth: [data-model.md](./data-model.md) (full data model, per-t
 
 ✅ Done (2026-12-06): **milestone 2** — an agent that runs on its own: `POST /api/v1/agents/{id}/runs` inserts a row in `runs` (migration `1003_metier_runs.sql`), executes the agent's mission against the model, logs `run` + `model` events with `run_id`/`trace_id`/`actor_agent_id`, then updates the run status (`done`, or `failed` + `error_code`). Desktop "agents" screen: create an agent, launch a run, read the answer, list recent runs.
 
-## Next block (decided 2026-12-07): messaging — Slack-like channels to talk to agents
+## Current block (started 2026-12-08): messaging — Slack-like channels to talk to agents
 
-Block 4 of the data model is already `validated` there, so we build it as documented: one additive migration with `channels` (`channel` attached to a group / `direct`), `channel_members`, `messages` (with `thread_root_id`), `mentions` (`<@id>` extracted on write; a mention wakes the mentioned agent by creating a run, reusing the milestone-2 path). Then the API endpoints (list/create channels, list/post messages), then a Slack-like desktop screen: channel list, message list, composer with @-mention of agents.
+Block 4 of the data model, already `validated` there. Done so far:
 
-Out of scope for this block: inter-group gateways (exchanges stay direct messages, per the data model), `memories`, approvals/guardian decisions.
+- ✅ Dec 7th redesign applied: `groups` removed, categories are `channels` rows (`kind = 'category'`), agents at workspace level, `channel_id` on content tables (migrations 1005–1007)
+- ✅ `channels`/`channel_members`/`messages`/`mentions` tables + REST endpoints (list/create channels, list/post messages)
+- ✅ WebSocket `/api/v1/ws?token=…`: one broadcast room per channel, `subscribe`/`unsubscribe` commands, `message_created` and `run_updated` events; mention `<@agent_id>` wakes the agent via a background run
+- ✅ Desktop "Channels" screen: channel list, live message thread (WS), composer
+
+Next in this block: provider streaming (SSE behind the `ModelProvider` trait) pushed into the WS room, then agent tools (the "thinking / searching" statuses). Out of scope: `memories`, approvals/guardian decisions.
 
 ## Explicitly deferred (statuses in the data model)
 

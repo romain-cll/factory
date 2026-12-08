@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE runs SET status = 'done', ended_at = now()\n                   WHERE id = $1 AND tenant_id = $2\n                   RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,\n                             started_at, ended_at, created_at",
+  "query": "SELECT id, tenant_id, channel_id, thread_root_id, actor_account_id, actor_agent_id,\n                  kind, body, external_origin, created_at\n           FROM messages\n           WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id IS NULL\n           ORDER BY created_at ASC\n           LIMIT 200",
   "describe": {
     "columns": [
       {
@@ -10,56 +10,46 @@
       },
       {
         "ordinal": 1,
-        "name": "trace_id",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 2,
         "name": "tenant_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 3,
+        "ordinal": 2,
         "name": "channel_id",
         "type_info": "Uuid"
       },
       {
+        "ordinal": 3,
+        "name": "thread_root_id",
+        "type_info": "Uuid"
+      },
+      {
         "ordinal": 4,
-        "name": "agent_id",
+        "name": "actor_account_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 5,
+        "name": "actor_agent_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
         "name": "kind",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
-        "name": "status",
-        "type_info": "Text"
-      },
-      {
         "ordinal": 7,
-        "name": "error_code",
+        "name": "body",
         "type_info": "Text"
       },
       {
         "ordinal": 8,
-        "name": "error_message",
-        "type_info": "Text"
+        "name": "external_origin",
+        "type_info": "Bool"
       },
       {
         "ordinal": 9,
-        "name": "started_at",
-        "type_info": "Timestamptz"
-      },
-      {
-        "ordinal": 10,
-        "name": "ended_at",
-        "type_info": "Timestamptz"
-      },
-      {
-        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -72,18 +62,16 @@
     },
     "nullable": [
       false,
-      true,
-      false,
-      true,
-      true,
       false,
       false,
       true,
       true,
       true,
-      true,
+      false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "3c36a2dd18b6f9f534bd286f9b4dd42e8af5aa455db76e94a402b83262894e40"
+  "hash": "fd10a003bd4e9b882c6d0fe3db24290093ff7be7f0e8261616ad8816a58c7ad4"
 }

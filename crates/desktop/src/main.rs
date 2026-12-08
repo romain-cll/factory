@@ -8,6 +8,7 @@ mod app;
 mod screens;
 mod session;
 mod text;
+mod ws;
 
 use std::sync::Arc;
 
