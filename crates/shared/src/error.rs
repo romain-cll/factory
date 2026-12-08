@@ -35,6 +35,7 @@ pub mod codes {
     pub const SECRET_INVALID: &str = "secret.invalid";
     pub const AGENT_NOT_FOUND: &str = "agent.not_found";
     pub const RUN_NOT_FOUND: &str = "run.not_found";
+    pub const CHANNEL_NOT_FOUND: &str = "channel.not_found";
     pub const PROVIDER_UNKNOWN: &str = "provider.unknown";
     pub const PROVIDER_CALL_FAILED: &str = "provider.call_failed";
 }

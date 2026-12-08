@@ -1,0 +1,247 @@
+//! Channels and messages: Discord-style list, post with server-side mention
+//! extraction. A mention `<@agent_id>` wakes the agent (background run) and is
+//! broadcast on the channel's WebSocket room, like every new message.
+
+use axum::{
+    extract::{Extension, Path, State},
+    Json,
+};
+use uuid::Uuid;
+use validator::Validate;
+
+use shared::{
+    error::{codes, AppError, AppResult},
+    types::{Channel, CreateChannel, CreateMessage, Message, WsEvent},
+};
+
+use crate::handlers::runs::spawn_agent_run;
+use crate::middleware::auth::{resolve_tenant, AuthAccount};
+use crate::routes::AppState;
+use crate::ws;
+
+pub async fn list_channels(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+) -> AppResult<Json<Vec<Channel>>> {
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+    let channels = sqlx::query_as!(
+        Channel,
+        r#"SELECT id, tenant_id, kind, parent_id, name, is_private, created_at
+           FROM channels
+           WHERE tenant_id = $1 AND archived_at IS NULL
+           ORDER BY CASE kind WHEN 'category' THEN 0 WHEN 'channel' THEN 1 ELSE 2 END, created_at"#,
+        tenant_id
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(Json(channels))
+}
+
+pub async fn create_channel(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Json(payload): Json<CreateChannel>,
+) -> AppResult<Json<Channel>> {
+    payload.validate().map_err(|e| AppError::validation(&e))?;
+    if !matches!(payload.kind.as_str(), "category" | "channel" | "direct") {
+        return Err(AppError::coded(
+            codes::VALIDATION,
+            422,
+            "kind must be category, channel or direct",
+        ));
+    }
+    if payload.kind == "category" && payload.parent_id.is_some() {
+        return Err(AppError::coded(
+            codes::VALIDATION,
+            422,
+            "a category has no parent",
+        ));
+    }
+    if payload.kind == "channel" && payload.parent_id.is_none() {
+        return Err(AppError::coded(
+            codes::VALIDATION,
+            422,
+            "a channel needs a parent category",
+        ));
+    }
+
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+    let channel = sqlx::query_as!(
+        Channel,
+        r#"INSERT INTO channels (tenant_id, kind, parent_id, name, is_private)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, tenant_id, kind, parent_id, name, is_private, created_at"#,
+        tenant_id,
+        payload.kind,
+        payload.parent_id,
+        payload.name,
+        payload.is_private.unwrap_or(false)
+    )
+    .fetch_one(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(Json(channel))
+}
+
+pub async fn list_messages(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Path(channel_id): Path<Uuid>,
+) -> AppResult<Json<Vec<Message>>> {
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+    let messages = sqlx::query_as!(
+        Message,
+        r#"SELECT id, tenant_id, channel_id, thread_root_id, actor_account_id, actor_agent_id,
+                  kind, body, external_origin, created_at
+           FROM messages
+           WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id IS NULL
+           ORDER BY created_at ASC
+           LIMIT 200"#,
+        tenant_id,
+        channel_id
+    )
+    .fetch_all(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(Json(messages))
+}
+
+pub async fn post_message(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Path(channel_id): Path<Uuid>,
+    Json(payload): Json<CreateMessage>,
+) -> AppResult<Json<Message>> {
+    payload.validate().map_err(|e| AppError::validation(&e))?;
+
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+
+    let channel = sqlx::query!(
+        r#"SELECT id FROM channels WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
+        channel_id,
+        tenant_id
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| AppError::coded(codes::CHANNEL_NOT_FOUND, 404, "channel not found"))?;
+
+    let message = sqlx::query_as!(
+        Message,
+        r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
+           VALUES ($1, $2, $3, $4, 'text', $5)
+           RETURNING id, tenant_id, channel_id, thread_root_id, actor_account_id, actor_agent_id,
+                     kind, body, external_origin, created_at"#,
+        tenant_id,
+        channel.id,
+        payload.thread_root_id,
+        auth.0,
+        payload.body
+    )
+    .fetch_one(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    sqlx::query!(
+        r#"INSERT INTO events (tenant_id, channel_id, actor_account_id, category, type, data)
+           VALUES ($1, $2, $3, 'message', 'posted', $4)"#,
+        tenant_id,
+        channel.id,
+        auth.0,
+        serde_json::json!({ "message_id": message.id })
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    ws::push_event(
+        &state.ws_hub,
+        channel.id,
+        &WsEvent::MessageCreated {
+            channel_id: channel.id,
+            message: message.clone(),
+        },
+    );
+
+    wake_mentioned_agents(&state, tenant_id, channel.id, &message).await;
+
+    Ok(Json(message))
+}
+
+/// Extracts `<@agent_id>` mentions, stores them, and wakes each mentioned agent
+/// with a background run on this channel (first workspace key as provider key).
+async fn wake_mentioned_agents(
+    state: &AppState,
+    tenant_id: Uuid,
+    channel_id: Uuid,
+    message: &Message,
+) {
+    for agent_id in extract_mentions(&message.body) {
+        let agent_exists = sqlx::query_scalar!(
+            r#"SELECT id FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
+            agent_id,
+            tenant_id
+        )
+        .fetch_optional(&state.pool)
+        .await;
+        let Ok(Some(_)) = agent_exists else {
+            continue;
+        };
+
+        let key = sqlx::query_scalar!(
+            r#"SELECT id FROM secrets WHERE tenant_id = $1 ORDER BY updated_at LIMIT 1"#,
+            tenant_id
+        )
+        .fetch_optional(&state.pool)
+        .await;
+        let Ok(Some(key_id)) = key else {
+            tracing::warn!(channel = %channel_id, "mention but no workspace key, agent not woken");
+            continue;
+        };
+
+        match spawn_agent_run(
+            state,
+            tenant_id,
+            agent_id,
+            channel_id,
+            &message.body,
+            key_id,
+        )
+        .await
+        {
+            Ok(run) => {
+                let _ = sqlx::query!(
+                    r#"INSERT INTO mentions (tenant_id, channel_id, message_id, agent_id, run_id)
+                       VALUES ($1, $2, $3, $4, $5)
+                       ON CONFLICT (tenant_id, message_id, agent_id) DO UPDATE SET run_id = EXCLUDED.run_id"#,
+                    tenant_id,
+                    channel_id,
+                    message.id,
+                    agent_id,
+                    run.id
+                )
+                .execute(&state.pool)
+                .await;
+            }
+            Err(e) => tracing::error!(error = %e, "failed to wake mentioned agent"),
+        }
+    }
+}
+
+/// Extracts agent ids from `<@uuid>` mentions in a message body.
+fn extract_mentions(body: &str) -> Vec<Uuid> {
+    let mut ids = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("<@") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('>') else {
+            break;
+        };
+        if let Ok(id) = Uuid::parse_str(&after[..end]) {
+            ids.push(id);
+        }
+        rest = &after[end + 1..];
+    }
+    ids
+}

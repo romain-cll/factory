@@ -12,7 +12,12 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 
 use shared::crypto::MasterKey;
 
-use crate::{auth, handlers, middleware::auth::require_auth, models::Gateway};
+use crate::{
+    auth, handlers,
+    middleware::auth::require_auth,
+    models::Gateway,
+    ws::{ws_handler, WsHub},
+};
 
 pub fn router(
     pool: PgPool,
@@ -28,6 +33,7 @@ pub fn router(
         hash_pepper,
         master_key,
         gateway: Gateway::new(),
+        ws_hub: WsHub::default(),
     };
 
     let public = Router::new()
@@ -36,7 +42,19 @@ pub fn router(
         .route("/auth/refresh", post(auth::refresh))
         .with_state(state.clone());
 
+    let api_open = Router::new()
+        .route("/ws", get(ws_handler))
+        .with_state(state.clone());
+
     let api = Router::new()
+        .route(
+            "/channels",
+            get(handlers::list_channels).post(handlers::create_channel),
+        )
+        .route(
+            "/channels/{id}/messages",
+            get(handlers::list_messages).post(handlers::post_message),
+        )
         .route(
             "/agents",
             get(handlers::list_agents).post(handlers::create_agent),
@@ -61,7 +79,7 @@ pub fn router(
     Router::new()
         .route("/health", get(handlers::health))
         .merge(public)
-        .nest("/api/v1", api)
+        .nest("/api/v1", api.merge(api_open))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
 }
@@ -74,4 +92,5 @@ pub struct AppState {
     pub hash_pepper: String,
     pub master_key: MasterKey,
     pub gateway: Gateway,
+    pub ws_hub: WsHub,
 }

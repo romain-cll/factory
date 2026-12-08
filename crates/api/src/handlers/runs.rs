@@ -1,6 +1,6 @@
-//! Agent runs (milestone 2: an agent running on its own). A run is a row in the
 //! `runs` table (state), logged in `events` (category `run` + `model`) with
 //! `run_id` and `actor_agent_id`. The details (prompt, response) stay out of the log.
+//! Every status change is broadcast on the run's channel WebSocket room.
 
 use axum::{
     extract::{Extension, Path, State},
@@ -12,11 +12,12 @@ use validator::Validate;
 use shared::{
     error::{codes, AppError, AppResult},
     model,
-    types::{Agent, CreateRun, Run, RunResponse},
+    types::{Agent, CreateRun, Run, RunResponse, WsEvent},
 };
 
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
+use crate::ws;
 
 pub async fn create_run(
     State(state): State<AppState>,
@@ -27,7 +28,35 @@ pub async fn create_run(
     payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
-    let agent = sqlx::query_as!(
+    let agent = load_agent(&state, tenant_id, agent_id).await?;
+    let run = insert_run(&state, tenant_id, agent.id, None).await?;
+    execute_run(&state, tenant_id, agent, run, &payload.input, payload.key).await
+}
+
+/// Starts an agent run in the background (e.g. woken by a mention in a channel)
+/// and returns the `running` row immediately. Status changes are broadcast on
+/// the channel's WebSocket room.
+pub(crate) async fn spawn_agent_run(
+    state: &AppState,
+    tenant_id: Uuid,
+    agent_id: Uuid,
+    channel_id: Uuid,
+    input: &str,
+    key_id: Uuid,
+) -> AppResult<Run> {
+    let agent = load_agent(state, tenant_id, agent_id).await?;
+    let run = insert_run(state, tenant_id, agent.id, Some(channel_id)).await?;
+    let state = state.clone();
+    let input = input.to_string();
+    let run_bg = run.clone();
+    tokio::spawn(async move {
+        let _ = execute_run(&state, tenant_id, agent, run_bg, &input, key_id).await;
+    });
+    Ok(run)
+}
+
+async fn load_agent(state: &AppState, tenant_id: Uuid, agent_id: Uuid) -> AppResult<Agent> {
+    sqlx::query_as!(
         Agent,
         r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
            FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
@@ -43,30 +72,38 @@ pub async fn create_run(
             404,
             format!("agent {agent_id} not found"),
         )
-    })?;
+    })
+}
 
+async fn insert_run(
+    state: &AppState,
+    tenant_id: Uuid,
+    agent_id: Uuid,
+    channel_id: Option<Uuid>,
+) -> AppResult<Run> {
     let run = sqlx::query_as!(
         Run,
-        r#"INSERT INTO runs (tenant_id, trace_id, kind, agent_id, status, started_at)
-           VALUES ($1, uuidv7(), 'agent', $2, 'running', now())
+        r#"INSERT INTO runs (tenant_id, channel_id, trace_id, kind, agent_id, status, started_at)
+           VALUES ($1, $2, uuidv7(), 'agent', $3, 'running', now())
            RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
                      started_at, ended_at, created_at"#,
         tenant_id,
-        agent.id
+        channel_id,
+        agent_id
     )
     .fetch_one(&state.pool)
     .await
     .map_err(AppError::Database)?;
 
     insert_run_event(
-        &state,
+        state,
         &run,
         "started",
-        serde_json::json!({ "agent_name": agent.name }),
+        serde_json::json!({ "agent_id": agent_id }),
     )
     .await?;
-
-    execute_run(&state, tenant_id, agent, run, payload).await
+    broadcast_run(state, &run);
+    Ok(run)
 }
 
 async fn execute_run(
@@ -74,9 +111,10 @@ async fn execute_run(
     tenant_id: Uuid,
     agent: Agent,
     run: Run,
-    payload: CreateRun,
+    input: &str,
+    key_id: Uuid,
 ) -> AppResult<Json<RunResponse>> {
-    let messages = model::build_agent_messages(&agent.mission, &payload.input);
+    let messages = model::build_agent_messages(&agent.mission, input);
     let model_override = agent.model.clone();
     match state
         .gateway
@@ -84,7 +122,7 @@ async fn execute_run(
             &state.pool,
             &state.master_key,
             tenant_id,
-            payload.key,
+            key_id,
             model_override,
             messages,
         )
@@ -93,7 +131,7 @@ async fn execute_run(
         Ok(call) => {
             let mut data = model::model_call_event_data(&call.response);
             data["provider"] = serde_json::json!(call.provider);
-            data["secret_id"] = serde_json::json!(payload.key);
+            data["secret_id"] = serde_json::json!(key_id);
             sqlx::query!(
                 r#"INSERT INTO events (tenant_id, channel_id, run_id, trace_id, actor_agent_id, category, type, data)
                    VALUES ($1, $2, $3, $4, $5, 'model', 'call', $6)"#,
@@ -108,18 +146,7 @@ async fn execute_run(
             .await
             .map_err(AppError::Database)?;
 
-            let run = sqlx::query_as!(
-                Run,
-                r#"UPDATE runs SET status = 'done', ended_at = now()
-                   WHERE id = $1 AND tenant_id = $2
-                   RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
-                             started_at, ended_at, created_at"#,
-                run.id,
-                tenant_id
-            )
-            .fetch_one(&state.pool)
-            .await
-            .map_err(AppError::Database)?;
+            let run = update_run_status(state, run.id, tenant_id, "done", None, None).await?;
 
             Ok(Json(RunResponse {
                 run,
@@ -134,17 +161,15 @@ async fn execute_run(
         Err(e) => {
             let error_code = "provider_error";
             let error_message = e.to_string();
-            sqlx::query!(
-                r#"UPDATE runs SET status = 'failed', error_code = $2, error_message = $3, ended_at = now()
-                   WHERE id = $1 AND tenant_id = $4"#,
+            update_run_status(
+                state,
                 run.id,
-                error_code,
-                error_message,
-                tenant_id
+                tenant_id,
+                "failed",
+                Some(error_code),
+                Some(&error_message),
             )
-            .execute(&state.pool)
-            .await
-            .map_err(AppError::Database)?;
+            .await?;
             insert_run_event(
                 state,
                 &run,
@@ -154,6 +179,46 @@ async fn execute_run(
             .await?;
             Err(e)
         }
+    }
+}
+
+async fn update_run_status(
+    state: &AppState,
+    run_id: Uuid,
+    tenant_id: Uuid,
+    status: &str,
+    error_code: Option<&str>,
+    error_message: Option<&str>,
+) -> AppResult<Run> {
+    let run = sqlx::query_as!(
+        Run,
+        r#"UPDATE runs SET status = $3, error_code = $4, error_message = $5, ended_at = CASE WHEN $3 IN ('done', 'failed', 'cancelled') THEN now() ELSE ended_at END
+           WHERE id = $1 AND tenant_id = $2
+           RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
+                     started_at, ended_at, created_at"#,
+        run_id,
+        tenant_id,
+        status,
+        error_code,
+        error_message
+    )
+    .fetch_one(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    broadcast_run(state, &run);
+    Ok(run)
+}
+
+fn broadcast_run(state: &AppState, run: &Run) {
+    if let Some(channel_id) = run.channel_id {
+        ws::push_event(
+            &state.ws_hub,
+            channel_id,
+            &WsEvent::RunUpdated {
+                channel_id,
+                run: run.clone(),
+            },
+        );
     }
 }
 

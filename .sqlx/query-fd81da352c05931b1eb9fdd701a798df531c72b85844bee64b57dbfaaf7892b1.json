@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO events (tenant_id, channel_id, actor_account_id, category, type, data)\n           VALUES ($1, $2, $3, 'message', 'posted', $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fd81da352c05931b1eb9fdd701a798df531c72b85844bee64b57dbfaaf7892b1"
+}

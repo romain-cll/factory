@@ -9,6 +9,7 @@ mod middleware;
 mod models;
 mod modules;
 mod routes;
+mod ws;
 
 use std::net::SocketAddr;
 

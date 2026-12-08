@@ -11,13 +11,14 @@ use app_design::{
     Styled, Subscription, Window,
 };
 use shared::error::AppError;
-use shared::types::{Agent, ProviderInfo, Run, SecretMeta};
+use shared::types::{Agent, Channel, Message, ProviderInfo, Run, SecretMeta, WsCommand, WsEvent};
 use uuid::Uuid;
 
 use crate::api::ApiClient;
 use crate::screens::{self, Page};
 use crate::session::{self, Session};
 use crate::text;
+use crate::ws;
 
 const BASE_URL: &str = "http://127.0.0.1:8080";
 
@@ -43,6 +44,7 @@ pub struct RootView {
     pub(crate) agent_name: Entity<AppInput>,
     pub(crate) agent_mission: Entity<AppInput>,
     pub(crate) run_input: Entity<AppInput>,
+    pub(crate) channel_input: Entity<AppInput>,
     pub(crate) secrets: Vec<SecretMeta>,
     pub(crate) providers: Vec<ProviderInfo>,
     pub(crate) selected_key: Option<Uuid>,
@@ -50,6 +52,10 @@ pub struct RootView {
     pub(crate) provider_select_filled: bool,
     pub(crate) agents: Vec<Agent>,
     pub(crate) runs: Vec<Run>,
+    pub(crate) channels: Vec<Channel>,
+    pub(crate) messages: Vec<Message>,
+    pub(crate) selected_channel: Option<Uuid>,
+    pub(crate) ws_cmd: Option<tokio::sync::mpsc::UnboundedSender<WsCommand>>,
     pub(crate) model_answer: String,
     pub(crate) model_meta: String,
     pub(crate) run_answer: String,
@@ -68,6 +74,7 @@ struct Inputs {
     agent_name: Entity<AppInput>,
     agent_mission: Entity<AppInput>,
     run_input: Entity<AppInput>,
+    channel_input: Entity<AppInput>,
 }
 
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
@@ -82,6 +89,7 @@ fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
             .new(|cx| AppInput::new(window, cx, text::agents::mission_placeholder(), false)),
         run_input: cx
             .new(|cx| AppInput::new(window, cx, text::agents::run_input_placeholder(), false)),
+        channel_input: cx.new(|cx| AppInput::new(window, cx, text::channels::placeholder(), false)),
     }
 }
 
@@ -107,6 +115,11 @@ fn subscribe_inputs(inputs: &Inputs, cx: &mut Context<RootView>) -> Vec<Subscrip
                 if let Some(agent) = this.agents.first().cloned() {
                     screens::agents::launch_run(this, cx, agent.id);
                 }
+            }
+        }),
+        cx.subscribe(&inputs.channel_input, |this, _input, event, cx| {
+            if matches!(event, AppInputEvent::Submit) {
+                screens::channels::send_message(this, cx);
             }
         }),
     ]
@@ -160,6 +173,7 @@ impl RootView {
             agent_name: inputs.agent_name,
             agent_mission: inputs.agent_mission,
             run_input: inputs.run_input,
+            channel_input: inputs.channel_input,
             secrets: Vec::new(),
             providers: Vec::new(),
             selected_key: None,
@@ -167,6 +181,10 @@ impl RootView {
             provider_select_filled: false,
             agents: Vec::new(),
             runs: Vec::new(),
+            channels: Vec::new(),
+            messages: Vec::new(),
+            selected_channel: None,
+            ws_cmd: None,
             model_answer: String::new(),
             model_meta: String::new(),
             run_answer: String::new(),
@@ -198,6 +216,41 @@ impl RootView {
     pub(crate) fn set_error(&mut self, err: &AppError, cx: &mut Context<Self>) {
         self.status = text::errors::display(err);
         cx.notify();
+    }
+
+    pub(crate) fn start_ws(&mut self, cx: &mut Context<Self>) {
+        if self.ws_cmd.is_some() {
+            return;
+        }
+        let Some(token) = self.api.access_token() else {
+            return;
+        };
+        let (cmd_tx, mut ev_rx) = ws::spawn_ws(self.api.base_url(), &token, &self.rt);
+        self.ws_cmd = Some(cmd_tx);
+        cx.spawn(async move |this, cx| {
+            while let Some(event) = ev_rx.recv().await {
+                let _ = this.update(cx, |this, cx| match event {
+                    WsEvent::MessageCreated {
+                        channel_id,
+                        message,
+                    } => {
+                        if this.selected_channel == Some(channel_id)
+                            && !this.messages.iter().any(|m| m.id == message.id)
+                        {
+                            this.messages.push(message);
+                            cx.notify();
+                        }
+                    }
+                    WsEvent::RunUpdated { channel_id, .. } => {
+                        if this.selected_channel == Some(channel_id) {
+                            this.refresh_runs(cx);
+                            this.refresh_messages(cx);
+                        }
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     pub(crate) fn send_code(&mut self, cx: &mut Context<Self>) {
@@ -300,6 +353,9 @@ impl RootView {
         self.secrets.clear();
         self.agents.clear();
         self.runs.clear();
+        self.channels.clear();
+        self.messages.clear();
+        self.selected_channel = None;
         self.set_status(text::home::signed_out().to_string(), cx);
     }
 
@@ -331,6 +387,13 @@ impl RootView {
                 cx,
             ))
             .item(nav_item(
+                "nav-channels",
+                AppIconName::Hash,
+                text::nav::channels(),
+                Page::Channels,
+                cx,
+            ))
+            .item(nav_item(
                 "nav-agents",
                 AppIconName::Bot,
                 text::nav::agents(),
@@ -354,6 +417,7 @@ impl RootView {
 
         let page: AnyElement = match self.page {
             Page::Home => screens::home::render(self, cx).into_any_element(),
+            Page::Channels => screens::channels::render(self, cx).into_any_element(),
             Page::Agents => screens::agents::render(self, cx).into_any_element(),
             Page::Model => screens::model::render(self, cx).into_any_element(),
             Page::Keys => screens::keys::render(self, cx).into_any_element(),

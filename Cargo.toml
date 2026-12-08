@@ -56,6 +56,8 @@ validator = { version = "0.20", features = ["derive"] }
 
 # HTTP client (for connectors later)
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
 
 # GPUI Kit (umbrella: gpui-pre + gpui-component + gpui-core) — exact pinned version,
 # only crates/app-design may touch it (xtask lint ui_isolation)
