@@ -33,7 +33,7 @@ pub async fn create_secret(
         SecretMeta,
         r#"INSERT INTO secrets (tenant_id, name, ciphertext, key_version, provider)
            VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (tenant_id, group_id, agent_id, workflow_id, step_key, name)
+           ON CONFLICT (tenant_id, name)
            DO UPDATE SET ciphertext = EXCLUDED.ciphertext,
                          key_version = EXCLUDED.key_version,
                          provider = EXCLUDED.provider,
@@ -60,9 +60,7 @@ pub async fn delete_secret(
 
     let result = sqlx::query!(
         r#"DELETE FROM secrets
-           WHERE tenant_id = $1 AND id = $2
-             AND group_id IS NULL AND agent_id IS NULL
-             AND workflow_id IS NULL AND step_key IS NULL"#,
+           WHERE tenant_id = $1 AND id = $2"#,
         tenant_id,
         id
     )

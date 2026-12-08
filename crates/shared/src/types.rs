@@ -1,5 +1,5 @@
-//! Shared business types (workspace, group, agent, workflow, etc.)
-//! Each row carries `tenant_id` (= `workspaces.id`) and `group_id` (`SaaS` multi-tenant model).
+//! Shared business types (workspace, channel, agent, workflow, etc.)
+//! Each row carries `tenant_id` (= `workspaces.id`) (`SaaS` multi-tenant model).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -12,8 +12,8 @@ pub type AccountId = Uuid;
 /// Workspace identifier. The `tenant_id` of business rows points here.
 pub type TenantId = Uuid;
 
-/// Group identifier (data-sharing boundary).
-pub type GroupId = Uuid;
+/// Channel identifier (categories are channels with `kind = 'category'`).
+pub type ChannelId = Uuid;
 
 /// Agent identifier.
 pub type AgentId = Uuid;
@@ -41,35 +41,12 @@ pub struct CreateWorkspace {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
-pub struct Group {
-    pub id: GroupId,
-    pub tenant_id: TenantId,
-    pub name: String,
-    /// `shared` (default) or `isolated`: no agent from another group can access an isolated group.
-    pub visibility: String,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
-pub struct CreateGroup {
-    #[validate(length(min = 1, max = 200))]
-    pub name: String,
-    #[serde(default = "default_shared")]
-    pub visibility: String,
-}
-
-fn default_shared() -> String {
-    "shared".to_string()
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct Agent {
     pub id: AgentId,
     pub tenant_id: TenantId,
-    pub group_id: GroupId,
     pub name: String,
     pub mission: String,
-    /// Default model of the agent (cascade: global → group → agent → workflow → step).
+    /// Default model of the agent (cascade: workspace → channel → agent → workflow → step).
     pub model: Option<String>,
     /// Fallback model in case of outage.
     pub fallback_model: Option<String>,
@@ -79,7 +56,6 @@ pub struct Agent {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateAgent {
-    pub group_id: GroupId,
     #[validate(length(min = 1, max = 200))]
     pub name: String,
     #[validate(length(max = 5000))]
@@ -190,7 +166,8 @@ pub struct Run {
     pub id: RunId,
     pub trace_id: Option<Uuid>,
     pub tenant_id: TenantId,
-    pub group_id: GroupId,
+    /// Origin channel, `None` = outside a channel.
+    pub channel_id: Option<ChannelId>,
     pub agent_id: Option<AgentId>,
     pub kind: String,
     pub status: String,

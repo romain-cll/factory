@@ -38,11 +38,6 @@ pub fn router(
 
     let api = Router::new()
         .route(
-            "/groups",
-            get(handlers::list_groups).post(handlers::create_group),
-        )
-        .route("/groups/{id}", get(handlers::get_group))
-        .route(
             "/agents",
             get(handlers::list_agents).post(handlers::create_agent),
         )

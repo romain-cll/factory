@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO runs (tenant_id, group_id, trace_id, kind, agent_id, status, started_at)\n           VALUES ($1, $2, uuidv7(), 'agent', $3, 'running', now())\n           RETURNING id, trace_id, tenant_id, group_id, agent_id, kind, status, error_code, error_message,\n                     started_at, ended_at, created_at",
+  "query": "INSERT INTO runs (tenant_id, trace_id, kind, agent_id, status, started_at)\n           VALUES ($1, uuidv7(), 'agent', $2, 'running', now())\n           RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,\n                     started_at, ended_at, created_at",
   "describe": {
     "columns": [
       {
@@ -20,7 +20,7 @@
       },
       {
         "ordinal": 3,
-        "name": "group_id",
+        "name": "channel_id",
         "type_info": "Uuid"
       },
       {
@@ -67,7 +67,6 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid",
         "Uuid"
       ]
     },
@@ -75,7 +74,7 @@
       false,
       true,
       false,
-      false,
+      true,
       true,
       false,
       false,
@@ -86,5 +85,5 @@
       false
     ]
   },
-  "hash": "2bd4689fe17bcf7fd1c5479d41d8740e8dac275ff10e8d6f0952433df5c7cf8e"
+  "hash": "eff5174b887c8b69c6710af4bc71900b3836b6536c995cd9dbe11c59233c685e"
 }

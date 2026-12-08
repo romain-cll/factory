@@ -132,9 +132,7 @@ impl Gateway {
     ) -> AppResult<ResolvedCall> {
         let row = sqlx::query!(
             r#"SELECT provider, ciphertext FROM secrets
-               WHERE tenant_id = $1 AND id = $2
-                 AND group_id IS NULL AND agent_id IS NULL
-                 AND workflow_id IS NULL AND step_key IS NULL"#,
+               WHERE tenant_id = $1 AND id = $2"#,
             tenant_id,
             key_id
         )

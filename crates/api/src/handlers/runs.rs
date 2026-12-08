@@ -29,7 +29,7 @@ pub async fn create_run(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let agent = sqlx::query_as!(
         Agent,
-        r#"SELECT id, tenant_id, group_id, name, mission, model, fallback_model, status, created_at
+        r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
            FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
         agent_id,
         tenant_id
@@ -47,12 +47,11 @@ pub async fn create_run(
 
     let run = sqlx::query_as!(
         Run,
-        r#"INSERT INTO runs (tenant_id, group_id, trace_id, kind, agent_id, status, started_at)
-           VALUES ($1, $2, uuidv7(), 'agent', $3, 'running', now())
-           RETURNING id, trace_id, tenant_id, group_id, agent_id, kind, status, error_code, error_message,
+        r#"INSERT INTO runs (tenant_id, trace_id, kind, agent_id, status, started_at)
+           VALUES ($1, uuidv7(), 'agent', $2, 'running', now())
+           RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
                      started_at, ended_at, created_at"#,
         tenant_id,
-        agent.group_id,
         agent.id
     )
     .fetch_one(&state.pool)
@@ -96,10 +95,10 @@ async fn execute_run(
             data["provider"] = serde_json::json!(call.provider);
             data["secret_id"] = serde_json::json!(payload.key);
             sqlx::query!(
-                r#"INSERT INTO events (tenant_id, group_id, run_id, trace_id, actor_agent_id, category, type, data)
+                r#"INSERT INTO events (tenant_id, channel_id, run_id, trace_id, actor_agent_id, category, type, data)
                    VALUES ($1, $2, $3, $4, $5, 'model', 'call', $6)"#,
                 tenant_id,
-                run.group_id,
+                run.channel_id,
                 run.id,
                 run.trace_id,
                 agent.id,
@@ -113,7 +112,7 @@ async fn execute_run(
                 Run,
                 r#"UPDATE runs SET status = 'done', ended_at = now()
                    WHERE id = $1 AND tenant_id = $2
-                   RETURNING id, trace_id, tenant_id, group_id, agent_id, kind, status, error_code, error_message,
+                   RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
                              started_at, ended_at, created_at"#,
                 run.id,
                 tenant_id
@@ -165,7 +164,7 @@ pub async fn list_runs(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let runs = sqlx::query_as!(
         Run,
-        r#"SELECT id, trace_id, tenant_id, group_id, agent_id, kind, status, error_code, error_message,
+        r#"SELECT id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
                   started_at, ended_at, created_at
            FROM runs WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50"#,
         tenant_id
@@ -184,7 +183,7 @@ pub async fn get_run(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let run = sqlx::query_as!(
         Run,
-        r#"SELECT id, trace_id, tenant_id, group_id, agent_id, kind, status, error_code, error_message,
+        r#"SELECT id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
                   started_at, ended_at, created_at
            FROM runs WHERE id = $1 AND tenant_id = $2"#,
         id,
@@ -204,10 +203,10 @@ async fn insert_run_event(
     data: serde_json::Value,
 ) -> AppResult<()> {
     sqlx::query!(
-        r#"INSERT INTO events (tenant_id, group_id, run_id, trace_id, actor_agent_id, category, type, data)
+        r#"INSERT INTO events (tenant_id, channel_id, run_id, trace_id, actor_agent_id, category, type, data)
            VALUES ($1, $2, $3, $4, $5, 'run', $6, $7)"#,
         run.tenant_id,
-        run.group_id,
+        run.channel_id,
         run.id,
         run.trace_id,
         run.agent_id,

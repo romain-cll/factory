@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO secrets (tenant_id, name, ciphertext, key_version, provider)\n           VALUES ($1, $2, $3, $4, $5)\n           ON CONFLICT (tenant_id, group_id, agent_id, workflow_id, step_key, name)\n           DO UPDATE SET ciphertext = EXCLUDED.ciphertext,\n                         key_version = EXCLUDED.key_version,\n                         provider = EXCLUDED.provider,\n                         updated_at = now()\n           RETURNING id, name, provider, key_version, updated_at",
+  "query": "INSERT INTO secrets (tenant_id, name, ciphertext, key_version, provider)\n           VALUES ($1, $2, $3, $4, $5)\n           ON CONFLICT (tenant_id, name)\n           DO UPDATE SET ciphertext = EXCLUDED.ciphertext,\n                         key_version = EXCLUDED.key_version,\n                         provider = EXCLUDED.provider,\n                         updated_at = now()\n           RETURNING id, name, provider, key_version, updated_at",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "4f3b511419bb448ef5623baf8ec9477d73fccf919ccc66d30e5793a112fae532"
+  "hash": "e3ef52d518fb5ff3e51bbe99eca3101a96725b4d289404381d78cc1000a70c1f"
 }

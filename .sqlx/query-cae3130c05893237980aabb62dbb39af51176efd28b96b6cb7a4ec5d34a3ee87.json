@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO events (tenant_id, group_id, run_id, trace_id, actor_agent_id, category, type, data)\n           VALUES ($1, $2, $3, $4, $5, 'run', $6, $7)",
+  "query": "INSERT INTO events (tenant_id, channel_id, run_id, trace_id, actor_agent_id, category, type, data)\n           VALUES ($1, $2, $3, $4, $5, 'run', $6, $7)",
   "describe": {
     "columns": [],
     "parameters": {
@@ -16,5 +16,5 @@
     },
     "nullable": []
   },
-  "hash": "d20aeb7f334fda645cc890739ff3c477fcc1d1dfd4b23c21f1815eacb63e89bb"
+  "hash": "cae3130c05893237980aabb62dbb39af51176efd28b96b6cb7a4ec5d34a3ee87"
 }

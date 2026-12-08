@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, trace_id, tenant_id, group_id, agent_id, kind, status, error_code, error_message,\n                  started_at, ended_at, created_at\n           FROM runs WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50",
+  "query": "SELECT id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,\n                  started_at, ended_at, created_at\n           FROM runs WHERE id = $1 AND tenant_id = $2",
   "describe": {
     "columns": [
       {
@@ -20,7 +20,7 @@
       },
       {
         "ordinal": 3,
-        "name": "group_id",
+        "name": "channel_id",
         "type_info": "Uuid"
       },
       {
@@ -66,6 +66,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -73,7 +74,7 @@
       false,
       true,
       false,
-      false,
+      true,
       true,
       false,
       false,
@@ -84,5 +85,5 @@
       false
     ]
   },
-  "hash": "a677e424b803657f16e7eec2038d88c92f65715bad7f8ac7fdce2114a20f6f17"
+  "hash": "442a4acbe9511dea57cf4d37b0ef71615b4bc684a251ddc93ba0fc0a76dd14dd"
 }

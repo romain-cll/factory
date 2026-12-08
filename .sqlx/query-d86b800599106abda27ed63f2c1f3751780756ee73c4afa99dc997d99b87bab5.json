@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, group_id, name, mission, model, fallback_model, status, created_at\n           FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL",
+  "query": "INSERT INTO agents (tenant_id, name, mission, model, fallback_model, status)\n           VALUES ($1, $2, $3, $4, $5, 'active')\n           RETURNING id, tenant_id, name, mission, model, fallback_model, status, created_at",
   "describe": {
     "columns": [
       {
@@ -15,36 +15,31 @@
       },
       {
         "ordinal": 2,
-        "name": "group_id",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 3,
         "name": "name",
         "type_info": "Text"
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "mission",
         "type_info": "Text"
       },
       {
-        "ordinal": 5,
+        "ordinal": 4,
         "name": "model",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "fallback_model",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 6,
         "name": "status",
         "type_info": "Text"
       },
       {
-        "ordinal": 8,
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -52,11 +47,13 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Text",
+        "Text",
+        "Text",
+        "Text"
       ]
     },
     "nullable": [
-      false,
       false,
       false,
       false,
@@ -67,5 +64,5 @@
       false
     ]
   },
-  "hash": "02e646f0628bbe6fce193643c61ffdfa0231202934c0d7451289c0be43d104d3"
+  "hash": "d86b800599106abda27ed63f2c1f3751780756ee73c4afa99dc997d99b87bab5"
 }

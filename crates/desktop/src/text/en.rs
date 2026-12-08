@@ -232,17 +232,14 @@ pub mod agents {
     pub fn row(name: &str, mission: &str, status: &str) -> String {
         format!("{name} — {mission} ({status})")
     }
-    pub fn no_group() -> &'static str {
-        "No group available yet (wait for it to load)."
-    }
     pub fn give_name() -> &'static str {
         "Give the agent a name."
     }
     pub fn creating(name: &str) -> String {
         format!("Creating agent \"{name}\"…")
     }
-    pub fn created(name: &str, group: &str) -> String {
-        format!("Agent \"{name}\" created in \"{group}\".")
+    pub fn created(name: &str) -> String {
+        format!("Agent \"{name}\" created.")
     }
     pub fn latest_run() -> &'static str {
         "Latest run"
@@ -314,7 +311,6 @@ pub mod errors {
             codes::SECRET_NOT_FOUND => "This key does not exist (anymore).",
             codes::SECRET_INVALID => "This key is invalid.",
             codes::AGENT_NOT_FOUND => "This agent does not exist (anymore).",
-            codes::GROUP_NOT_FOUND => "This group does not exist (anymore).",
             codes::RUN_NOT_FOUND => "This run does not exist (anymore).",
             codes::PROVIDER_UNKNOWN => "Unknown provider.",
             codes::PROVIDER_CALL_FAILED => "The provider call failed.",

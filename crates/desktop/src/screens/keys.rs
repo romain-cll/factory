@@ -5,7 +5,7 @@ use app_design::{
     ParentElement, Styled,
 };
 use shared::error::AppError;
-use shared::types::{Group, SecretMeta};
+use shared::types::SecretMeta;
 use uuid::Uuid;
 
 use crate::app::RootView;
@@ -220,34 +220,4 @@ pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl In
                 .disabled(view.busy)
                 .on_click(cx.listener(|this, _event, _window, cx| save_secret(this, cx))),
         )
-}
-
-pub(crate) async fn ensure_default_group_async(
-    api: &crate::api::ApiClient,
-    rt: &std::sync::Arc<tokio::runtime::Runtime>,
-) -> shared::error::AppResult<Vec<Group>> {
-    let join_err =
-        |e: tokio::task::JoinError| AppError::Internal(crate::text::common::task_interrupted(e));
-    let groups = rt
-        .spawn({
-            let api = api.clone();
-            async move { api.list_groups().await }
-        })
-        .await
-        .map_err(join_err)??;
-    if !groups.is_empty() {
-        return Ok(groups);
-    }
-    rt.spawn({
-        let api = api.clone();
-        async move { api.create_group("General").await }
-    })
-    .await
-    .map_err(join_err)??;
-    rt.spawn({
-        let api = api.clone();
-        async move { api.list_groups().await }
-    })
-    .await
-    .map_err(join_err)?
 }

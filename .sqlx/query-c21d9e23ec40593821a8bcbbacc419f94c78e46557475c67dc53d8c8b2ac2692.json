@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT provider, ciphertext FROM secrets\n               WHERE tenant_id = $1 AND id = $2\n                 AND group_id IS NULL AND agent_id IS NULL\n                 AND workflow_id IS NULL AND step_key IS NULL",
+  "query": "SELECT provider, ciphertext FROM secrets\n               WHERE tenant_id = $1 AND id = $2",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "0e5ef93b0c6237efdacf823108097bac6ed11ff09080b1f11320dcb4d5f7c107"
+  "hash": "c21d9e23ec40593821a8bcbbacc419f94c78e46557475c67dc53d8c8b2ac2692"
 }

@@ -13,7 +13,7 @@ Design source of truth: [data-model.md](./data-model.md) (full data model, per-t
 | Order | Block | Tables | Status |
 |---|---|---|---|
 | 1 | Core identity + auth | `accounts`, `auth_codes`, `sessions`, `devices`, `licenses` + Resend OTP login | ✅ done (migration `0001_core_init.sql`) |
-| 2 | Business foundation | `workspaces`, `workspace_members`, `groups` (`visibility`) | ✅ done (`1001_metier_v2.sql`) |
+| 2 | Business foundation | `workspaces`, `workspace_members` | ✅ done (`1001_metier_v2.sql`) — `groups` removed by the Dec 7th redesign (migration `1006`): a category is a `channels` row with `kind = 'category'` |
 | 3 | Global event log | `events` (partitioned by month, `category`/`type`/`data`) | ✅ done (`1001_metier_v2.sql`) |
 | 4 | Settings cascade | `settings` | ✅ done (`1001_metier_v2.sql`) |
 | 5 | Encrypted secrets | `secrets` (`ciphertext`, `key_version`) | ✅ done (`1001_metier_v2.sql`) |
@@ -25,9 +25,17 @@ Design source of truth: [data-model.md](./data-model.md) (full data model, per-t
 
 ✅ Done (2026-12-06): UI migration to **gpui-kit 0.12.0** (exact pin) + design system `crates/app-design` (the only crate allowed to import gpui-kit, xtask lint `ui_isolation`: rules R1/R4/R5 in `docs/ui.md`). Login + secrets screen migrated, native text field (`AppInput`), dark theme via semantic tokens. Vendored reference: `docs/reference/gpui-kit` (submodule).
 
-Next step: first logged model call in `events` (milestone 1) — the server decrypts the provider secret at call time, the client never sees it.
+✅ Done (2026-12-06): **milestone 1** — first logged model call: `POST /api/v1/model/call`. The server decrypts the provider secret at call time (the client never sees it) and logs the call in `events` (category `model`, type `call`) with usage, estimated cost and latency. Desktop "model" screen with provider picker.
+
+✅ Done (2026-12-06): **milestone 2** — an agent that runs on its own: `POST /api/v1/agents/{id}/runs` inserts a row in `runs` (migration `1003_metier_runs.sql`), executes the agent's mission against the model, logs `run` + `model` events with `run_id`/`trace_id`/`actor_agent_id`, then updates the run status (`done`, or `failed` + `error_code`). Desktop "agents" screen: create an agent, launch a run, read the answer, list recent runs.
+
+## Next block (decided 2026-12-07): messaging — Slack-like channels to talk to agents
+
+Block 4 of the data model is already `validated` there, so we build it as documented: one additive migration with `channels` (`channel` attached to a group / `direct`), `channel_members`, `messages` (with `thread_root_id`), `mentions` (`<@id>` extracted on write; a mention wakes the mentioned agent by creating a run, reusing the milestone-2 path). Then the API endpoints (list/create channels, list/post messages), then a Slack-like desktop screen: channel list, message list, composer with @-mention of agents.
+
+Out of scope for this block: inter-group gateways (exchanges stay direct messages, per the data model), `memories`, approvals/guardian decisions.
 
 ## Explicitly deferred (statuses in the data model)
 
-- `workflows`, `configs`/`config_snapshots` (builder), `triggers`, `connections`, `external_items`, `runs`/`run_steps`, `budget_reservations`, `channels`/`channel_members`/`messages`/`mentions`, `memories`, `group_access_grants`
+- `workflows`, `configs`/`config_snapshots` (builder), `triggers`, `connections`, `external_items`, `run_steps`, `budget_reservations`, `memories`, `group_access_grants`
 - Reason: these blocks are likely to evolve; we will create them when their content is stable, via additive migrations.
