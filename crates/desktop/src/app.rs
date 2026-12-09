@@ -228,15 +228,22 @@ impl RootView {
         }
         let api = self.api.clone();
         let rt = self.rt.clone();
+        let rt2 = self.rt.clone();
         let subscriptions = self.ws_subscriptions.clone();
-        cx.spawn(async move |this, cx| {
+        let (init_tx, init_rx) = tokio::sync::oneshot::channel();
+        rt.spawn(async move {
             if let Err(e) = api.ensure_fresh_token().await {
                 tracing::warn!(error = %e, "ws: token refresh failed, retrying with current token");
             }
-            let Some(token) = api.access_token() else {
+            if let Some(token) = api.access_token() {
+                let (cmd_tx, ev_rx) = ws::spawn_ws(api.base_url(), &token, &rt2, subscriptions);
+                let _ = init_tx.send((cmd_tx, ev_rx));
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok((cmd_tx, mut ev_rx)) = init_rx.await else {
                 return;
             };
-            let (cmd_tx, mut ev_rx) = ws::spawn_ws(api.base_url(), &token, &rt, subscriptions);
             let _ = this.update(cx, |this, _cx| {
                 this.ws_cmd = Some(cmd_tx);
                 if let Some(channel_id) = this.selected_channel {
