@@ -56,6 +56,7 @@ pub struct RootView {
     pub(crate) messages: Vec<Message>,
     pub(crate) selected_channel: Option<Uuid>,
     pub(crate) ws_cmd: Option<tokio::sync::mpsc::UnboundedSender<WsCommand>>,
+    ws_subscriptions: ws::Subscriptions,
     pub(crate) model_answer: String,
     pub(crate) model_meta: String,
     pub(crate) run_answer: String,
@@ -185,6 +186,9 @@ impl RootView {
             messages: Vec::new(),
             selected_channel: None,
             ws_cmd: None,
+            ws_subscriptions: std::sync::Arc::new(std::sync::Mutex::new(
+                std::collections::HashSet::new(),
+            )),
             model_answer: String::new(),
             model_meta: String::new(),
             run_answer: String::new(),
@@ -222,12 +226,25 @@ impl RootView {
         if self.ws_cmd.is_some() {
             return;
         }
-        let Some(token) = self.api.access_token() else {
-            return;
-        };
-        let (cmd_tx, mut ev_rx) = ws::spawn_ws(self.api.base_url(), &token, &self.rt);
-        self.ws_cmd = Some(cmd_tx);
+        let api = self.api.clone();
+        let rt = self.rt.clone();
+        let subscriptions = self.ws_subscriptions.clone();
         cx.spawn(async move |this, cx| {
+            if let Err(e) = api.ensure_fresh_token().await {
+                tracing::warn!(error = %e, "ws: token refresh failed, retrying with current token");
+            }
+            let Some(token) = api.access_token() else {
+                return;
+            };
+            let (cmd_tx, mut ev_rx) = ws::spawn_ws(api.base_url(), &token, &rt, subscriptions);
+            let _ = this.update(cx, |this, _cx| {
+                this.ws_cmd = Some(cmd_tx);
+                if let Some(channel_id) = this.selected_channel {
+                    if let Some(cmd) = &this.ws_cmd {
+                        let _ = cmd.send(WsCommand::Subscribe { channel_id });
+                    }
+                }
+            });
             while let Some(event) = ev_rx.recv().await {
                 let _ = this.update(cx, |this, cx| match event {
                     WsEvent::MessageCreated {

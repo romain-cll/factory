@@ -91,7 +91,7 @@ impl ApiClient {
     /// Proactive refresh with single-flight: if the token expires soon, a single
     /// task performs the POST /auth/refresh (the others wait on the lock, then see
     /// that the token is fresh thanks to the double-check).
-    async fn ensure_fresh_token(&self) -> AppResult<()> {
+    pub(crate) async fn ensure_fresh_token(&self) -> AppResult<()> {
         if !self.token_expiring_soon() {
             return Ok(());
         }
