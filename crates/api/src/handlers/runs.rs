@@ -15,6 +15,7 @@ use shared::{
     types::{Agent, CreateRun, Run, RunResponse, WsEvent},
 };
 
+use crate::handlers::channels::post_agent_message;
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
 use crate::ws;
@@ -29,7 +30,7 @@ pub async fn create_run(
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let agent = load_agent(&state, tenant_id, agent_id).await?;
-    let run = insert_run(&state, tenant_id, agent.id, None).await?;
+    let run = insert_run(&state, tenant_id, agent.id, None, None, None).await?;
     execute_run(&state, tenant_id, agent, run, &payload.input, payload.key).await
 }
 
@@ -40,14 +41,21 @@ pub(crate) async fn spawn_agent_run(
     state: &AppState,
     tenant_id: Uuid,
     agent_id: Uuid,
-    channel_id: Uuid,
-    input: &str,
+    source: &shared::types::Message,
     key_id: Uuid,
 ) -> AppResult<Run> {
     let agent = load_agent(state, tenant_id, agent_id).await?;
-    let run = insert_run(state, tenant_id, agent.id, Some(channel_id)).await?;
+    let run = insert_run(
+        state,
+        tenant_id,
+        agent.id,
+        Some(source.channel_id),
+        source.thread_root_id,
+        Some(source.id),
+    )
+    .await?;
     let state = state.clone();
-    let input = input.to_string();
+    let input = source.body.clone();
     let run_bg = run.clone();
     tokio::spawn(async move {
         let _ = execute_run(&state, tenant_id, agent, run_bg, &input, key_id).await;
@@ -80,15 +88,19 @@ async fn insert_run(
     tenant_id: Uuid,
     agent_id: Uuid,
     channel_id: Option<Uuid>,
+    thread_root_id: Option<Uuid>,
+    source_message_id: Option<Uuid>,
 ) -> AppResult<Run> {
     let run = sqlx::query_as!(
         Run,
-        r#"INSERT INTO runs (tenant_id, channel_id, trace_id, kind, agent_id, status, started_at)
-           VALUES ($1, $2, uuidv7(), 'agent', $3, 'running', now())
-           RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
+        r#"INSERT INTO runs (tenant_id, channel_id, thread_root_id, source_message_id, trace_id, kind, agent_id, status, started_at)
+           VALUES ($1, $2, $3, $4, uuidv7(), 'agent', $5, 'running', now())
+           RETURNING id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,
                      started_at, ended_at, created_at"#,
         tenant_id,
         channel_id,
+        thread_root_id,
+        source_message_id,
         agent_id
     )
     .fetch_one(&state.pool)
@@ -148,6 +160,22 @@ async fn execute_run(
 
             let run = update_run_status(state, run.id, tenant_id, "done", None, None).await?;
 
+            if let Some(channel_id) = run.channel_id {
+                if let Err(e) = post_agent_message(
+                    state,
+                    tenant_id,
+                    channel_id,
+                    run.thread_root_id,
+                    agent.id,
+                    run.id,
+                    &call.response.content,
+                )
+                .await
+                {
+                    tracing::error!(error = %e, "failed to post agent answer in channel");
+                }
+            }
+
             Ok(Json(RunResponse {
                 run,
                 answer: Some(call.response.content),
@@ -194,7 +222,7 @@ async fn update_run_status(
         Run,
         r#"UPDATE runs SET status = $3, error_code = $4, error_message = $5, ended_at = CASE WHEN $3 IN ('done', 'failed', 'cancelled') THEN now() ELSE ended_at END
            WHERE id = $1 AND tenant_id = $2
-           RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
+           RETURNING id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,
                      started_at, ended_at, created_at"#,
         run_id,
         tenant_id,
@@ -229,7 +257,7 @@ pub async fn list_runs(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let runs = sqlx::query_as!(
         Run,
-        r#"SELECT id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
+        r#"SELECT id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,
                   started_at, ended_at, created_at
            FROM runs WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50"#,
         tenant_id
@@ -248,7 +276,7 @@ pub async fn get_run(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let run = sqlx::query_as!(
         Run,
-        r#"SELECT id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,
+        r#"SELECT id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,
                   started_at, ended_at, created_at
            FROM runs WHERE id = $1 AND tenant_id = $2"#,
         id,

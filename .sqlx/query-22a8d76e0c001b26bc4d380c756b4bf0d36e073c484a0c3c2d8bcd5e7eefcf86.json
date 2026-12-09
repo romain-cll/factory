@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,\n                  started_at, ended_at, created_at\n           FROM runs WHERE id = $1 AND tenant_id = $2",
+  "query": "SELECT id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,\n                  started_at, ended_at, created_at\n           FROM runs WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50",
   "describe": {
     "columns": [
       {
@@ -25,48 +25,57 @@
       },
       {
         "ordinal": 4,
-        "name": "agent_id",
+        "name": "thread_root_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 5,
+        "name": "source_message_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "agent_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
         "name": "kind",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "status",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "error_code",
         "type_info": "Text"
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "error_message",
         "type_info": "Text"
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "started_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "ended_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid"
       ]
     },
@@ -74,6 +83,8 @@
       false,
       true,
       false,
+      true,
+      true,
       true,
       true,
       false,
@@ -85,5 +96,5 @@
       false
     ]
   },
-  "hash": "442a4acbe9511dea57cf4d37b0ef71615b4bc684a251ddc93ba0fc0a76dd14dd"
+  "hash": "22a8d76e0c001b26bc4d380c756b4bf0d36e073c484a0c3c2d8bcd5e7eefcf86"
 }
