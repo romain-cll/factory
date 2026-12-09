@@ -89,6 +89,9 @@ pub struct VerifyCode {
     pub email: String,
     #[validate(length(equal = 6))]
     pub code: String,
+    /// Required when the account is created (signup), ignored afterwards.
+    #[validate(length(min = 3, max = 30))]
+    pub username: Option<String>,
     pub platform: String,
     pub public_key: String,
     pub push_token: Option<String>,

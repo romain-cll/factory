@@ -26,6 +26,8 @@ pub mod codes {
     pub const AUTH_BAD_FORMAT: &str = "auth.bad_format";
     pub const AUTH_TOKEN_INVALID: &str = "auth.token_invalid";
     pub const AUTH_NO_WORKSPACE: &str = "auth.no_workspace";
+    pub const AUTH_USERNAME_INVALID: &str = "auth.username_invalid";
+    pub const AUTH_USERNAME_TAKEN: &str = "auth.username_taken";
     pub const REFRESH_INVALID: &str = "auth.refresh_invalid";
     pub const OTP_TOO_MANY_ATTEMPTS: &str = "auth.otp_too_many_attempts";
     pub const OTP_INVALID: &str = "auth.otp_invalid";

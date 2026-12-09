@@ -14,6 +14,8 @@ impl RootView {
             .w_96()
             .child(AppLabel::new(text::login::email_label()))
             .child(self.email.clone())
+            .child(AppLabel::new(text::login::username_label()))
+            .child(self.username.clone())
             .child(
                 AppButton::new("send-code", text::login::send_code())
                     .primary()

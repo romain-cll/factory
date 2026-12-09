@@ -31,6 +31,12 @@ pub mod nav {
 }
 
 pub mod login {
+    pub fn username_label() -> &'static str {
+        "Username"
+    }
+    pub fn username_placeholder() -> &'static str {
+        "e.g. romain"
+    }
     pub fn email_label() -> &'static str {
         "Sign in — your email"
     }
@@ -326,6 +332,10 @@ pub mod errors {
                 "Session expired, please sign in again."
             }
             codes::AUTH_NO_WORKSPACE => "No workspace for this account.",
+            codes::AUTH_USERNAME_INVALID => {
+                "Username must be 3-30 chars: lowercase letters, digits, _ or -."
+            }
+            codes::AUTH_USERNAME_TAKEN => "This username is already taken.",
             codes::OTP_TOO_MANY_ATTEMPTS => "Too many attempts, request a new code.",
             codes::OTP_INVALID => "Invalid or expired code.",
             codes::EMAIL_SEND_FAILED => "The login email could not be sent.",

@@ -37,6 +37,7 @@ pub struct RootView {
     pub(crate) page: Page,
     pub(crate) sidebar_collapsed: bool,
     pub(crate) email: Entity<AppInput>,
+    pub(crate) username: Entity<AppInput>,
     pub(crate) code: Entity<AppInput>,
     pub(crate) secret_name: Entity<AppInput>,
     pub(crate) secret_value: Entity<AppInput>,
@@ -68,6 +69,7 @@ pub struct RootView {
 
 struct Inputs {
     email: Entity<AppInput>,
+    username: Entity<AppInput>,
     code: Entity<AppInput>,
     secret_name: Entity<AppInput>,
     secret_value: Entity<AppInput>,
@@ -81,6 +83,8 @@ struct Inputs {
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
     Inputs {
         email: cx.new(|cx| AppInput::new(window, cx, text::login::email_placeholder(), false)),
+        username: cx
+            .new(|cx| AppInput::new(window, cx, text::login::username_placeholder(), false)),
         code: cx.new(|cx| AppInput::new(window, cx, text::login::code_placeholder(), false)),
         secret_name: cx.new(|cx| AppInput::new(window, cx, text::keys::name_placeholder(), false)),
         secret_value: cx.new(|cx| AppInput::new(window, cx, text::keys::value_placeholder(), true)),
@@ -105,6 +109,7 @@ fn subscribe_inputs(inputs: &Inputs, cx: &mut Context<RootView>) -> Vec<Subscrip
         };
     vec![
         on_submit(&inputs.email, RootView::send_code),
+        on_submit(&inputs.username, RootView::send_code),
         on_submit(&inputs.code, RootView::verify),
         on_submit(&inputs.secret_name, screens::keys::save_secret),
         on_submit(&inputs.secret_value, screens::keys::save_secret),
@@ -167,6 +172,7 @@ impl RootView {
             page: Page::Home,
             sidebar_collapsed: false,
             email: inputs.email,
+            username: inputs.username,
             code: inputs.code,
             secret_name: inputs.secret_name,
             secret_value: inputs.secret_value,
@@ -318,6 +324,7 @@ impl RootView {
             return;
         }
         let email = Self::input_value(&self.email, cx).trim().to_string();
+        let username = Self::input_value(&self.username, cx).trim().to_string();
         let code = Self::input_value(&self.code, cx).trim().to_string();
         if code.len() != 6 {
             self.set_status(text::login::code_6_digits().to_string(), cx);
@@ -330,7 +337,7 @@ impl RootView {
         let email_spawn = email.clone();
         cx.spawn(async move |this, cx| {
             let outcome = match rt
-                .spawn(async move { api.verify_code(&email_spawn, &code).await })
+                .spawn(async move { api.verify_code(&email_spawn, &code, Some(&username)).await })
                 .await
             {
                 Ok(result) => result,
