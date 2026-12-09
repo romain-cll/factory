@@ -11,7 +11,7 @@ use app_design::{
     AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement, Render,
     Styled, Subscription, Window,
 };
-use shared::error::AppError;
+use shared::error::{codes, AppError};
 use shared::types::{
     Agent, Channel, Message, ProviderInfo, Run, SecretMeta, VerifyCodeResponse, WsCommand, WsEvent,
 };
@@ -274,7 +274,16 @@ impl RootView {
     }
 
     pub(crate) fn set_error(&mut self, err: &AppError, cx: &mut Context<Self>) {
-        if self.api.session_dead() {
+        let code = err.code();
+        let auth_failure = self.api.session_dead()
+            || matches!(
+                code,
+                codes::AUTH_MISSING_HEADER
+                    | codes::AUTH_BAD_FORMAT
+                    | codes::AUTH_TOKEN_INVALID
+                    | codes::REFRESH_INVALID
+            );
+        if auth_failure {
             self.logout(cx);
             return;
         }
