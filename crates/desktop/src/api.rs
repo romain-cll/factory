@@ -148,12 +148,12 @@ impl ApiClient {
         &self,
         email: &str,
         code: &str,
-        username: Option<&str>,
+        unique_username: Option<&str>,
     ) -> AppResult<VerifyCodeResponse> {
         let payload = VerifyCode {
             email: email.to_string(),
             code: code.to_string(),
-            username: username.map(str::to_string),
+            unique_username: unique_username.map(str::to_string),
             platform: "desktop".to_string(),
             public_key: format!("desktop-{}", uuid::Uuid::new_v4()),
             push_token: None,

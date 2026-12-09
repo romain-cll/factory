@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, email, username FROM accounts WHERE email = $1",
+  "query": "SELECT id, email, unique_username FROM accounts WHERE email = $1",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
       },
       {
         "ordinal": 2,
-        "name": "username",
+        "name": "unique_username",
         "type_info": "Text"
       }
     ],
@@ -30,5 +30,5 @@
       false
     ]
   },
-  "hash": "83c94afe0e01ac9fedd2a2dc49cc4450796a041637a23be1e36a49df7d443918"
+  "hash": "4f1c0b94dd430bf11957947839bdd53c105153998c6a5bf62d19629120621a17"
 }
