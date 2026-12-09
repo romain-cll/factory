@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE runs SET status = $3, error_code = $4, error_message = $5, ended_at = CASE WHEN $3 IN ('done', 'failed', 'cancelled') THEN now() ELSE ended_at END\n           WHERE id = $1 AND tenant_id = $2\n           RETURNING id, trace_id, tenant_id, channel_id, agent_id, kind, status, error_code, error_message,\n                     started_at, ended_at, created_at",
+  "query": "INSERT INTO runs (tenant_id, channel_id, thread_root_id, source_message_id, trace_id, kind, agent_id, status, started_at)\n           VALUES ($1, $2, $3, $4, uuidv7(), 'agent', $5, 'running', now())\n           RETURNING id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,\n                     started_at, ended_at, created_at",
   "describe": {
     "columns": [
       {
@@ -25,41 +25,51 @@
       },
       {
         "ordinal": 4,
-        "name": "agent_id",
+        "name": "thread_root_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 5,
+        "name": "source_message_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "agent_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
         "name": "kind",
         "type_info": "Text"
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "status",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "error_code",
         "type_info": "Text"
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "error_message",
         "type_info": "Text"
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "started_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "ended_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -68,15 +78,17 @@
       "Left": [
         "Uuid",
         "Uuid",
-        "Text",
-        "Text",
-        "Text"
+        "Uuid",
+        "Uuid",
+        "Uuid"
       ]
     },
     "nullable": [
       false,
       true,
       false,
+      true,
+      true,
       true,
       true,
       false,
@@ -88,5 +100,5 @@
       false
     ]
   },
-  "hash": "284782596ca4e573de3fdcb7dc2cd3ac4089cc165e272603a5aafc239ef26e0c"
+  "hash": "3d975ad0911394fe427210d724e0da541679a542b4dae4f260b502803bc98d32"
 }

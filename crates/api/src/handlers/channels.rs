@@ -92,7 +92,7 @@ pub async fn list_messages(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let messages = sqlx::query_as!(
         Message,
-        r#"SELECT id, tenant_id, channel_id, thread_root_id, actor_account_id, actor_agent_id,
+        r#"SELECT id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
                   kind, body, external_origin, created_at
            FROM messages
            WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id IS NULL
@@ -131,7 +131,7 @@ pub async fn post_message(
         Message,
         r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
            VALUES ($1, $2, $3, $4, 'text', $5)
-           RETURNING id, tenant_id, channel_id, thread_root_id, actor_account_id, actor_agent_id,
+           RETURNING id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
                      kind, body, external_origin, created_at"#,
         tenant_id,
         channel.id,
@@ -169,6 +169,56 @@ pub async fn post_message(
     Ok(Json(message))
 }
 
+/// Posts a message authored by an agent (e.g. a run's answer) and broadcasts it.
+pub(crate) async fn post_agent_message(
+    state: &AppState,
+    tenant_id: Uuid,
+    channel_id: Uuid,
+    thread_root_id: Option<Uuid>,
+    agent_id: Uuid,
+    run_id: Uuid,
+    body: &str,
+) -> AppResult<Message> {
+    let message = sqlx::query_as!(
+        Message,
+        r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, run_id, actor_agent_id, kind, body)
+           VALUES ($1, $2, $3, $4, $5, 'text', $6)
+           RETURNING id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
+                     kind, body, external_origin, created_at"#,
+        tenant_id,
+        channel_id,
+        thread_root_id,
+        Some(run_id),
+        agent_id,
+        body
+    )
+    .fetch_one(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    sqlx::query!(
+        r#"INSERT INTO events (tenant_id, channel_id, actor_agent_id, category, type, data)
+           VALUES ($1, $2, $3, 'message', 'posted', $4)"#,
+        tenant_id,
+        channel_id,
+        agent_id,
+        serde_json::json!({ "message_id": message.id })
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    ws::push_event(
+        &state.ws_hub,
+        channel_id,
+        &WsEvent::MessageCreated {
+            channel_id,
+            message: message.clone(),
+        },
+    );
+    Ok(message)
+}
+
 /// Extracts `<@agent_id>` mentions, stores them, and wakes each mentioned agent
 /// with a background run on this channel (first workspace key as provider key).
 async fn wake_mentioned_agents(
@@ -200,30 +250,8 @@ async fn wake_mentioned_agents(
             continue;
         };
 
-        match spawn_agent_run(
-            state,
-            tenant_id,
-            agent_id,
-            channel_id,
-            &message.body,
-            key_id,
-        )
-        .await
-        {
-            Ok(run) => {
-                let _ = sqlx::query!(
-                    r#"INSERT INTO mentions (tenant_id, channel_id, message_id, agent_id, run_id)
-                       VALUES ($1, $2, $3, $4, $5)
-                       ON CONFLICT (tenant_id, message_id, agent_id) DO UPDATE SET run_id = EXCLUDED.run_id"#,
-                    tenant_id,
-                    channel_id,
-                    message.id,
-                    agent_id,
-                    run.id
-                )
-                .execute(&state.pool)
-                .await;
-            }
+        match spawn_agent_run(state, tenant_id, agent_id, message, key_id).await {
+            Ok(_run) => {}
             Err(e) => tracing::error!(error = %e, "failed to wake mentioned agent"),
         }
     }

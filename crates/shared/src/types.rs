@@ -166,8 +166,12 @@ pub struct Run {
     pub id: RunId,
     pub trace_id: Option<Uuid>,
     pub tenant_id: TenantId,
-    /// Origin channel, `None` = outside a channel.
+    /// Output channel, `None` = outside a channel.
     pub channel_id: Option<ChannelId>,
+    /// Thread of the run (from the source message), `None` = channel level.
+    pub thread_root_id: Option<Uuid>,
+    /// Message that woke the run (mention), `None` = manual/trigger.
+    pub source_message_id: Option<Uuid>,
     pub agent_id: Option<AgentId>,
     pub kind: String,
     pub status: String,
@@ -220,6 +224,8 @@ pub struct Message {
     pub tenant_id: TenantId,
     pub channel_id: ChannelId,
     pub thread_root_id: Option<Uuid>,
+    /// Producing run, `None` = human author.
+    pub run_id: Option<RunId>,
     pub actor_account_id: Option<AccountId>,
     pub actor_agent_id: Option<AgentId>,
     pub kind: String,

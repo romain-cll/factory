@@ -61,14 +61,12 @@ erDiagram
   CHANNELS |o--o{ RUNS : "started from"
   CHANNELS ||--o{ CHANNEL_MEMBERS : "members"
   CHANNELS ||--o{ MESSAGES : "contains"
-  MESSAGES |o--o{ MESSAGES : "thread"
-  MESSAGES ||--o{ MENTIONS : "mentions"
+  MESSAGES |o--o{ MESSAGES : "flat thread (thread_root_id)"
+  RUNS ||--o{ MESSAGES : "answer posted by"
   ACCOUNTS |o--o{ MESSAGES : "writes"
   AGENTS |o--o{ MESSAGES : "writes"
-  AGENTS ||--o{ MENTIONS : "is mentioned"
   ACCOUNTS |o--o{ CHANNEL_MEMBERS : "member"
   AGENTS |o--o{ CHANNEL_MEMBERS : "member"
-  MENTIONS |o--o| RUNS : "wakes"
   CHANNELS |o--o{ MEMORIES : "channel memory"
   AGENTS |o--o{ MEMORIES : "agent memory"
   RUNS ||--o{ EVENTS : "log"
@@ -162,7 +160,8 @@ erDiagram
   }
   RUNS {
     uuid tenant_id FK
-    uuid channel_id FK "origin channel, empty otherwise"
+    uuid channel_id FK "output channel, the answer is posted here"
+    uuid thread_root_id FK "thread of the run, empty = channel level"
     uuid id PK
     uuid trace_id
     uuid parent_run_id FK
@@ -216,7 +215,8 @@ erDiagram
     uuid tenant_id FK
     uuid id PK
     uuid channel_id FK
-    uuid thread_root_id FK "empty = in the channel"
+    uuid thread_root_id FK "empty = root message (starts a thread)"
+    uuid run_id FK "producing run, empty = human"
     uuid actor_account_id FK
     uuid actor_agent_id FK
     text kind "text, approval_request, approval_response"
@@ -224,13 +224,6 @@ erDiagram
     jsonb payload "action, target, fingerprint"
     bool external_origin
     timestamptz created_at
-  }
-  MENTIONS {
-    uuid tenant_id FK
-    uuid channel_id FK "the message's"
-    uuid message_id FK
-    uuid agent_id FK
-    uuid run_id FK "the wake-up created"
   }
   MEMORIES {
     uuid tenant_id FK
@@ -479,6 +472,8 @@ Same principle as `agents`: a JSON config in the database that is the source of 
 
 Taken from the validated functional architecture (app map, section 8).
 
+- validated Dec 8th **`trace_id` is a correlation label, not a foreign key**: one uuid generated at the root run, copied as-is into every child run (`parent_run_id`) and every `events` row. "Everything that happened for this matter" = `WHERE trace_id = $1`.
+- validated Dec 8th **A run belongs to a thread** (`runs.thread_root_id`, taken from the source message; empty = channel level). Triggers carry **no output config**: they are pure input events. The output channel is chosen by the workflow/mission (the channel where the request was made, or the agent's default channel as fallback). Every run ends by posting an output message in its channel — even a bare "workflow X done" — in the same transaction as `status = 'done'`. `runs.channel_id` becomes NOT NULL once every run has an output channel.
 - validated `triggers` only contains **configured** triggers: schedule, webhook, connector event. A mention in a message, the end of a child workflow or a manual retry start a run directly: the run keeps its source (`trigger_id`, `source_message_id` or `parent_run_id`).
 - validated **Open connectors.** A connector (Gmail, Google Calendar, LinkedIn, X, an MCP server…) is a code module that declares its *events* (inputs) and its *actions* (outputs). The catalog is in code, not in the database: adding a connector = zero migrations.
 - validated `connections`: a connected account (your Google Calendar), connected once, usable as input **and** output. A trigger listens to an event of the connection (`event_key`); an agent calls an action of the same connection as a tool (`action_key`, logged). Nothing is duplicated. Attached to the workspace or to an agent (modified Dec 7th).
@@ -498,8 +493,10 @@ Taken from the validated architecture: Slack-like channels, threads, a mention w
 - validated modified Dec 7th `channels`, three kinds, like Discord: `category` (groups channels), `channel` = the channel you see (#dev, #general), placed in a category; `direct` = a private conversation between two or more members. The UI displays them differently.
 - validated modified Dec 7th **No gateway to manage.** Two agents talk to each other in a common channel or in a direct conversation. No more strict rules between groups: an agent calling another agent goes through a tool, where a control will live if needed.
 - validated modified Dec 7th `channel_members`: accounts and agents (one of the two per row). On a category, they are the default members of its public channels. RLS: you see a channel you are a member of, directly or via its category if it is public.
-- validated `messages`: human or agent author, `thread_root_id` for threads, `external_origin` label. Messages are content, not the log: the log only notes that a message was posted, with its id.
-- validated `mentions`: the text keeps the mention (e.g. `<@id>`, like Slack and Discord), and the server extracts it on write into a separate row. For us a mention wakes an agent: the row links the message to the created run, and is used to filter "my mentions".
+- validated Dec 8th **Threads are flat**: `messages.thread_root_id` self-references the root message; any root message (human or agent, e.g. a daily cron summary) can start a mission, and replies carry `thread_root_id`. A `parent_id` (reply-to-a-specific-message tree) is deferred until the need appears.
+- validated Dec 8th **`messages.kind` is extensible**: `text`, `approval_request`, `approval_response` today; a voice note or any future kind adds a variant here, no migration.
+- validated Dec 8th **LLM content lives only in `messages`**: each agent message carries `run_id` (the producing run; one run can post several messages). `runs` holds state only, `events` audit only (usage, cost, decisions — never content). Messages are content, not the log: the log only notes that a message was posted, with its id.
+- validated Dec 8th **No `mentions` table**: the text keeps the mention (`<@agent_id>`, like Slack and Discord) and the server parses it on write to wake the agent (`runs.source_message_id` records the waking message) and on read to highlight "my mentions". If the load ever needs a materialized mentions index, it is added later as an additive migration and backfilled by parsing `messages.body` — the table is a reconstructible index, never a source of truth.
 - validated `external_items`: raw content received from a connection (mail, page, webhook), readable only by `quarantine` runs. Quarantine writes the typed extract into `extracted` (jsonb, imposed format, validated by the server); only that extract goes to other agents.
 - removed Dec 7th ~~`permissions.accepted_senders`~~: no more boundary between groups, so no more sender allowlist.
 - later `devices` (account, platform, push token) when we do mobile notifications.
