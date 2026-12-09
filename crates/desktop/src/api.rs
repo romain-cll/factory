@@ -13,7 +13,7 @@ use shared::{
     types::{
         Agent, Channel, CreateAgent, CreateMessage, CreateRun, CreateSecret, HealthResponse,
         Message, ProviderInfo, RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse,
-        Run, RunResponse, SecretMeta, VerifyCode, VerifyCodeResponse,
+        Run, RunResponse, SecretMeta, UsernameAvailability, VerifyCode, VerifyCodeResponse,
     },
 };
 use uuid::Uuid;
@@ -159,6 +159,20 @@ impl ApiClient {
             push_token: None,
         };
         self.post_json("/auth/verify-code", &payload).await
+    }
+
+    pub async fn username_available(
+        &self,
+        unique_username: &str,
+    ) -> AppResult<UsernameAvailability> {
+        let resp = self
+            .http
+            .get(format!("{}/auth/username-available", self.base_url))
+            .query(&[("unique_username", unique_username)])
+            .send()
+            .await
+            .map_err(AppError::Http)?;
+        Self::parse(resp).await
     }
 
     pub async fn list_secrets(&self) -> AppResult<Vec<SecretMeta>> {

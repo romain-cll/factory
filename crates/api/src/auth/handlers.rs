@@ -1,14 +1,17 @@
-use axum::{extract::State, Json};
+use axum::{
+    extract::{Query, State},
+    Json,
+};
 use chrono::{Duration, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
     error::{codes, AppError, AppResult},
     types::{
-        RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, VerifyCode,
-        VerifyCodeResponse,
+        RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, UsernameAvailability,
+        VerifyCode, VerifyCodeResponse,
     },
 };
 
@@ -55,25 +58,57 @@ pub async fn verify_code(
     )
     .await?;
 
-    let account = upsert_account(
-        &state.pool,
-        &payload.email,
-        payload.unique_username.as_deref(),
-    )
-    .await?;
+    let existing = find_account(&state.pool, &payload.email).await?;
+    let account = match existing {
+        Some(account) => account,
+        None => match payload.unique_username.as_deref() {
+            None => return Ok(Json(VerifyCodeResponse::SignupRequired)),
+            Some(unique_username) => {
+                create_account(&state.pool, &payload.email, unique_username).await?
+            }
+        },
+    };
+    consume_code(&state.pool, code_row.id).await?;
+
     let workspace_id = ensure_workspace(&state.pool, account.id, &account.unique_username).await?;
     let device_id = create_device(&state.pool, account.id, &payload).await?;
     let refresh_token =
         create_session(&state.pool, account.id, device_id, &state.hash_pepper).await?;
     let access_token = make_jwt(&state.access_secret, account.id, &account.email)?;
 
-    let _ = code_row;
-    Ok(Json(VerifyCodeResponse {
+    Ok(Json(VerifyCodeResponse::Authenticated {
         access_token,
         refresh_token,
         account_id: account.id,
         workspace_id,
     }))
+}
+
+#[derive(Deserialize)]
+pub struct UsernameAvailableQuery {
+    unique_username: String,
+}
+
+pub async fn username_available(
+    State(state): State<AppState>,
+    Query(query): Query<UsernameAvailableQuery>,
+) -> AppResult<Json<UsernameAvailability>> {
+    let lowercase = query.unique_username.to_ascii_lowercase();
+    let valid = validate_unique_username(&lowercase).is_ok();
+    let available = if valid {
+        let taken = sqlx::query_scalar!(
+            r#"SELECT EXISTS(SELECT 1 FROM accounts WHERE unique_username = $1)"#,
+            lowercase
+        )
+        .fetch_one(&state.pool)
+        .await
+        .map_err(AppError::Database)?
+        .unwrap_or(true);
+        !taken
+    } else {
+        false
+    };
+    Ok(Json(UsernameAvailability { valid, available }))
 }
 
 pub async fn refresh(
@@ -163,14 +198,20 @@ async fn check_code(
             "invalid or expired code",
         ));
     }
+    Ok(row)
+}
+
+/// Marks the code as used, only once the account actually exists (login or signup
+/// completed), so the signup step can re-verify the same code with a username.
+async fn consume_code(pool: &sqlx::PgPool, code_id: Uuid) -> AppResult<()> {
     sqlx::query!(
         r#"UPDATE auth_codes SET consumed_at = now() WHERE id = $1"#,
-        row.id
+        code_id
     )
     .execute(pool)
     .await
     .map_err(AppError::Database)?;
-    Ok(row)
+    Ok(())
 }
 
 struct AccountRow {
@@ -196,29 +237,22 @@ fn validate_unique_username(unique_username: &str) -> AppResult<()> {
     }
 }
 
-async fn upsert_account(
-    pool: &sqlx::PgPool,
-    email: &str,
-    unique_username: Option<&str>,
-) -> AppResult<AccountRow> {
-    let existing = sqlx::query_as!(
+async fn find_account(pool: &sqlx::PgPool, email: &str) -> AppResult<Option<AccountRow>> {
+    sqlx::query_as!(
         AccountRow,
         r#"SELECT id, email, unique_username FROM accounts WHERE email = $1"#,
         email
     )
     .fetch_optional(pool)
     .await
-    .map_err(AppError::Database)?;
-    if let Some(row) = existing {
-        return Ok(row);
-    }
-    let unique_username = unique_username.ok_or_else(|| {
-        AppError::coded(
-            codes::AUTH_USERNAME_INVALID,
-            422,
-            "unique_username is required at signup",
-        )
-    })?;
+    .map_err(AppError::Database)
+}
+
+async fn create_account(
+    pool: &sqlx::PgPool,
+    email: &str,
+    unique_username: &str,
+) -> AppResult<AccountRow> {
     let lowercase = unique_username.to_ascii_lowercase();
     validate_unique_username(&lowercase)?;
     sqlx::query_as!(

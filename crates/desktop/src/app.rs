@@ -4,6 +4,7 @@
 //! and every display string comes from `text::*`
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use app_design::{
     div, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent, AppNavItem,
@@ -11,7 +12,9 @@ use app_design::{
     Styled, Subscription, Window,
 };
 use shared::error::AppError;
-use shared::types::{Agent, Channel, Message, ProviderInfo, Run, SecretMeta, WsCommand, WsEvent};
+use shared::types::{
+    Agent, Channel, Message, ProviderInfo, Run, SecretMeta, VerifyCodeResponse, WsCommand, WsEvent,
+};
 use uuid::Uuid;
 
 use crate::api::ApiClient;
@@ -22,11 +25,30 @@ use crate::ws;
 
 const BASE_URL: &str = "http://127.0.0.1:8080";
 
+const RESEND_COUNTDOWN_SECS: u32 = 60;
+const USERNAME_CHECK_DEBOUNCE: Duration = Duration::from_millis(300);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Phase {
     LoginEmail,
     LoginCode,
+    LoginUsername,
     Home,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UsernameCheck {
+    Idle,
+    Checking,
+    Available,
+    Taken,
+    Invalid,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PendingFocus {
+    Digit(usize),
+    Username,
 }
 
 pub struct RootView {
@@ -38,7 +60,12 @@ pub struct RootView {
     pub(crate) sidebar_collapsed: bool,
     pub(crate) email: Entity<AppInput>,
     pub(crate) username: Entity<AppInput>,
-    pub(crate) code: Entity<AppInput>,
+    pub(crate) code_digits: Vec<Entity<AppInput>>,
+    pub(crate) resend_in: u32,
+    pub(crate) resend_generation: u64,
+    pub(crate) username_check: UsernameCheck,
+    pub(crate) username_check_generation: u64,
+    pub(crate) pending_focus: Option<PendingFocus>,
     pub(crate) secret_name: Entity<AppInput>,
     pub(crate) secret_value: Entity<AppInput>,
     pub(crate) prompt: Entity<AppInput>,
@@ -70,7 +97,7 @@ pub struct RootView {
 struct Inputs {
     email: Entity<AppInput>,
     username: Entity<AppInput>,
-    code: Entity<AppInput>,
+    code_digits: Vec<Entity<AppInput>>,
     secret_name: Entity<AppInput>,
     secret_value: Entity<AppInput>,
     prompt: Entity<AppInput>,
@@ -81,11 +108,15 @@ struct Inputs {
 }
 
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
+    let mut code_digits = Vec::with_capacity(6);
+    for _ in 0..6 {
+        code_digits.push(cx.new(|cx| AppInput::new(window, cx, "", false)));
+    }
     Inputs {
         email: cx.new(|cx| AppInput::new(window, cx, text::login::email_placeholder(), false)),
         username: cx
             .new(|cx| AppInput::new(window, cx, text::login::username_placeholder(), false)),
-        code: cx.new(|cx| AppInput::new(window, cx, text::login::code_placeholder(), false)),
+        code_digits,
         secret_name: cx.new(|cx| AppInput::new(window, cx, text::keys::name_placeholder(), false)),
         secret_value: cx.new(|cx| AppInput::new(window, cx, text::keys::value_placeholder(), true)),
         prompt: cx.new(|cx| AppInput::new(window, cx, text::model::prompt_placeholder(), false)),
@@ -107,10 +138,9 @@ fn subscribe_inputs(inputs: &Inputs, cx: &mut Context<RootView>) -> Vec<Subscrip
                 }
             })
         };
-    vec![
+    let mut subs = vec![
         on_submit(&inputs.email, RootView::send_code),
-        on_submit(&inputs.username, RootView::send_code),
-        on_submit(&inputs.code, RootView::verify),
+        on_submit(&inputs.username, RootView::submit_username),
         on_submit(&inputs.secret_name, screens::keys::save_secret),
         on_submit(&inputs.secret_value, screens::keys::save_secret),
         on_submit(&inputs.prompt, screens::model::call_model),
@@ -128,7 +158,22 @@ fn subscribe_inputs(inputs: &Inputs, cx: &mut Context<RootView>) -> Vec<Subscrip
                 screens::channels::send_message(this, cx);
             }
         }),
-    ]
+        cx.subscribe(&inputs.username, |this, _input, event, cx| {
+            if matches!(event, AppInputEvent::Change) {
+                this.on_username_change(cx);
+            }
+        }),
+    ];
+    for (i, digit) in inputs.code_digits.iter().enumerate() {
+        subs.push(cx.subscribe(digit, move |this, _input, event, cx| {
+            if matches!(event, AppInputEvent::Change) {
+                this.on_digit_change(i, cx);
+            } else if matches!(event, AppInputEvent::Submit) {
+                this.verify(cx);
+            }
+        }));
+    }
+    subs
 }
 
 fn spawn_health(api: &ApiClient, rt: &Arc<tokio::runtime::Runtime>, cx: &mut Context<RootView>) {
@@ -173,7 +218,12 @@ impl RootView {
             sidebar_collapsed: false,
             email: inputs.email,
             username: inputs.username,
-            code: inputs.code,
+            code_digits: inputs.code_digits,
+            resend_in: 0,
+            resend_generation: 0,
+            username_check: UsernameCheck::Idle,
+            username_check_generation: 0,
+            pending_focus: None,
             secret_name: inputs.secret_name,
             secret_value: inputs.secret_value,
             prompt: inputs.prompt,
@@ -310,6 +360,7 @@ impl RootView {
                     Ok(message) => {
                         this.status = message;
                         this.phase = Phase::LoginCode;
+                        this.start_resend_countdown(cx);
                     }
                     Err(e) => this.set_error(&e, cx),
                 }
@@ -319,17 +370,189 @@ impl RootView {
         .detach();
     }
 
+    fn start_resend_countdown(&mut self, cx: &mut Context<Self>) {
+        self.resend_in = RESEND_COUNTDOWN_SECS;
+        self.resend_generation += 1;
+        let generation = self.resend_generation;
+        let rt = self.rt.clone();
+        cx.spawn(async move |this, cx| loop {
+            if rt
+                .spawn(tokio::time::sleep(Duration::from_secs(1)))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            let keep_going = this
+                .update(cx, |this, cx| {
+                    if this.resend_generation != generation || this.phase != Phase::LoginCode {
+                        return false;
+                    }
+                    this.resend_in = this.resend_in.saturating_sub(1);
+                    cx.notify();
+                    this.resend_in > 0
+                })
+                .unwrap_or(false);
+            if !keep_going {
+                return;
+            }
+        })
+        .detach();
+    }
+
+    pub(crate) fn resend_code(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.resend_in > 0 || self.phase != Phase::LoginCode {
+            return;
+        }
+        self.busy = true;
+        self.set_status(text::login::sending_code().to_string(), cx);
+        let email = Self::input_value(&self.email, cx).trim().to_string();
+        let api = self.api.clone();
+        let rt = self.rt.clone();
+        cx.spawn(async move |this, cx| {
+            let outcome = match rt
+                .spawn(async move { api.request_code(&email).await })
+                .await
+            {
+                Ok(result) => result.map(|_| text::login::code_sent().to_string()),
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                match outcome {
+                    Ok(message) => {
+                        this.status = message;
+                        this.start_resend_countdown(cx);
+                    }
+                    Err(e) => this.set_error(&e, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn back(&mut self, cx: &mut Context<Self>) {
+        match self.phase {
+            Phase::LoginCode => {
+                self.phase = Phase::LoginEmail;
+                self.resend_generation += 1;
+                self.resend_in = 0;
+            }
+            Phase::LoginUsername => self.phase = Phase::LoginCode,
+            Phase::LoginEmail | Phase::Home => {}
+        }
+        cx.notify();
+    }
+
+    fn assembled_code(&self, cx: &App) -> String {
+        let raw: String = self
+            .code_digits
+            .iter()
+            .map(|d| d.read(cx).value(cx).to_string())
+            .collect();
+        raw.chars().filter(char::is_ascii_digit).take(6).collect()
+    }
+
+    fn on_digit_change(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.phase != Phase::LoginCode {
+            return;
+        }
+        let value = Self::input_value(&self.code_digits[index], cx);
+        if value.is_empty() {
+            if index > 0 {
+                self.pending_focus = Some(PendingFocus::Digit(index - 1));
+                cx.notify();
+            }
+            return;
+        }
+        if index < 5 {
+            self.pending_focus = Some(PendingFocus::Digit(index + 1));
+            cx.notify();
+        }
+        if self.assembled_code(cx).len() == 6 {
+            self.verify(cx);
+        }
+    }
+
+    fn on_username_change(&mut self, cx: &mut Context<Self>) {
+        if self.phase != Phase::LoginUsername {
+            return;
+        }
+        let value = Self::input_value(&self.username, cx)
+            .trim()
+            .to_ascii_lowercase();
+        if value.is_empty() {
+            self.username_check = UsernameCheck::Idle;
+            cx.notify();
+            return;
+        }
+        self.username_check = UsernameCheck::Checking;
+        self.username_check_generation += 1;
+        let generation = self.username_check_generation;
+        let api = self.api.clone();
+        let rt = self.rt.clone();
+        cx.spawn(async move |this, cx| {
+            if rt
+                .spawn(tokio::time::sleep(USERNAME_CHECK_DEBOUNCE))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            let outcome = match rt
+                .spawn({
+                    let api = api.clone();
+                    let value = value.clone();
+                    async move { api.username_available(&value).await }
+                })
+                .await
+            {
+                Ok(result) => result,
+                Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                if this.username_check_generation != generation {
+                    return;
+                }
+                this.username_check = match outcome {
+                    Ok(a) if a.valid && a.available => UsernameCheck::Available,
+                    Ok(a) if a.valid => UsernameCheck::Taken,
+                    Ok(_) => UsernameCheck::Invalid,
+                    Err(_) => UsernameCheck::Idle,
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn submit_username(&mut self, cx: &mut Context<Self>) {
+        if self.phase == Phase::LoginUsername {
+            self.verify(cx);
+        }
+    }
+
     pub(crate) fn verify(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         let email = Self::input_value(&self.email, cx).trim().to_string();
-        let username = Self::input_value(&self.username, cx).trim().to_string();
-        let code = Self::input_value(&self.code, cx).trim().to_string();
+        let code = self.assembled_code(cx);
         if code.len() != 6 {
             self.set_status(text::login::code_6_digits().to_string(), cx);
             return;
         }
+        let unique_username = if self.phase == Phase::LoginUsername {
+            let value = Self::input_value(&self.username, cx).trim().to_string();
+            if value.is_empty() {
+                self.set_status(text::login::username_label().to_string(), cx);
+                return;
+            }
+            Some(value)
+        } else {
+            None
+        };
         self.busy = true;
         self.set_status(text::login::verifying().to_string(), cx);
         let api = self.api.clone();
@@ -337,7 +560,10 @@ impl RootView {
         let email_spawn = email.clone();
         cx.spawn(async move |this, cx| {
             let outcome = match rt
-                .spawn(async move { api.verify_code(&email_spawn, &code, Some(&username)).await })
+                .spawn(async move {
+                    api.verify_code(&email_spawn, &code, unique_username.as_deref())
+                        .await
+                })
                 .await
             {
                 Ok(result) => result,
@@ -346,13 +572,23 @@ impl RootView {
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match outcome {
-                    Ok(resp) => {
+                    Ok(VerifyCodeResponse::SignupRequired) => {
+                        this.phase = Phase::LoginUsername;
+                        this.username_check = UsernameCheck::Idle;
+                        this.pending_focus = Some(PendingFocus::Username);
+                    }
+                    Ok(VerifyCodeResponse::Authenticated {
+                        access_token,
+                        refresh_token,
+                        account_id,
+                        workspace_id,
+                    }) => {
                         let session = Session {
                             email: email.clone(),
-                            access_token: resp.access_token,
-                            refresh_token: resp.refresh_token,
-                            account_id: resp.account_id,
-                            workspace_id: resp.workspace_id,
+                            access_token,
+                            refresh_token,
+                            account_id,
+                            workspace_id,
                         };
                         if let Err(e) = session::save(&session) {
                             tracing::warn!(error = %e, "session not saved");
@@ -481,14 +717,26 @@ impl RootView {
 
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.pending_focus.take() {
+            Some(PendingFocus::Digit(index)) => {
+                if let Some(digit) = self.code_digits.get(index) {
+                    digit.update(cx, |input, cx| input.focus(window, cx));
+                }
+            }
+            Some(PendingFocus::Username) => {
+                self.username
+                    .update(cx, |input, cx| input.focus(window, cx));
+            }
+            None => {}
+        }
         if self.phase == Phase::Home && !self.provider_select_filled && !self.providers.is_empty() {
             let labels = self.providers.iter().map(|p| p.name.clone()).collect();
             self.provider_select.set_items(labels, window, cx);
             self.provider_select_filled = true;
         }
         match self.phase {
-            Phase::LoginEmail | Phase::LoginCode => {
-                screens::login::render(self, cx).into_any_element()
+            Phase::LoginEmail | Phase::LoginCode | Phase::LoginUsername => {
+                screens::login::render(self, window.focused(cx).as_ref(), cx).into_any_element()
             }
             Phase::Home => self.render_shell(cx).into_any_element(),
         }

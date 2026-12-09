@@ -19,6 +19,10 @@ pub enum AppIconName {
     KeyRound,
     PanelLeftClose,
     PanelLeftOpen,
+    Logo,
+    ArrowLeft,
+    Check,
+    X,
 }
 
 impl AppIconName {
@@ -31,6 +35,10 @@ impl AppIconName {
             AppIconName::KeyRound => IconName::KeyRound,
             AppIconName::PanelLeftClose => IconName::PanelLeftClose,
             AppIconName::PanelLeftOpen => IconName::PanelLeftOpen,
+            AppIconName::Logo => IconName::ChartColumn,
+            AppIconName::ArrowLeft => IconName::ArrowLeft,
+            AppIconName::Check => IconName::Check,
+            AppIconName::X => IconName::X,
         }
     }
 }
