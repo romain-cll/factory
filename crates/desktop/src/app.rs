@@ -274,6 +274,10 @@ impl RootView {
     }
 
     pub(crate) fn set_error(&mut self, err: &AppError, cx: &mut Context<Self>) {
+        if self.api.session_dead() {
+            self.logout(cx);
+            return;
+        }
         self.status = text::errors::display(err);
         cx.notify();
     }
@@ -300,7 +304,11 @@ impl RootView {
             let Ok((cmd_tx, mut ev_rx)) = init_rx.await else {
                 return;
             };
-            let _ = this.update(cx, |this, _cx| {
+            let _ = this.update(cx, |this, cx| {
+                if this.api.session_dead() {
+                    this.logout(cx);
+                    return;
+                }
                 this.ws_cmd = Some(cmd_tx);
                 if let Some(channel_id) = this.selected_channel {
                     if let Some(cmd) = &this.ws_cmd {
