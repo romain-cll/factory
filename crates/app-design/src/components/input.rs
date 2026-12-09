@@ -18,6 +18,7 @@ impl EventEmitter<AppInputEvent> for AppInput {}
 pub struct AppInput {
     state: Entity<InputState>,
     masked: bool,
+    borderless: bool,
     _subscription: Subscription,
 }
 
@@ -44,8 +45,18 @@ impl AppInput {
         Self {
             state,
             masked,
+            borderless: false,
             _subscription: subscription,
         }
+    }
+
+    /// Removes the input's own border and focus ring, so a wrapping container
+    /// can draw a single outline around the whole composite (used for the OTP
+    /// cells and the username field with its "@" prefix and availability badge).
+    #[must_use]
+    pub fn borderless(mut self) -> Self {
+        self.borderless = true;
+        self
     }
 
     #[must_use]
@@ -76,6 +87,11 @@ impl AppInput {
 impl Render for AppInput {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let input = Input::new(&self.state);
+        let input = if self.borderless {
+            input.bordered(false).focus_bordered(false)
+        } else {
+            input
+        };
         if self.masked {
             input.mask_toggle().into_any_element()
         } else {
