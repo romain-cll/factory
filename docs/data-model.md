@@ -76,7 +76,7 @@ erDiagram
   ACCOUNTS {
     uuid id PK
     text email UK
-    text username UK "handle, required at signup"
+    text unique_username UK "unique handle, required at signup"
     text name
     timestamptz archived_at
   }
@@ -306,7 +306,7 @@ A person. The only table without `tenant_id`, since an account can belong to sev
 | --- | --- | --- |
 | id | uuid | Primary key |
 | email | text | Unique, used to log in |
-| username | text | Unique handle, required at signup, 3-30 chars lowercase/digits/_/- |
+| unique_username | text | Unique handle (UC), required at signup, 3-30 chars lowercase/digits/_/-. Mentions use the stable `id` (`<@uuid>`), not this handle |
 | name | text | Display name |
 | archived_at | timestamptz | Account closed, its traces remain |
 

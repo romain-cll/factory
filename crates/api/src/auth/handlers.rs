@@ -55,8 +55,13 @@ pub async fn verify_code(
     )
     .await?;
 
-    let account = upsert_account(&state.pool, &payload.email, payload.username.as_deref()).await?;
-    let workspace_id = ensure_workspace(&state.pool, account.id, &account.username).await?;
+    let account = upsert_account(
+        &state.pool,
+        &payload.email,
+        payload.unique_username.as_deref(),
+    )
+    .await?;
+    let workspace_id = ensure_workspace(&state.pool, account.id, &account.unique_username).await?;
     let device_id = create_device(&state.pool, account.id, &payload).await?;
     let refresh_token =
         create_session(&state.pool, account.id, device_id, &state.hash_pepper).await?;
@@ -171,13 +176,13 @@ async fn check_code(
 struct AccountRow {
     id: Uuid,
     email: String,
-    username: String,
+    unique_username: String,
 }
 
-fn validate_username(username: &str) -> AppResult<()> {
-    let valid = username.len() >= 3
-        && username.len() <= 30
-        && username
+fn validate_unique_username(unique_username: &str) -> AppResult<()> {
+    let valid = unique_username.len() >= 3
+        && unique_username.len() <= 30
+        && unique_username
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
     if valid {
@@ -186,7 +191,7 @@ fn validate_username(username: &str) -> AppResult<()> {
         Err(AppError::coded(
             codes::AUTH_USERNAME_INVALID,
             422,
-            "username must be 3-30 chars, lowercase letters, digits, _ or -",
+            "unique_username must be 3-30 chars, lowercase letters, digits, _ or -",
         ))
     }
 }
@@ -194,11 +199,11 @@ fn validate_username(username: &str) -> AppResult<()> {
 async fn upsert_account(
     pool: &sqlx::PgPool,
     email: &str,
-    username: Option<&str>,
+    unique_username: Option<&str>,
 ) -> AppResult<AccountRow> {
     let existing = sqlx::query_as!(
         AccountRow,
-        r#"SELECT id, email, username FROM accounts WHERE email = $1"#,
+        r#"SELECT id, email, unique_username FROM accounts WHERE email = $1"#,
         email
     )
     .fetch_optional(pool)
@@ -207,19 +212,19 @@ async fn upsert_account(
     if let Some(row) = existing {
         return Ok(row);
     }
-    let username = username.ok_or_else(|| {
+    let unique_username = unique_username.ok_or_else(|| {
         AppError::coded(
             codes::AUTH_USERNAME_INVALID,
             422,
-            "username is required at signup",
+            "unique_username is required at signup",
         )
     })?;
-    let lowercase = username.to_ascii_lowercase();
-    validate_username(&lowercase)?;
+    let lowercase = unique_username.to_ascii_lowercase();
+    validate_unique_username(&lowercase)?;
     sqlx::query_as!(
         AccountRow,
-        r#"INSERT INTO accounts (email, name, username) VALUES ($1, $2, $3)
-           RETURNING id, email, username"#,
+        r#"INSERT INTO accounts (email, name, unique_username) VALUES ($1, $2, $3)
+           RETURNING id, email, unique_username"#,
         email,
         email,
         lowercase
@@ -230,7 +235,7 @@ async fn upsert_account(
         sqlx::Error::Database(db_err) if db_err.is_unique_violation() => AppError::coded(
             codes::AUTH_USERNAME_TAKEN,
             409,
-            format!("username {lowercase} is already taken"),
+            format!("unique_username {lowercase} is already taken"),
         ),
         other => AppError::Database(other),
     })
@@ -261,7 +266,7 @@ async fn seed_default_channels(pool: &sqlx::PgPool, tenant_id: Uuid) -> AppResul
 async fn ensure_workspace(
     pool: &sqlx::PgPool,
     account_id: Uuid,
-    username: &str,
+    unique_username: &str,
 ) -> AppResult<Uuid> {
     let existing = sqlx::query_scalar!(
         r#"SELECT tenant_id FROM workspace_members WHERE account_id = $1 AND archived_at IS NULL LIMIT 1"#,
@@ -275,7 +280,7 @@ async fn ensure_workspace(
     }
     let ws = sqlx::query_scalar!(
         r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#,
-        format!("{username}'s workspace")
+        format!("{unique_username}'s workspace")
     )
     .fetch_one(pool)
     .await
