@@ -97,12 +97,26 @@ pub struct VerifyCode {
     pub push_token: Option<String>,
 }
 
+/// OTP verification result: either the session tokens (existing account), or a
+/// request to pick a `unique_username` first (first login = signup). The OTP code
+/// is only consumed once the account exists, so the signup step can re-verify.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VerifyCodeResponse {
-    pub access_token: String,
-    pub refresh_token: String,
-    pub account_id: AccountId,
-    pub workspace_id: TenantId,
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum VerifyCodeResponse {
+    Authenticated {
+        access_token: String,
+        refresh_token: String,
+        account_id: AccountId,
+        workspace_id: TenantId,
+    },
+    SignupRequired,
+}
+
+/// Live availability of a `unique_username` handle, for the signup form badge.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UsernameAvailability {
+    pub valid: bool,
+    pub available: bool,
 }
 
 /// Exchanges a refresh token (valid 30 days, stored hashed server-side) for a new

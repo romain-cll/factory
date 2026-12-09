@@ -31,29 +31,56 @@ pub mod nav {
 }
 
 pub mod login {
+    pub fn title() -> &'static str {
+        "Sign in to Factory"
+    }
+    pub fn subtitle() -> &'static str {
+        "We email you a code, no password."
+    }
+    pub fn continue_button() -> &'static str {
+        "Continue"
+    }
+    pub fn back() -> &'static str {
+        "Back"
+    }
+    pub fn check_email_title() -> &'static str {
+        "Check your email"
+    }
+    pub fn code_sent_to(email: &str) -> String {
+        format!("Code sent to {email}")
+    }
+    pub fn resend_in(secs: u32) -> String {
+        format!("Didn't get it? Resend in 0:{secs:02}")
+    }
+    pub fn resend_now() -> &'static str {
+        "Didn't get it? Resend"
+    }
+    pub fn choose_username_title() -> &'static str {
+        "Choose a username"
+    }
+    pub fn choose_username_subtitle() -> &'static str {
+        "This is the name your agents will use."
+    }
+    pub fn create_account() -> &'static str {
+        "Create my account"
+    }
     pub fn username_label() -> &'static str {
         "Username"
     }
     pub fn username_placeholder() -> &'static str {
         "e.g. romain"
     }
-    pub fn email_label() -> &'static str {
-        "Sign in — your email"
+    pub fn username_available() -> &'static str {
+        "available"
     }
-    pub fn code_label() -> &'static str {
-        "Sign in — 6-digit code"
+    pub fn username_taken() -> &'static str {
+        "already taken"
     }
-    pub fn send_code() -> &'static str {
-        "Send code"
-    }
-    pub fn sign_in() -> &'static str {
-        "Sign in"
+    pub fn username_invalid() -> &'static str {
+        "3-30 chars: lowercase letters, digits, _ or -"
     }
     pub fn email_placeholder() -> &'static str {
         "you@example.com"
-    }
-    pub fn code_placeholder() -> &'static str {
-        "6-digit code"
     }
     pub fn enter_email() -> &'static str {
         "Enter your email."
@@ -76,6 +103,14 @@ pub mod login {
     pub fn session_save_failed() -> &'static str {
         "Could not save the session on disk."
     }
+    pub fn terms_link() -> &'static str {
+        "Terms of Service"
+    }
+    pub fn privacy_link() -> &'static str {
+        "Privacy Policy"
+    }
+    pub const TERMS_URL: &str = "https://factory.ts.net/terms";
+    pub const PRIVACY_URL: &str = "https://factory.ts.net/privacy";
 }
 
 pub mod home {

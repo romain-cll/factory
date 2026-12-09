@@ -40,6 +40,7 @@ pub fn router(
         .route("/auth/request-code", post(auth::request_code))
         .route("/auth/verify-code", post(auth::verify_code))
         .route("/auth/refresh", post(auth::refresh))
+        .route("/auth/username-available", get(auth::username_available))
         .with_state(state.clone());
 
     let api_open = Router::new()
