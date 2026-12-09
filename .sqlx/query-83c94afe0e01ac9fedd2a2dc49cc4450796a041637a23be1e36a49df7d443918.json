@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO accounts (email, name) VALUES ($1, $2)\n           ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email\n           RETURNING id, email",
+  "query": "SELECT id, email, username FROM accounts WHERE email = $1",
   "describe": {
     "columns": [
       {
@@ -12,18 +12,23 @@
         "ordinal": 1,
         "name": "email",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "username",
+        "type_info": "Text"
       }
     ],
     "parameters": {
       "Left": [
-        "Text",
         "Text"
       ]
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "3e8edcca207ee8444be352a709c6d4d6770ac6c129856d2a3eeddaa661184487"
+  "hash": "83c94afe0e01ac9fedd2a2dc49cc4450796a041637a23be1e36a49df7d443918"
 }

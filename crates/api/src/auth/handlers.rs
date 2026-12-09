@@ -55,8 +55,8 @@ pub async fn verify_code(
     )
     .await?;
 
-    let account = upsert_account(&state.pool, &payload.email).await?;
-    let workspace_id = ensure_workspace(&state.pool, account.id, &payload.email).await?;
+    let account = upsert_account(&state.pool, &payload.email, payload.username.as_deref()).await?;
+    let workspace_id = ensure_workspace(&state.pool, account.id, &account.username).await?;
     let device_id = create_device(&state.pool, account.id, &payload).await?;
     let refresh_token =
         create_session(&state.pool, account.id, device_id, &state.hash_pepper).await?;
@@ -171,23 +171,98 @@ async fn check_code(
 struct AccountRow {
     id: Uuid,
     email: String,
+    username: String,
 }
 
-async fn upsert_account(pool: &sqlx::PgPool, email: &str) -> AppResult<AccountRow> {
+fn validate_username(username: &str) -> AppResult<()> {
+    let valid = username.len() >= 3
+        && username.len() <= 30
+        && username
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    if valid {
+        Ok(())
+    } else {
+        Err(AppError::coded(
+            codes::AUTH_USERNAME_INVALID,
+            422,
+            "username must be 3-30 chars, lowercase letters, digits, _ or -",
+        ))
+    }
+}
+
+async fn upsert_account(
+    pool: &sqlx::PgPool,
+    email: &str,
+    username: Option<&str>,
+) -> AppResult<AccountRow> {
+    let existing = sqlx::query_as!(
+        AccountRow,
+        r#"SELECT id, email, username FROM accounts WHERE email = $1"#,
+        email
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(AppError::Database)?;
+    if let Some(row) = existing {
+        return Ok(row);
+    }
+    let username = username.ok_or_else(|| {
+        AppError::coded(
+            codes::AUTH_USERNAME_INVALID,
+            422,
+            "username is required at signup",
+        )
+    })?;
+    let lowercase = username.to_ascii_lowercase();
+    validate_username(&lowercase)?;
     sqlx::query_as!(
         AccountRow,
-        r#"INSERT INTO accounts (email, name) VALUES ($1, $2)
-           ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
-           RETURNING id, email"#,
+        r#"INSERT INTO accounts (email, name, username) VALUES ($1, $2, $3)
+           RETURNING id, email, username"#,
         email,
-        email
+        email,
+        lowercase
     )
     .fetch_one(pool)
     .await
-    .map_err(AppError::Database)
+    .map_err(|e| match e {
+        sqlx::Error::Database(db_err) if db_err.is_unique_violation() => AppError::coded(
+            codes::AUTH_USERNAME_TAKEN,
+            409,
+            format!("username {lowercase} is already taken"),
+        ),
+        other => AppError::Database(other),
+    })
 }
 
-async fn ensure_workspace(pool: &sqlx::PgPool, account_id: Uuid, email: &str) -> AppResult<Uuid> {
+/// First-run seed: a "General" category with a #general channel, so the app is
+/// never empty after signup.
+async fn seed_default_channels(pool: &sqlx::PgPool, tenant_id: Uuid) -> AppResult<()> {
+    let category = sqlx::query_scalar!(
+        r#"INSERT INTO channels (tenant_id, kind, name) VALUES ($1, 'category', 'General') RETURNING id"#,
+        tenant_id
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::Database)?;
+    let channel = sqlx::query_scalar!(
+        r#"INSERT INTO channels (tenant_id, kind, parent_id, name) VALUES ($1, 'channel', $2, 'general') RETURNING id"#,
+        tenant_id,
+        category
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::Database)?;
+    let _ = channel;
+    Ok(())
+}
+
+async fn ensure_workspace(
+    pool: &sqlx::PgPool,
+    account_id: Uuid,
+    username: &str,
+) -> AppResult<Uuid> {
     let existing = sqlx::query_scalar!(
         r#"SELECT tenant_id FROM workspace_members WHERE account_id = $1 AND archived_at IS NULL LIMIT 1"#,
         account_id
@@ -200,11 +275,12 @@ async fn ensure_workspace(pool: &sqlx::PgPool, account_id: Uuid, email: &str) ->
     }
     let ws = sqlx::query_scalar!(
         r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#,
-        format!("{email}'s workspace")
+        format!("{username}'s workspace")
     )
     .fetch_one(pool)
     .await
     .map_err(AppError::Database)?;
+    seed_default_channels(pool, ws).await?;
     sqlx::query!(
         r#"INSERT INTO workspace_members (tenant_id, account_id, role) VALUES ($1, $2, 'owner')
            ON CONFLICT (tenant_id, account_id) DO NOTHING"#,
