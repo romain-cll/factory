@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{de::DeserializeOwned, Serialize};
 
 use shared::{
-    error::{AppError, AppResult},
+    error::{codes, AppError, AppResult},
     jwt,
     model::{ChatResponse, ModelCallRequest},
     types::{
@@ -35,6 +35,7 @@ pub struct ApiClient {
     token_exp: Arc<RwLock<Option<i64>>>,
     refresh_token: Arc<RwLock<Option<String>>>,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
+    session_dead: Arc<RwLock<bool>>,
 }
 
 impl ApiClient {
@@ -46,11 +47,15 @@ impl ApiClient {
             token_exp: Arc::new(RwLock::new(None)),
             refresh_token: Arc::new(RwLock::new(None)),
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
+            session_dead: Arc::new(RwLock::new(false)),
         }
     }
 
     pub fn set_session(&mut self, access_token: Option<String>, refresh_token: Option<String>) {
         let exp = access_token.as_deref().and_then(jwt::decode_exp);
+        if let Ok(mut dead) = self.session_dead.write() {
+            *dead = false;
+        }
         if let Ok(mut guard) = self.token.write() {
             *guard = access_token;
         }
@@ -64,6 +69,27 @@ impl ApiClient {
 
     pub fn access_token(&self) -> Option<String> {
         self.current_token()
+    }
+
+    /// True once the server rejected the refresh token: the session is over and
+    /// the UI must go back to the login screen.
+    pub fn session_dead(&self) -> bool {
+        self.session_dead.read().is_ok_and(|dead| *dead)
+    }
+
+    fn mark_session_dead(&self) {
+        if let Ok(mut dead) = self.session_dead.write() {
+            *dead = true;
+        }
+        if let Ok(mut guard) = self.token.write() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.token_exp.write() {
+            *guard = None;
+        }
+        if let Ok(mut guard) = self.refresh_token.write() {
+            *guard = None;
+        }
     }
 
     pub fn base_url(&self) -> &str {
@@ -117,9 +143,18 @@ impl ApiClient {
             .ok()
             .and_then(|guard| guard.clone())
             .ok_or_else(|| AppError::Unauthorized("no refresh token".to_string()))?;
-        let resp: RefreshResponse = self
+        let result: AppResult<RefreshResponse> = self
             .post_public("/auth/refresh", &RefreshRequest { refresh_token })
-            .await?;
+            .await;
+        let resp = match result {
+            Ok(resp) => resp,
+            Err(e) => {
+                if e.code() == codes::REFRESH_INVALID {
+                    self.mark_session_dead();
+                }
+                return Err(e);
+            }
+        };
         let exp = jwt::decode_exp(&resp.access_token);
         if let Ok(mut guard) = self.token.write() {
             *guard = Some(resp.access_token);
@@ -317,6 +352,9 @@ impl ApiClient {
     {
         if self.current_token().is_some() {
             if let Err(e) = self.ensure_fresh_token().await {
+                if self.session_dead() {
+                    return Err(e);
+                }
                 tracing::warn!(
                     error = %e,
                     "proactive refresh failed, sending the request with the old token"
