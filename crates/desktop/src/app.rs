@@ -394,7 +394,7 @@ impl RootView {
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| loop {
             if rt
-                .spawn(tokio::time::sleep(Duration::from_secs(1)))
+                .spawn(async move { tokio::time::sleep(Duration::from_secs(1)).await })
                 .await
                 .is_err()
             {
@@ -511,7 +511,7 @@ impl RootView {
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
             if rt
-                .spawn(tokio::time::sleep(USERNAME_CHECK_DEBOUNCE))
+                .spawn(async move { tokio::time::sleep(USERNAME_CHECK_DEBOUNCE).await })
                 .await
                 .is_err()
             {
