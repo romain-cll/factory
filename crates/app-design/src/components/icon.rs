@@ -24,6 +24,7 @@ pub enum AppIconName {
     Check,
     X,
     Folder,
+    ChevronsUpDown,
 }
 
 impl AppIconName {
@@ -41,6 +42,7 @@ impl AppIconName {
             AppIconName::Check => IconName::Check,
             AppIconName::X => IconName::X,
             AppIconName::Folder => IconName::Folder,
+            AppIconName::ChevronsUpDown => IconName::ChevronsUpDown,
         }
     }
 

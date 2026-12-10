@@ -8,13 +8,19 @@
 //! `click_to_toggle` is a collapsible category row (it never navigates, it only
 //! opens/closes its submenu).
 
+use std::rc::Rc;
+
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::sidebar::{
     Sidebar as KitSidebar, SidebarGroup as KitSidebarGroup, SidebarHeader as KitSidebarHeader,
     SidebarMenu as KitSidebarMenu, SidebarMenuItem as KitSidebarMenuItem,
     SidebarToggleButton as KitSidebarToggleButton,
 };
 use gpui_kit::component::Icon;
-use gpui_kit::{App, ElementId, IntoElement, RenderOnce, Styled, Window};
+use gpui_kit::{
+    App, ClickEvent, ElementId, IntoElement, ParentElement, RenderOnce, SharedString, Styled,
+    Window,
+};
 
 use crate::components::icon::AppIconName;
 use crate::tokens::tokens;
@@ -25,10 +31,85 @@ pub type AppSidebarMenuItem = KitSidebarMenuItem;
 pub type AppSidebarMenu = KitSidebarMenu;
 /// A labeled section of the sidebar containing menus.
 pub type AppSidebarGroup = KitSidebarGroup<AppSidebarMenu>;
-/// The sidebar header container (workspace selector, toggle).
-pub type AppSidebarHeader = KitSidebarHeader;
 /// The collapse/expand button.
 pub type AppSidebarToggle = KitSidebarToggleButton;
+
+type MenuItemHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+struct HeaderMenuItem {
+    label: SharedString,
+    checked: bool,
+    handler: MenuItemHandler,
+}
+
+/// The sidebar header container: content children plus an optional dropdown
+/// menu (the doc's "interactive header with popup menu" pattern — the whole
+/// header is the trigger). Menu items are plain labels + handlers, never
+/// gpui-kit menu types.
+#[derive(IntoElement)]
+pub struct AppSidebarHeader {
+    inner: KitSidebarHeader,
+    menu_items: Vec<HeaderMenuItem>,
+}
+
+impl AppSidebarHeader {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            inner: KitSidebarHeader::new(),
+            menu_items: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn child(mut self, child: impl IntoElement) -> Self {
+        self.inner = self.inner.child(child);
+        self
+    }
+
+    /// Adds a dropdown menu to the header, opened by clicking anywhere on it.
+    #[must_use]
+    pub fn menu_item(
+        mut self,
+        label: impl Into<SharedString>,
+        checked: bool,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.menu_items.push(HeaderMenuItem {
+            label: label.into(),
+            checked,
+            handler: Rc::new(handler),
+        });
+        self
+    }
+}
+
+impl Default for AppSidebarHeader {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RenderOnce for AppSidebarHeader {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let items = self.menu_items;
+        self.inner.dropdown_menu(move |menu, _window, _cx| {
+            let mut menu = menu;
+            for item in &items {
+                let handler = item.handler.clone();
+                let mut menu_item =
+                    PopupMenuItem::new(item.label.clone()).on_click(move |event, window, cx| {
+                        handler(event, window, cx);
+                    });
+                if item.checked {
+                    menu_item = menu_item.checked(true);
+                }
+                menu = menu.item(menu_item);
+            }
+            menu
+        })
+    }
+}
 
 /// The gpui-kit `Icon` for a menu item, from the typed app icon set.
 #[must_use]

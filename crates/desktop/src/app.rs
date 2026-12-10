@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_design::{
-    div, sidebar_icon, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent,
-    AppMenu, AppOtpEvent, AppOtpInput, AppSelectState, AppShell, AppSidebar, AppSidebarGroup,
+    div, rem, sidebar_icon, tokens, AnyElement, App, AppContext, AppIcon, AppIconName, AppInput,
+    AppInputEvent, AppOtpEvent, AppOtpInput, AppSelectState, AppShell, AppSidebar, AppSidebarGroup,
     AppSidebarHeader, AppSidebarMenu, AppSidebarMenuItem, AppSidebarToggle, Context, Entity,
     IntoElement, ParentElement, Render, Styled, Subscription, Window,
 };
@@ -636,10 +636,17 @@ impl RootView {
             .session
             .as_ref()
             .map_or_else(String::new, |s| text::sidebar::workspace(&s.workspace_id));
-        let header = AppSidebarHeader::new().child(
-            AppMenu::new("workspace-menu", workspace_label.clone())
-                .checked_item(workspace_label, |_event, _window, _cx| {}),
-        );
+        let header = AppSidebarHeader::new()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .overflow_hidden()
+                    .child(workspace_label.clone())
+                    .child(AppIcon::new(AppIconName::ChevronsUpDown).size(rem(14.0))),
+            )
+            .menu_item(workspace_label, true, |_event, _window, _cx| {});
 
         let nav_item =
             |icon: AppIconName, label: &'static str, page: Page, cx: &mut Context<Self>| {
