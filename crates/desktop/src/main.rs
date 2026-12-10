@@ -12,7 +12,7 @@ mod ws;
 
 use std::sync::Arc;
 
-use app_design::{app_window_options, application, init_app, open_window, AppContext};
+use app_design::{app_window_options, application, init_app, init_menus, open_window, AppContext};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 fn main() -> anyhow::Result<()> {
@@ -34,6 +34,7 @@ fn main() -> anyhow::Result<()> {
 
     application().run(move |cx| {
         init_app(cx);
+        init_menus(cx);
         let result = open_window(app_window_options(cx), cx, |window, cx| {
             cx.new(|cx| app::RootView::new(window, cx, rt.clone()))
         });
