@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_design::{
-    div, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent, AppNavItem,
-    AppOtpEvent, AppOtpInput, AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement,
-    ParentElement, Render, Styled, Subscription, Window,
+    div, sidebar_icon, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent,
+    AppOtpEvent, AppOtpInput, AppSelect, AppSelectState, AppShell, AppSidebar, AppSidebarGroup,
+    AppSidebarHeader, AppSidebarMenu, AppSidebarMenuItem, AppSidebarToggle, Context, Entity,
+    IntoElement, ParentElement, Render, Styled, Subscription, Window,
 };
 use shared::error::{codes, AppError};
 use shared::types::{
@@ -79,6 +80,7 @@ pub struct RootView {
     pub(crate) selected_key: Option<Uuid>,
     pub(crate) provider_select: AppSelectState,
     pub(crate) provider_select_filled: bool,
+    pub(crate) workspace_select: AppSelectState,
     pub(crate) agents: Vec<Agent>,
     pub(crate) runs: Vec<Run>,
     pub(crate) channels: Vec<Channel>,
@@ -199,6 +201,10 @@ impl RootView {
         let subscriptions = subscribe_inputs(&inputs, cx);
 
         let session = session::load();
+        let workspace_items = session.as_ref().map_or_else(Vec::new, |s| {
+            vec![text::sidebar::workspace(&s.workspace_id)]
+        });
+        let workspace_selected = session.as_ref().map(|_| 0);
         let mut view = Self {
             api,
             rt,
@@ -207,7 +213,7 @@ impl RootView {
             } else {
                 Phase::LoginEmail
             },
-            page: Page::Home,
+            page: Page::Channels,
             sidebar_collapsed: false,
             email: inputs.email,
             username: inputs.username,
@@ -229,6 +235,7 @@ impl RootView {
             selected_key: None,
             provider_select: AppSelectState::new(Vec::new(), None, window, cx),
             provider_select_filled: false,
+            workspace_select: AppSelectState::new(workspace_items, workspace_selected, window, cx),
             agents: Vec::new(),
             runs: Vec::new(),
             channels: Vec::new(),
@@ -616,6 +623,7 @@ impl RootView {
         self.api.set_session(None, None);
         self.session = None;
         self.phase = Phase::LoginEmail;
+        self.page = Page::Channels;
         self.secrets.clear();
         self.agents.clear();
         self.runs.clear();
@@ -625,61 +633,92 @@ impl RootView {
         self.set_status(text::home::signed_out().to_string(), cx);
     }
 
-    fn render_shell(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AppSidebar {
         let collapsed = self.sidebar_collapsed;
-        let nav_item = |id: &'static str,
-                        icon: AppIconName,
-                        label: &'static str,
-                        page: Page,
-                        cx: &mut Context<Self>| {
-            AppNavItem::new(id, icon, label, self.page == page)
-                .collapsed(collapsed)
+        let current_page = self.page;
+        let selected_channel = self.selected_channel;
+
+        let header = AppSidebarHeader::new()
+            .child(AppSelect::new(&self.workspace_select))
+            .child(
+                AppSidebarToggle::new()
+                    .collapsed(collapsed)
+                    .accessibility_label(text::sidebar::toggle_sidebar())
+                    .on_click(cx.listener(|this, _event, _window, cx| {
+                        this.sidebar_collapsed = !this.sidebar_collapsed;
+                        cx.notify();
+                    })),
+            );
+
+        let nav_item =
+            |icon: AppIconName, label: &'static str, page: Page, cx: &mut Context<Self>| {
+                AppSidebarMenuItem::new(label)
+                    .icon(sidebar_icon(icon))
+                    .active(current_page == page)
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.page = page;
+                        cx.notify();
+                    }))
+            };
+        let group_nav = AppSidebarGroup::new(text::sidebar::group_nav()).child(
+            AppSidebarMenu::new().children([
+                nav_item(AppIconName::House, text::nav::home(), Page::Home, cx),
+                nav_item(AppIconName::Bot, text::nav::agents(), Page::Agents, cx),
+                nav_item(AppIconName::Cpu, text::nav::model(), Page::Model, cx),
+                nav_item(AppIconName::KeyRound, text::nav::keys(), Page::Keys, cx),
+            ]),
+        );
+
+        let channel_item = |c: &Channel, cx: &mut Context<Self>| {
+            let id = c.id;
+            let label = text::channels::channel_label(c.name.as_deref().unwrap_or(""));
+            AppSidebarMenuItem::new(label)
+                .icon(sidebar_icon(AppIconName::Hash))
+                .active(selected_channel == Some(id))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
-                    this.page = page;
-                    cx.notify();
+                    this.page = Page::Channels;
+                    this.select_channel(id, cx);
                 }))
         };
-        let sidebar = AppSidebar::new(text::app::title())
+        let mut root_items: Vec<AppSidebarMenuItem> = Vec::new();
+        for c in self
+            .channels
+            .iter()
+            .filter(|c| c.kind != "category" && c.parent_id.is_none())
+        {
+            root_items.push(channel_item(c, cx));
+        }
+        let mut category_items: Vec<AppSidebarMenuItem> = Vec::new();
+        for category in self.channels.iter().filter(|c| c.kind == "category") {
+            let mut children: Vec<AppSidebarMenuItem> = Vec::new();
+            for c in self
+                .channels
+                .iter()
+                .filter(|c| c.kind != "category" && c.parent_id == Some(category.id))
+            {
+                children.push(channel_item(c, cx));
+            }
+            let label = text::channels::category_label(category.name.as_deref().unwrap_or(""));
+            category_items.push(
+                AppSidebarMenuItem::new(label)
+                    .icon(sidebar_icon(AppIconName::Folder))
+                    .click_to_toggle(true)
+                    .default_open(true)
+                    .children(children),
+            );
+        }
+        let group_channels = AppSidebarGroup::new(text::sidebar::group_channels())
+            .child(AppSidebarMenu::new().children(root_items.into_iter().chain(category_items)));
+
+        AppSidebar::new("app-sidebar")
             .collapsed(collapsed)
-            .on_toggle(cx.listener(|this, _event, _window, cx| {
-                this.sidebar_collapsed = !this.sidebar_collapsed;
-                cx.notify();
-            }))
-            .item(nav_item(
-                "nav-home",
-                AppIconName::House,
-                text::nav::home(),
-                Page::Home,
-                cx,
-            ))
-            .item(nav_item(
-                "nav-channels",
-                AppIconName::Hash,
-                text::nav::channels(),
-                Page::Channels,
-                cx,
-            ))
-            .item(nav_item(
-                "nav-agents",
-                AppIconName::Bot,
-                text::nav::agents(),
-                Page::Agents,
-                cx,
-            ))
-            .item(nav_item(
-                "nav-model",
-                AppIconName::Cpu,
-                text::nav::model(),
-                Page::Model,
-                cx,
-            ))
-            .item(nav_item(
-                "nav-keys",
-                AppIconName::KeyRound,
-                text::nav::keys(),
-                Page::Keys,
-                cx,
-            ));
+            .header(header)
+            .child(group_nav)
+            .child(group_channels)
+    }
+
+    fn render_shell(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let sidebar = self.render_sidebar(cx);
 
         let page: AnyElement = match self.page {
             Page::Home => screens::home::render(self, cx).into_any_element(),
