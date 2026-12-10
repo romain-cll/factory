@@ -3,11 +3,11 @@
 //! messages and run updates arrive live.
 
 use app_design::{
-    div, tokens, AnyElement, AppButton, AppLabel, AppPage, Context, FluentBuilder,
-    InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    div, tokens, AnyElement, AppButton, AppPage, Context, FluentBuilder, InteractiveElement,
+    IntoElement, ParentElement, StatefulInteractiveElement, Styled,
 };
 use shared::error::AppError;
-use shared::types::{Channel, WsCommand};
+use shared::types::WsCommand;
 use uuid::Uuid;
 
 use crate::app::RootView;
@@ -129,11 +129,13 @@ pub(crate) fn send_message(view: &mut RootView, cx: &mut Context<RootView>) {
 pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl IntoElement {
     let selected = view.selected_channel;
 
-    let channel_list: Vec<AnyElement> = view
-        .channels
-        .iter()
-        .map(|c| channel_row(c, selected == Some(c.id), cx))
-        .collect();
+    let title = selected
+        .and_then(|id| view.channels.iter().find(|c| c.id == id))
+        .and_then(|c| c.name.clone())
+        .map_or_else(
+            || text::channels::title().to_string(),
+            |name| text::channels::channel_title(&name),
+        );
 
     let message_list: Vec<AnyElement> = view
         .messages
@@ -143,85 +145,47 @@ pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl In
 
     let t = tokens(cx);
 
-    AppPage::new(text::channels::title()).child(
+    AppPage::new(title).child(
         div()
             .flex()
-            .flex_row()
+            .flex_col()
             .w_full()
             .h_full()
             .child(
                 div()
-                    .w(t.w_sidebar)
-                    .h_full()
+                    .id("messages-scroll")
+                    .flex_1()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .p(t.space_4)
                     .flex()
                     .flex_col()
-                    .gap(t.space_1)
-                    .border_r_1()
-                    .border_color(t.border_subtle)
-                    .p(t.space_3)
-                    .child(AppLabel::new(text::channels::list_title()))
-                    .children(channel_list),
+                    .gap(t.space_3)
+                    .when(message_list.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_size(t.small.size)
+                                .text_color(t.muted)
+                                .child(text::channels::empty()),
+                        )
+                    })
+                    .children(message_list),
             )
             .child(
                 div()
-                    .flex_1()
-                    .h_full()
-                    .flex()
-                    .flex_col()
+                    .w_full()
+                    .p(t.space_3)
+                    .border_t_1()
+                    .border_color(t.border_subtle)
+                    .child(view.channel_input.clone())
                     .child(
-                        div()
-                            .id("messages-scroll")
-                            .flex_1()
-                            .w_full()
-                            .overflow_y_scroll()
-                            .p(t.space_4)
-                            .flex()
-                            .flex_col()
-                            .gap(t.space_3)
-                            .children(message_list),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .p(t.space_3)
-                            .border_t_1()
-                            .border_color(t.border_subtle)
-                            .child(view.channel_input.clone())
-                            .child(
-                                AppButton::new("send-message", text::channels::send())
-                                    .primary()
-                                    .disabled(view.busy || selected.is_none())
-                                    .on_click(
-                                        cx.listener(|this, _e, _w, cx| send_message(this, cx)),
-                                    ),
-                            ),
+                        AppButton::new("send-message", text::channels::send())
+                            .primary()
+                            .disabled(view.busy || selected.is_none())
+                            .on_click(cx.listener(|this, _e, _w, cx| send_message(this, cx))),
                     ),
             ),
     )
-}
-
-fn channel_row(c: &Channel, active: bool, cx: &mut Context<RootView>) -> AnyElement {
-    let t = tokens(cx);
-    let label = match c.kind.as_str() {
-        "category" => c.name.clone().unwrap_or_default().to_uppercase(),
-        _ => format!("# {}", c.name.clone().unwrap_or_default()),
-    };
-    let id = c.id;
-    div()
-        .id(format!("channel-{id}"))
-        .w_full()
-        .px(t.space_2)
-        .py(t.space_1)
-        .rounded(t.radius_md)
-        .cursor_pointer()
-        .when(active, |this| this.bg(t.fill_active).text_color(t.ink))
-        .when(!active, |this| {
-            this.text_color(t.ink_3).hover(|s| s.bg(t.fill))
-        })
-        .text_size(t.small.size)
-        .child(label)
-        .on_click(cx.listener(move |this, _e, _w, cx| this.select_channel(id, cx)))
-        .into_any_element()
 }
 
 fn message_row(

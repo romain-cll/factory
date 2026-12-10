@@ -8,6 +8,7 @@ mod label;
 mod otp_input;
 mod select;
 mod shell;
+mod sidebar;
 
 pub use button::{AppButton, AppButtonVariant};
 pub use icon::{AppIcon, AppIconName};
@@ -15,4 +16,8 @@ pub use input::{AppInput, AppInputEvent};
 pub use label::AppLabel;
 pub use otp_input::{AppOtpEvent, AppOtpInput};
 pub use select::{AppSelect, AppSelectState};
-pub use shell::{AppNavItem, AppPage, AppShell, AppSidebar};
+pub use shell::{AppPage, AppShell};
+pub use sidebar::{
+    sidebar_icon, AppSidebar, AppSidebarGroup, AppSidebarHeader, AppSidebarMenu,
+    AppSidebarMenuItem, AppSidebarToggle,
+};

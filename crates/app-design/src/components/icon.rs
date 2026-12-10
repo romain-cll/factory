@@ -23,6 +23,7 @@ pub enum AppIconName {
     ArrowLeft,
     Check,
     X,
+    Folder,
 }
 
 impl AppIconName {
@@ -39,7 +40,13 @@ impl AppIconName {
             AppIconName::ArrowLeft => IconName::ArrowLeft,
             AppIconName::Check => IconName::Check,
             AppIconName::X => IconName::X,
+            AppIconName::Folder => IconName::Folder,
         }
+    }
+
+    /// The gpui-kit icon for sidebar menu items (screens never touch `Icon`).
+    pub(crate) fn kit_icon(self) -> Icon {
+        Icon::from(self.lucide())
     }
 }
 

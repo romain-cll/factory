@@ -6,18 +6,9 @@ pub mod common {
     }
 }
 
-pub mod app {
-    pub fn title() -> &'static str {
-        "Factory"
-    }
-}
-
 pub mod nav {
     pub fn home() -> &'static str {
         "Home"
-    }
-    pub fn channels() -> &'static str {
-        "Channels"
     }
     pub fn agents() -> &'static str {
         "Agents"
@@ -225,9 +216,6 @@ pub mod channels {
     pub fn title() -> &'static str {
         "Channels"
     }
-    pub fn list_title() -> &'static str {
-        "Channels"
-    }
     pub fn placeholder() -> &'static str {
         "Message #channel — mention an agent with <@id>"
     }
@@ -236,6 +224,36 @@ pub mod channels {
     }
     pub fn pick_channel() -> &'static str {
         "Pick a channel first."
+    }
+    pub fn channel_label(name: &str) -> String {
+        format!("# {name}")
+    }
+    pub fn category_label(name: &str) -> String {
+        name.to_uppercase()
+    }
+    pub fn channel_title(name: &str) -> String {
+        format!("# {name}")
+    }
+    pub fn empty() -> &'static str {
+        "Pick a channel in the sidebar to start chatting."
+    }
+}
+
+pub mod sidebar {
+    use uuid::Uuid;
+
+    pub fn group_nav() -> &'static str {
+        "Menu"
+    }
+    pub fn group_channels() -> &'static str {
+        "Channels"
+    }
+    pub fn workspace(id: &Uuid) -> String {
+        let short: String = id.simple().to_string().chars().take(8).collect();
+        format!("Workspace {short}")
+    }
+    pub fn toggle_sidebar() -> &'static str {
+        "Toggle sidebar"
     }
 }
 
