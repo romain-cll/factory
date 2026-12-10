@@ -49,10 +49,11 @@ impl RenderOnce for AppShell {
     }
 }
 
-/// Content page: 48px header with the title only, then scrollable content.
+/// Content page: 48px header (optional leading slot + title), then scrollable content.
 #[derive(IntoElement)]
 pub struct AppPage {
     title: SharedString,
+    header_leading: Option<AnyElement>,
     children: Vec<AnyElement>,
 }
 
@@ -61,8 +62,16 @@ impl AppPage {
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
             title: title.into(),
+            header_leading: None,
             children: Vec::new(),
         }
+    }
+
+    /// Element pinned at the left of the page header, before the title.
+    #[must_use]
+    pub fn header_leading(mut self, leading: impl IntoElement) -> Self {
+        self.header_leading = Some(leading.into_any_element());
+        self
     }
 
     #[must_use]
@@ -92,6 +101,7 @@ impl RenderOnce for AppPage {
                     .items_center()
                     .border_b_1()
                     .border_color(t.border_subtle)
+                    .children(self.header_leading)
                     .child(text_style(div().id("page-title"), &t.title).child(self.title)),
             )
             .child(

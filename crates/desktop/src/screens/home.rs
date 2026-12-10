@@ -14,6 +14,7 @@ pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl In
         |r| text::home::last_run(&r.status, &r.created_at.format("%d/%m %H:%M").to_string()),
     );
     AppPage::new(text::nav::home())
+        .header_leading(crate::app::sidebar_toggle(view, cx))
         .child(AppLabel::new(text::home::signed_in_as(&email)))
         .child(
             div()

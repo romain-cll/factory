@@ -143,9 +143,10 @@ pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl In
         .map(|m| message_row(m, &view.agents, cx))
         .collect();
 
+    let sidebar_toggle = crate::app::sidebar_toggle(view, cx);
     let t = tokens(cx);
 
-    AppPage::new(title).child(
+    AppPage::new(title).header_leading(sidebar_toggle).child(
         div()
             .flex()
             .flex_col()

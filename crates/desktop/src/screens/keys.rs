@@ -195,6 +195,7 @@ pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl In
     let t = app(cx).clone();
     let secret_rows = secret_rows(view, cx);
     AppPage::new(text::keys::title())
+        .header_leading(crate::app::sidebar_toggle(view, cx))
         .child(AppLabel::new(text::keys::hint()))
         .child(if secret_rows.is_empty() {
             div()

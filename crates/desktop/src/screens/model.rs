@@ -58,6 +58,7 @@ pub(crate) fn call_model(view: &mut RootView, cx: &mut Context<RootView>) {
 pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl IntoElement {
     let t = app(cx).clone();
     AppPage::new(text::model::title())
+        .header_leading(crate::app::sidebar_toggle(view, cx))
         .child(AppLabel::new(text::model::hint()))
         .child(view.prompt.clone())
         .child(

@@ -200,6 +200,7 @@ pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl In
     let agent_rows = agent_rows(view, cx);
     let run_rows = run_rows(view, cx);
     AppPage::new(text::agents::title())
+        .header_leading(crate::app::sidebar_toggle(view, cx))
         .child(AppLabel::new(text::agents::title()))
         .child(if agent_rows.is_empty() {
             div()

@@ -636,20 +636,10 @@ impl RootView {
             .session
             .as_ref()
             .map_or_else(String::new, |s| text::sidebar::workspace(&s.workspace_id));
-        let header = AppSidebarHeader::new()
-            .child(
-                AppMenu::new("workspace-menu", workspace_label.clone())
-                    .checked_item(workspace_label, |_event, _window, _cx| {}),
-            )
-            .child(
-                AppSidebarToggle::new()
-                    .collapsed(collapsed)
-                    .accessibility_label(text::sidebar::toggle_sidebar())
-                    .on_click(cx.listener(|this, _event, _window, cx| {
-                        this.sidebar_collapsed = !this.sidebar_collapsed;
-                        cx.notify();
-                    })),
-            );
+        let header = AppSidebarHeader::new().child(
+            AppMenu::new("workspace-menu", workspace_label.clone())
+                .checked_item(workspace_label, |_event, _window, _cx| {}),
+        );
 
         let nav_item =
             |icon: AppIconName, label: &'static str, page: Page, cx: &mut Context<Self>| {
@@ -784,4 +774,15 @@ impl Render for RootView {
             Phase::Home => self.render_shell(cx).into_any_element(),
         }
     }
+}
+
+/// The sidebar toggle lives in the page header (content side), not in the sidebar header.
+pub(crate) fn sidebar_toggle(view: &RootView, cx: &mut Context<RootView>) -> AppSidebarToggle {
+    AppSidebarToggle::new()
+        .collapsed(view.sidebar_collapsed)
+        .accessibility_label(text::sidebar::toggle_sidebar())
+        .on_click(cx.listener(|this, _event, _window, cx| {
+            this.sidebar_collapsed = !this.sidebar_collapsed;
+            cx.notify();
+        }))
 }
