@@ -51,7 +51,7 @@ fn collect_text_files(dir: &Path, out: &mut Vec<PathBuf>) {
         if path.is_dir() {
             if path
                 .file_name()
-                .is_some_and(|n| n == "target" || n == ".git" || n == "reference")
+                .is_some_and(|n| n == "target" || n == ".git" || n == ".vibe" || n == "reference")
             {
                 continue;
             }
