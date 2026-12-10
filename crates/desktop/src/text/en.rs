@@ -64,9 +64,6 @@ pub mod login {
     pub fn create_account() -> &'static str {
         "Create my account"
     }
-    pub fn username_label() -> &'static str {
-        "Username"
-    }
     pub fn username_placeholder() -> &'static str {
         "e.g. romain"
     }
@@ -81,27 +78,6 @@ pub mod login {
     }
     pub fn email_placeholder() -> &'static str {
         "you@example.com"
-    }
-    pub fn enter_email() -> &'static str {
-        "Enter your email."
-    }
-    pub fn sending_code() -> &'static str {
-        "Sending code…"
-    }
-    pub fn code_sent() -> &'static str {
-        "Code sent — check your mailbox (or the API logs in dev)."
-    }
-    pub fn code_6_digits() -> &'static str {
-        "The login code is 6 digits."
-    }
-    pub fn verifying() -> &'static str {
-        "Verifying code…"
-    }
-    pub fn signed_in() -> &'static str {
-        "Signed in."
-    }
-    pub fn session_save_failed() -> &'static str {
-        "Could not save the session on disk."
     }
     pub fn terms_link() -> &'static str {
         "Terms of Service"

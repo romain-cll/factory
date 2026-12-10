@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_design::{
-    div, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent, AppNavItem,
-    AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement, Render,
-    Styled, Subscription, Window,
+    div, rem, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent,
+    AppNavItem, AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement,
+    Render, Styled, Subscription, Window,
 };
 use shared::error::{codes, AppError};
 use shared::types::{
@@ -108,9 +108,15 @@ struct Inputs {
 }
 
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
+    let digit_size = tokens(cx).title.size;
     let mut code_digits = Vec::with_capacity(6);
     for _ in 0..6 {
-        code_digits.push(cx.new(|cx| AppInput::new(window, cx, "", false)));
+        code_digits.push(cx.new(|cx| {
+            AppInput::new(window, cx, "", false)
+                .sized(rem(44.0), rem(52.0))
+                .big_text(digit_size)
+                .centered()
+        }));
     }
     Inputs {
         email: cx.new(|cx| AppInput::new(window, cx, text::login::email_placeholder(), false)),
@@ -254,6 +260,21 @@ impl RootView {
             _subscriptions: subscriptions,
             session,
         };
+        let weak = cx.weak_entity();
+        view.username.update(cx, |input, _cx| {
+            input.set_prefix_fn(|app| {
+                div()
+                    .text_color(tokens(app).muted)
+                    .child("@")
+                    .into_any_element()
+            });
+            input.set_suffix_fn(move |app| {
+                let check = weak
+                    .upgrade()
+                    .map_or(UsernameCheck::Idle, |view| view.read(app).username_check);
+                screens::login::username_badge(check, app)
+            });
+        });
         if let Some(s) = &view.session {
             view.api
                 .set_session(Some(s.access_token.clone()), Some(s.refresh_token.clone()));
@@ -356,11 +377,9 @@ impl RootView {
         }
         let email = Self::input_value(&self.email, cx).trim().to_string();
         if email.is_empty() {
-            self.set_status(text::login::enter_email().to_string(), cx);
             return;
         }
         self.busy = true;
-        self.set_status(text::login::sending_code().to_string(), cx);
         let api = self.api.clone();
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
@@ -368,14 +387,13 @@ impl RootView {
                 .spawn(async move { api.request_code(&email).await })
                 .await
             {
-                Ok(result) => result.map(|_| text::login::code_sent().to_string()),
+                Ok(result) => result,
                 Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match outcome {
-                    Ok(message) => {
-                        this.status = message;
+                    Ok(_) => {
                         this.phase = Phase::LoginCode;
                         this.start_resend_countdown(cx);
                     }
@@ -394,7 +412,7 @@ impl RootView {
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| loop {
             if rt
-                .spawn(tokio::time::sleep(Duration::from_secs(1)))
+                .spawn(async move { tokio::time::sleep(Duration::from_secs(1)).await })
                 .await
                 .is_err()
             {
@@ -422,7 +440,6 @@ impl RootView {
             return;
         }
         self.busy = true;
-        self.set_status(text::login::sending_code().to_string(), cx);
         let email = Self::input_value(&self.email, cx).trim().to_string();
         let api = self.api.clone();
         let rt = self.rt.clone();
@@ -431,14 +448,13 @@ impl RootView {
                 .spawn(async move { api.request_code(&email).await })
                 .await
             {
-                Ok(result) => result.map(|_| text::login::code_sent().to_string()),
+                Ok(result) => result,
                 Err(e) => Err(AppError::Internal(format!("task interrupted: {e}"))),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 match outcome {
-                    Ok(message) => {
-                        this.status = message;
+                    Ok(_) => {
                         this.start_resend_countdown(cx);
                     }
                     Err(e) => this.set_error(&e, cx),
@@ -511,7 +527,7 @@ impl RootView {
         let rt = self.rt.clone();
         cx.spawn(async move |this, cx| {
             if rt
-                .spawn(tokio::time::sleep(USERNAME_CHECK_DEBOUNCE))
+                .spawn(async move { tokio::time::sleep(USERNAME_CHECK_DEBOUNCE).await })
                 .await
                 .is_err()
             {
@@ -557,13 +573,11 @@ impl RootView {
         let email = Self::input_value(&self.email, cx).trim().to_string();
         let code = self.assembled_code(cx);
         if code.len() != 6 {
-            self.set_status(text::login::code_6_digits().to_string(), cx);
             return;
         }
         let unique_username = if self.phase == Phase::LoginUsername {
             let value = Self::input_value(&self.username, cx).trim().to_string();
             if value.is_empty() {
-                self.set_status(text::login::username_label().to_string(), cx);
                 return;
             }
             Some(value)
@@ -571,7 +585,6 @@ impl RootView {
             None
         };
         self.busy = true;
-        self.set_status(text::login::verifying().to_string(), cx);
         let api = self.api.clone();
         let rt = self.rt.clone();
         let email_spawn = email.clone();
@@ -609,9 +622,6 @@ impl RootView {
                         };
                         if let Err(e) = session::save(&session) {
                             tracing::warn!(error = %e, "session not saved");
-                            this.status = text::login::session_save_failed().to_string();
-                        } else {
-                            this.status = text::login::signed_in().to_string();
                         }
                         this.api.set_session(
                             Some(session.access_token.clone()),
