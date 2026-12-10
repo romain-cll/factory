@@ -23,3 +23,12 @@ before considering it done.
 
 Enforced by the `ui_component_reuse` xtask linter: a manual open/close boolean
 state combined with mouse handlers inside `src/screens/` is rejected.
+
+## Visual verification (mandatory after any screen change)
+
+After modifying anything in `src/screens/`, you must run the app
+(`cargo run -p desktop`), open the affected screen, and visually verify it
+with a screenshot and the accessibility tree: layout, focus ring, overlay
+open/close states, empty and loading states. Report what was visually
+verified in the final message. A screen change without a visual check is not
+done.
