@@ -2,8 +2,9 @@
 //! Terms / Privacy footer.
 
 use app_design::{
-    div, rem, tokens, AnyElement, AppButton, AppIcon, AppIconName, AppLabel, Context, FocusHandle,
-    InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
+    div, rem, tokens, AnyElement, AppButton, AppIcon, AppIconName, AppLabel, Context,
+    FluentBuilder, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled,
 };
 
 use crate::app::{Phase, RootView, UsernameCheck};
@@ -68,7 +69,7 @@ impl RootView {
         cx: &mut Context<Self>,
         focused: Option<&FocusHandle>,
     ) -> impl IntoElement {
-        let (page_title, small, muted, title, accent, border_input, radius_input) = {
+        let (page_title, small, muted, title, accent, border_input, radius_input, focus_ring) = {
             let t = tokens(cx);
             (
                 t.page_title,
@@ -78,6 +79,7 @@ impl RootView {
                 t.accent,
                 t.border_input,
                 t.radius_input,
+                t.focus_ring.clone(),
             )
         };
         let email = Self::input_value(&self.email, cx);
@@ -95,6 +97,7 @@ impl RootView {
                     .rounded(radius_input)
                     .border_1()
                     .border_color(border)
+                    .when(is_focused, |this| this.shadow(focus_ring.clone()))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -158,7 +161,7 @@ impl RootView {
         cx: &mut Context<Self>,
         focused: Option<&FocusHandle>,
     ) -> impl IntoElement {
-        let (page_title, small, muted, accent, radius_input, border_input, space_3) = {
+        let (page_title, small, muted, accent, radius_input, border_input, space_3, focus_ring) = {
             let t = tokens(cx);
             (
                 t.page_title,
@@ -168,6 +171,7 @@ impl RootView {
                 t.radius_input,
                 t.border_input,
                 t.space_3,
+                t.focus_ring.clone(),
             )
         };
         let username_focused = focused
@@ -215,6 +219,7 @@ impl RootView {
                     .rounded(radius_input)
                     .border_1()
                     .border_color(border)
+                    .when(username_focused, |this| this.shadow(focus_ring.clone()))
                     .px(space_3)
                     .child(div().text_color(muted).child("@"))
                     .child(self.username.clone())

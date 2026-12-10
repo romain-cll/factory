@@ -31,6 +31,17 @@ fn ca(hex: u32, alpha: f32) -> Hsla {
     Hsla::from(rgb(hex)).alpha(alpha.clamp(0.0, 1.0))
 }
 
+/// A focus ring: a single spread-only accent shadow, no blur, no offset.
+fn ring(ring_hex: u32) -> Vec<BoxShadow> {
+    vec![BoxShadow {
+        color: c(ring_hex),
+        offset: Point::default(),
+        blur_radius: px(0.0),
+        spread_radius: px(2.0),
+        inset: false,
+    }]
+}
+
 /// A hairline ring shadow plus a soft drop shadow, from DS px values at base 14.
 fn shadow(
     ring_hex: u32,
@@ -113,6 +124,7 @@ pub struct FxTokens {
     pub shadow_node: Vec<BoxShadow>,
     pub shadow_menu: Vec<BoxShadow>,
     pub shadow_panel: Vec<BoxShadow>,
+    pub focus_ring: Vec<BoxShadow>,
     pub radius_xs: AbsoluteLength,
     pub radius_sm: AbsoluteLength,
     pub radius_avatar: AbsoluteLength,
@@ -216,6 +228,7 @@ impl FxTokens {
             shadow_node: shadow(0xe3_e3_df, 1.0, 3.0, 0.0, 0x14_14_1e, 0.05),
             shadow_menu: shadow(0xe6_e6_e2, 8.0, 24.0, 0.0, 0x14_14_1e, 0.10),
             shadow_panel: shadow(0xe6_e6_e2, 6.0, 20.0, 0.0, 0x14_14_1e, 0.08),
+            focus_ring: ring(0x4f_4b_d8),
             radius_xs: rem(5.0),
             radius_sm: rem(6.0),
             radius_avatar: rem(7.0),
