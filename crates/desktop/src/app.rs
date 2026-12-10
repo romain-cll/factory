@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_design::{
-    div, rem, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent,
-    AppNavItem, AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement,
-    Render, Styled, Subscription, Window,
+    div, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent, AppNavItem,
+    AppOtpEvent, AppOtpInput, AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement,
+    ParentElement, Render, Styled, Subscription, Window,
 };
 use shared::error::{codes, AppError};
 use shared::types::{
@@ -47,7 +47,8 @@ pub(crate) enum UsernameCheck {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PendingFocus {
-    Digit(usize),
+    Code,
+    CodeClear,
     Username,
 }
 
@@ -60,7 +61,7 @@ pub struct RootView {
     pub(crate) sidebar_collapsed: bool,
     pub(crate) email: Entity<AppInput>,
     pub(crate) username: Entity<AppInput>,
-    pub(crate) code_digits: Vec<Entity<AppInput>>,
+    pub(crate) code: Entity<AppOtpInput>,
     pub(crate) resend_in: u32,
     pub(crate) resend_generation: u64,
     pub(crate) username_check: UsernameCheck,
@@ -97,7 +98,7 @@ pub struct RootView {
 struct Inputs {
     email: Entity<AppInput>,
     username: Entity<AppInput>,
-    code_digits: Vec<Entity<AppInput>>,
+    code: Entity<AppOtpInput>,
     secret_name: Entity<AppInput>,
     secret_value: Entity<AppInput>,
     prompt: Entity<AppInput>,
@@ -108,21 +109,11 @@ struct Inputs {
 }
 
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
-    let digit_size = tokens(cx).title.size;
-    let mut code_digits = Vec::with_capacity(6);
-    for _ in 0..6 {
-        code_digits.push(cx.new(|cx| {
-            AppInput::new(window, cx, "", false)
-                .sized(rem(44.0), rem(52.0))
-                .big_text(digit_size)
-                .centered()
-        }));
-    }
     Inputs {
         email: cx.new(|cx| AppInput::new(window, cx, text::login::email_placeholder(), false)),
         username: cx
             .new(|cx| AppInput::new(window, cx, text::login::username_placeholder(), false)),
-        code_digits,
+        code: cx.new(|cx| AppOtpInput::new(window, cx, 6)),
         secret_name: cx.new(|cx| AppInput::new(window, cx, text::keys::name_placeholder(), false)),
         secret_value: cx.new(|cx| AppInput::new(window, cx, text::keys::value_placeholder(), true)),
         prompt: cx.new(|cx| AppInput::new(window, cx, text::model::prompt_placeholder(), false)),
@@ -170,15 +161,11 @@ fn subscribe_inputs(inputs: &Inputs, cx: &mut Context<RootView>) -> Vec<Subscrip
             }
         }),
     ];
-    for (i, digit) in inputs.code_digits.iter().enumerate() {
-        subs.push(cx.subscribe(digit, move |this, _input, event, cx| {
-            if matches!(event, AppInputEvent::Change) {
-                this.on_digit_change(i, cx);
-            } else if matches!(event, AppInputEvent::Submit) {
-                this.verify(cx);
-            }
-        }));
-    }
+    subs.push(cx.subscribe(&inputs.code, |this, _input, event, cx| {
+        if matches!(event, AppOtpEvent::Complete) {
+            this.verify(cx);
+        }
+    }));
     subs
 }
 
@@ -224,7 +211,7 @@ impl RootView {
             sidebar_collapsed: false,
             email: inputs.email,
             username: inputs.username,
-            code_digits: inputs.code_digits,
+            code: inputs.code,
             resend_in: 0,
             resend_generation: 0,
             username_check: UsernameCheck::Idle,
@@ -395,6 +382,7 @@ impl RootView {
                 match outcome {
                     Ok(_) => {
                         this.phase = Phase::LoginCode;
+                        this.pending_focus = Some(PendingFocus::CodeClear);
                         this.start_resend_countdown(cx);
                     }
                     Err(e) => this.set_error(&e, cx),
@@ -455,6 +443,7 @@ impl RootView {
                 this.busy = false;
                 match outcome {
                     Ok(_) => {
+                        this.pending_focus = Some(PendingFocus::CodeClear);
                         this.start_resend_countdown(cx);
                     }
                     Err(e) => this.set_error(&e, cx),
@@ -472,40 +461,23 @@ impl RootView {
                 self.resend_generation += 1;
                 self.resend_in = 0;
             }
-            Phase::LoginUsername => self.phase = Phase::LoginCode,
+            Phase::LoginUsername => {
+                self.phase = Phase::LoginCode;
+                self.pending_focus = Some(PendingFocus::Code);
+            }
             Phase::LoginEmail | Phase::Home => {}
         }
         cx.notify();
     }
 
-    fn assembled_code(&self, cx: &App) -> String {
-        let raw: String = self
-            .code_digits
-            .iter()
-            .map(|d| d.read(cx).value(cx).to_string())
-            .collect();
-        raw.chars().filter(char::is_ascii_digit).take(6).collect()
-    }
-
-    fn on_digit_change(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.phase != Phase::LoginCode {
-            return;
-        }
-        let value = Self::input_value(&self.code_digits[index], cx);
-        if value.is_empty() {
-            if index > 0 {
-                self.pending_focus = Some(PendingFocus::Digit(index - 1));
-                cx.notify();
-            }
-            return;
-        }
-        if index < 5 {
-            self.pending_focus = Some(PendingFocus::Digit(index + 1));
-            cx.notify();
-        }
-        if self.assembled_code(cx).len() == 6 {
-            self.verify(cx);
-        }
+    fn code_value(&self, cx: &App) -> String {
+        self.code
+            .read(cx)
+            .value(cx)
+            .chars()
+            .filter(char::is_ascii_digit)
+            .take(6)
+            .collect()
     }
 
     fn on_username_change(&mut self, cx: &mut Context<Self>) {
@@ -571,7 +543,7 @@ impl RootView {
             return;
         }
         let email = Self::input_value(&self.email, cx).trim().to_string();
-        let code = self.assembled_code(cx);
+        let code = self.code_value(cx);
         if code.len() != 6 {
             return;
         }
@@ -745,10 +717,14 @@ impl RootView {
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.pending_focus.take() {
-            Some(PendingFocus::Digit(index)) => {
-                if let Some(digit) = self.code_digits.get(index) {
-                    digit.update(cx, |input, cx| input.focus(window, cx));
-                }
+            Some(PendingFocus::Code) => {
+                self.code.update(cx, |code, cx| code.focus(window, cx));
+            }
+            Some(PendingFocus::CodeClear) => {
+                self.code.update(cx, |code, cx| {
+                    code.clear(window, cx);
+                    code.focus(window, cx);
+                });
             }
             Some(PendingFocus::Username) => {
                 self.username
@@ -763,7 +739,7 @@ impl Render for RootView {
         }
         match self.phase {
             Phase::LoginEmail | Phase::LoginCode | Phase::LoginUsername => {
-                screens::login::render(self, window.focused(cx).as_ref(), cx).into_any_element()
+                screens::login::render(self, cx).into_any_element()
             }
             Phase::Home => self.render_shell(cx).into_any_element(),
         }

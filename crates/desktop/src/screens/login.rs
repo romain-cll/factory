@@ -3,8 +3,7 @@
 
 use app_design::{
     div, rem, tokens, AnyElement, App, AppButton, AppIcon, AppIconName, AppLabel, Context,
-    FocusHandle, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
-    Styled,
+    InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled,
 };
 
 use crate::app::{Phase, RootView, UsernameCheck};
@@ -64,17 +63,12 @@ impl RootView {
             )
     }
 
-    fn render_login_code(
-        &mut self,
-        cx: &mut Context<Self>,
-        _focused: Option<&FocusHandle>,
-    ) -> impl IntoElement {
+    fn render_login_code(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let (page_title, small, muted) = {
             let t = tokens(cx);
             (t.page_title, t.small, t.muted)
         };
         let email = Self::input_value(&self.email, cx);
-        let digits = self.code_digits.clone();
         let resend = if self.resend_in > 0 {
             div()
                 .text_size(small.size)
@@ -117,7 +111,7 @@ impl RootView {
                     .text_color(muted)
                     .child(text::login::code_sent_to(&email)),
             )
-            .child(div().flex().gap_2().children(digits))
+            .child(self.code.clone())
             .child(
                 div()
                     .text_size(small.size)
@@ -224,14 +218,10 @@ fn footer_link(
         .on_click(cx.listener(move |_this, _event, _window, cx| cx.open_url(url)))
 }
 
-pub(crate) fn render(
-    view: &mut RootView,
-    focused: Option<&FocusHandle>,
-    cx: &mut Context<RootView>,
-) -> impl IntoElement {
+pub(crate) fn render(view: &mut RootView, cx: &mut Context<RootView>) -> impl IntoElement {
     let content = match view.phase {
         Phase::LoginEmail => view.render_login_email(cx).into_any_element(),
-        Phase::LoginCode => view.render_login_code(cx, focused).into_any_element(),
+        Phase::LoginCode => view.render_login_code(cx).into_any_element(),
         Phase::LoginUsername => view.render_login_username(cx).into_any_element(),
         Phase::Home => div().into_any_element(),
     };

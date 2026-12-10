@@ -3,8 +3,8 @@
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    AbsoluteLength, AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle,
-    IntoElement, Render, SharedString, Styled, Subscription, TextAlign, Window,
+    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, IntoElement, Render,
+    SharedString, Subscription, Window,
 };
 
 /// Events emitted by [`AppInput`], to listen to via `cx.subscribe`.
@@ -22,10 +22,6 @@ pub struct AppInput {
     masked: bool,
     prefix: Option<Affix>,
     suffix: Option<Affix>,
-    width: Option<AbsoluteLength>,
-    height: Option<AbsoluteLength>,
-    text_size: Option<AbsoluteLength>,
-    centered: bool,
     _subscription: Subscription,
 }
 
@@ -54,10 +50,6 @@ impl AppInput {
             masked,
             prefix: None,
             suffix: None,
-            width: None,
-            height: None,
-            text_size: None,
-            centered: false,
             _subscription: subscription,
         }
     }
@@ -74,28 +66,6 @@ impl AppInput {
     #[must_use]
     pub fn suffix_fn(mut self, f: impl Fn(&App) -> AnyElement + 'static) -> Self {
         self.suffix = Some(Box::new(f));
-        self
-    }
-
-    /// Fixed size of the input frame (OTP digit cells).
-    #[must_use]
-    pub fn sized(mut self, width: AbsoluteLength, height: AbsoluteLength) -> Self {
-        self.width = Some(width);
-        self.height = Some(height);
-        self
-    }
-
-    /// Larger text (OTP digit cells).
-    #[must_use]
-    pub fn big_text(mut self, size: AbsoluteLength) -> Self {
-        self.text_size = Some(size);
-        self
-    }
-
-    /// Horizontally centered text (OTP digit cells).
-    #[must_use]
-    pub fn centered(mut self) -> Self {
-        self.centered = true;
         self
     }
 
@@ -135,18 +105,6 @@ impl AppInput {
 impl Render for AppInput {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut input = Input::new(&self.state);
-        if let Some(width) = self.width {
-            input = input.w(width);
-        }
-        if let Some(height) = self.height {
-            input = input.h(height);
-        }
-        if let Some(size) = self.text_size {
-            input = input.text_size(size);
-        }
-        if self.centered {
-            input = input.text_align(TextAlign::Center);
-        }
         if let Some(prefix) = &self.prefix {
             input = input.prefix(prefix(cx));
         }

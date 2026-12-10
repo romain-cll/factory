@@ -13,7 +13,7 @@ mod window;
 
 pub use components::{
     AppButton, AppButtonVariant, AppIcon, AppIconName, AppInput, AppInputEvent, AppLabel,
-    AppNavItem, AppPage, AppSelect, AppSelectState, AppShell, AppSidebar,
+    AppNavItem, AppOtpEvent, AppOtpInput, AppPage, AppSelect, AppSelectState, AppShell, AppSidebar,
 };
 pub use theme::init_app;
 pub use tokens::{rem, tokens, FxTokens, StatusToken, TextToken, BASE_FONT_SIZE};
