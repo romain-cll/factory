@@ -2,9 +2,9 @@
 //! Terms / Privacy footer.
 
 use app_design::{
-    div, rem, tokens, AnyElement, AppButton, AppIcon, AppIconName, AppLabel, Context,
-    FluentBuilder, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled,
+    div, rem, tokens, AnyElement, App, AppButton, AppIcon, AppIconName, AppLabel, Context,
+    FocusHandle, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,
+    Styled,
 };
 
 use crate::app::{Phase, RootView, UsernameCheck};
@@ -67,44 +67,14 @@ impl RootView {
     fn render_login_code(
         &mut self,
         cx: &mut Context<Self>,
-        focused: Option<&FocusHandle>,
+        _focused: Option<&FocusHandle>,
     ) -> impl IntoElement {
-        let (page_title, small, muted, title, accent, border_input, radius_input, focus_ring) = {
+        let (page_title, small, muted) = {
             let t = tokens(cx);
-            (
-                t.page_title,
-                t.small,
-                t.muted,
-                t.title,
-                t.accent,
-                t.border_input,
-                t.radius_input,
-                t.focus_ring.clone(),
-            )
+            (t.page_title, t.small, t.muted)
         };
         let email = Self::input_value(&self.email, cx);
-        let digits: Vec<_> = self
-            .code_digits
-            .iter()
-            .map(|d| {
-                let is_focused = focused
-                    .as_ref()
-                    .is_some_and(|f| *f == &d.read(cx).focus_handle(cx));
-                let border = if is_focused { accent } else { border_input };
-                div()
-                    .w(rem(44.0))
-                    .h(rem(52.0))
-                    .rounded(radius_input)
-                    .border_1()
-                    .border_color(border)
-                    .when(is_focused, |this| this.shadow(focus_ring.clone()))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(title.size)
-                    .child(d.clone())
-            })
-            .collect();
+        let digits = self.code_digits.clone();
         let resend = if self.resend_in > 0 {
             div()
                 .text_size(small.size)
@@ -156,33 +126,11 @@ impl RootView {
             )
     }
 
-    fn render_login_username(
-        &mut self,
-        cx: &mut Context<Self>,
-        focused: Option<&FocusHandle>,
-    ) -> impl IntoElement {
-        let (page_title, small, muted, accent, radius_input, border_input, space_3, focus_ring) = {
+    fn render_login_username(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (page_title, small, muted) = {
             let t = tokens(cx);
-            (
-                t.page_title,
-                t.small,
-                t.muted,
-                t.accent,
-                t.radius_input,
-                t.border_input,
-                t.space_3,
-                t.focus_ring.clone(),
-            )
+            (t.page_title, t.small, t.muted)
         };
-        let username_focused = focused
-            .as_ref()
-            .is_some_and(|f| *f == &self.username.read(cx).focus_handle(cx));
-        let border = if username_focused {
-            accent
-        } else {
-            border_input
-        };
-        let badge = username_badge(self.username_check, cx);
         div()
             .flex()
             .flex_col()
@@ -211,20 +159,7 @@ impl RootView {
                     .text_color(muted)
                     .child(text::login::choose_username_subtitle()),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .w_full()
-                    .rounded(radius_input)
-                    .border_1()
-                    .border_color(border)
-                    .when(username_focused, |this| this.shadow(focus_ring.clone()))
-                    .px(space_3)
-                    .child(div().text_color(muted).child("@"))
-                    .child(self.username.clone())
-                    .child(div().ml_auto().child(badge)),
-            )
+            .child(div().w_full().child(self.username.clone()))
             .child(
                 div().w_full().child(
                     AppButton::new("create-account", text::login::create_account())
@@ -238,8 +173,8 @@ impl RootView {
     }
 }
 
-fn username_badge(check: UsernameCheck, cx: &mut Context<RootView>) -> AnyElement {
-    let t = tokens(cx);
+pub(crate) fn username_badge(check: UsernameCheck, app: &App) -> AnyElement {
+    let t = tokens(app);
     let small = t.small.size;
     let done_ink = t.done.ink;
     let blocked_ink = t.blocked.ink;
@@ -297,7 +232,7 @@ pub(crate) fn render(
     let content = match view.phase {
         Phase::LoginEmail => view.render_login_email(cx).into_any_element(),
         Phase::LoginCode => view.render_login_code(cx, focused).into_any_element(),
-        Phase::LoginUsername => view.render_login_username(cx, focused).into_any_element(),
+        Phase::LoginUsername => view.render_login_username(cx).into_any_element(),
         Phase::Home => div().into_any_element(),
     };
     let t = tokens(cx);

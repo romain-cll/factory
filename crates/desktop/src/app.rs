@@ -7,9 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_design::{
-    div, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent, AppNavItem,
-    AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement, Render,
-    Styled, Subscription, Window,
+    div, rem, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent,
+    AppNavItem, AppSelectState, AppShell, AppSidebar, Context, Entity, IntoElement, ParentElement,
+    Render, Styled, Subscription, Window,
 };
 use shared::error::{codes, AppError};
 use shared::types::{
@@ -108,15 +108,20 @@ struct Inputs {
 }
 
 fn build_inputs(window: &mut Window, cx: &mut Context<RootView>) -> Inputs {
+    let digit_size = tokens(cx).title.size;
     let mut code_digits = Vec::with_capacity(6);
     for _ in 0..6 {
-        code_digits.push(cx.new(|cx| AppInput::new(window, cx, "", false).borderless()));
+        code_digits.push(cx.new(|cx| {
+            AppInput::new(window, cx, "", false)
+                .sized(rem(44.0), rem(52.0))
+                .big_text(digit_size)
+                .centered()
+        }));
     }
     Inputs {
         email: cx.new(|cx| AppInput::new(window, cx, text::login::email_placeholder(), false)),
-        username: cx.new(|cx| {
-            AppInput::new(window, cx, text::login::username_placeholder(), false).borderless()
-        }),
+        username: cx
+            .new(|cx| AppInput::new(window, cx, text::login::username_placeholder(), false)),
         code_digits,
         secret_name: cx.new(|cx| AppInput::new(window, cx, text::keys::name_placeholder(), false)),
         secret_value: cx.new(|cx| AppInput::new(window, cx, text::keys::value_placeholder(), true)),
@@ -255,6 +260,21 @@ impl RootView {
             _subscriptions: subscriptions,
             session,
         };
+        let weak = cx.weak_entity();
+        view.username.update(cx, |input, _cx| {
+            input.set_prefix_fn(|app| {
+                div()
+                    .text_color(tokens(app).muted)
+                    .child("@")
+                    .into_any_element()
+            });
+            input.set_suffix_fn(move |app| {
+                let check = weak
+                    .upgrade()
+                    .map_or(UsernameCheck::Idle, |view| view.read(app).username_check);
+                screens::login::username_badge(check, app)
+            });
+        });
         if let Some(s) = &view.session {
             view.api
                 .set_session(Some(s.access_token.clone()), Some(s.refresh_token.clone()));
