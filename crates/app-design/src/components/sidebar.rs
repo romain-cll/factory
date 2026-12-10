@@ -93,8 +93,8 @@ impl Default for AppSidebarHeader {
 impl RenderOnce for AppSidebarHeader {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let items = self.menu_items;
-        self.inner.dropdown_menu(move |menu, _window, _cx| {
-            let mut menu = menu;
+        self.inner.dropdown_menu(move |menu, window, cx| {
+            let mut menu = menu.min_w(tokens(cx).w_sidebar.to_pixels(window.rem_size()));
             for item in &items {
                 let handler = item.handler.clone();
                 let mut menu_item =
