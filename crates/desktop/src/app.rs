@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use app_design::{
     div, sidebar_icon, tokens, AnyElement, App, AppContext, AppIconName, AppInput, AppInputEvent,
-    AppOtpEvent, AppOtpInput, AppSelect, AppSelectState, AppShell, AppSidebar, AppSidebarGroup,
+    AppMenu, AppOtpEvent, AppOtpInput, AppSelectState, AppShell, AppSidebar, AppSidebarGroup,
     AppSidebarHeader, AppSidebarMenu, AppSidebarMenuItem, AppSidebarToggle, Context, Entity,
     IntoElement, ParentElement, Render, Styled, Subscription, Window,
 };
@@ -80,7 +80,6 @@ pub struct RootView {
     pub(crate) selected_key: Option<Uuid>,
     pub(crate) provider_select: AppSelectState,
     pub(crate) provider_select_filled: bool,
-    pub(crate) workspace_select: AppSelectState,
     pub(crate) agents: Vec<Agent>,
     pub(crate) runs: Vec<Run>,
     pub(crate) channels: Vec<Channel>,
@@ -201,10 +200,6 @@ impl RootView {
         let subscriptions = subscribe_inputs(&inputs, cx);
 
         let session = session::load();
-        let workspace_items = session.as_ref().map_or_else(Vec::new, |s| {
-            vec![text::sidebar::workspace(&s.workspace_id)]
-        });
-        let workspace_selected = session.as_ref().map(|_| 0);
         let mut view = Self {
             api,
             rt,
@@ -235,7 +230,6 @@ impl RootView {
             selected_key: None,
             provider_select: AppSelectState::new(Vec::new(), None, window, cx),
             provider_select_filled: false,
-            workspace_select: AppSelectState::new(workspace_items, workspace_selected, window, cx),
             agents: Vec::new(),
             runs: Vec::new(),
             channels: Vec::new(),
@@ -638,8 +632,15 @@ impl RootView {
         let current_page = self.page;
         let selected_channel = self.selected_channel;
 
+        let workspace_label = self
+            .session
+            .as_ref()
+            .map_or_else(String::new, |s| text::sidebar::workspace(&s.workspace_id));
         let header = AppSidebarHeader::new()
-            .child(AppSelect::new(&self.workspace_select))
+            .child(
+                AppMenu::new("workspace-menu", workspace_label.clone())
+                    .checked_item(workspace_label, |_event, _window, _cx| {}),
+            )
             .child(
                 AppSidebarToggle::new()
                     .collapsed(collapsed)

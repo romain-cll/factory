@@ -14,8 +14,9 @@ mod window;
 
 pub use components::{
     sidebar_icon, AppButton, AppButtonVariant, AppIcon, AppIconName, AppInput, AppInputEvent,
-    AppLabel, AppOtpEvent, AppOtpInput, AppPage, AppSelect, AppSelectState, AppShell, AppSidebar,
-    AppSidebarGroup, AppSidebarHeader, AppSidebarMenu, AppSidebarMenuItem, AppSidebarToggle,
+    AppLabel, AppMenu, AppOtpEvent, AppOtpInput, AppPage, AppSelect, AppSelectState, AppShell,
+    AppSidebar, AppSidebarGroup, AppSidebarHeader, AppSidebarMenu, AppSidebarMenuItem,
+    AppSidebarToggle,
 };
 pub use menus::init_menus;
 pub use theme::init_app;
