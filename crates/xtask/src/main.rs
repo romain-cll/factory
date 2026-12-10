@@ -14,6 +14,7 @@ mod english_only;
 mod module_isolation;
 mod no_comments;
 mod provider_isolation;
+mod ui_component_reuse;
 mod ui_isolation;
 mod ui_strings;
 
@@ -121,6 +122,9 @@ fn run_check() -> ExitCode {
     if ui_isolation::run(&root).is_err() {
         ok = false;
     }
+    if ui_component_reuse::run(&root).is_err() {
+        ok = false;
+    }
     if provider_isolation::run(&root).is_err() {
         ok = false;
     }
@@ -136,7 +140,7 @@ fn run_check() -> ExitCode {
     );
 
     if ok {
-        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + provider-isolation + english-only + ui-strings + nextest shared/api/xtask)");
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + ui-component-reuse + provider-isolation + english-only + ui-strings + nextest shared/api/xtask)");
         ExitCode::SUCCESS
     } else {
         eprintln!("xtask check: FAILED");
