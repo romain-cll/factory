@@ -93,6 +93,7 @@ const en = {
   'login.title': 'Sign in to Factory',
   'login.email.label': 'Email',
   'login.email.placeholder': 'you@example.com',
+  'login.email.invalid': 'Invalid email address',
   'login.submit.email': 'Send code',
   'login.code.label': 'Verification code',
   'login.code.placeholder': '123456',

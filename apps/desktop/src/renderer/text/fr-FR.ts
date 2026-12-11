@@ -94,6 +94,7 @@ const frFR: typeof en = {
   'login.title': 'Connexion à Factory',
   'login.email.label': 'Email',
   'login.email.placeholder': 'vous@exemple.com',
+  'login.email.invalid': 'Adresse email invalide',
   'login.submit.email': 'Envoyer le code',
   'login.code.label': 'Code de vérification',
   'login.code.placeholder': '123456',

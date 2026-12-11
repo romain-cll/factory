@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './lib/i18n'
+import { useSession } from './lib/session'
 import App from './app'
 import './index.css'
 
@@ -17,3 +18,5 @@ createRoot(rootEl).render(
     </QueryClientProvider>
   </StrictMode>,
 )
+
+void useSession.getState().restore()
