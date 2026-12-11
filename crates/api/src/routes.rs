@@ -1,8 +1,8 @@
 //! Axum router definition.
 //!
-//! The OpenAPI document is generated from the `#[utoipa::path]` annotations below and
+//! The `OpenAPI` document is generated from the `#[utoipa::path]` annotations below and
 //! served at `GET /api/v1/openapi.json`. The WebSocket endpoint (`/api/v1/ws`) is not part
-//! of it (OpenAPI does not model WS); its frame types are exported to TS via ts-rs.
+//! of it (`OpenAPI` does not model WS); its frame types are exported to TS via ts-rs.
 
 use std::sync::Arc;
 

@@ -2,8 +2,6 @@
 //! Run with `TS_RS_EXPORT_DIR=<dir> cargo test -p shared --test ts_bindings`.
 //! Without the env var the test is a no-op, so CI can run it as a plain pass.
 
-use std::fmt::Write as _;
-
 use ts_rs::TS;
 
 use shared::model::*;
