@@ -117,7 +117,6 @@ pub fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
                 n == "target"
                     || n == ".git"
                     || n == ".vibe"
-                    || n == "reference"
                     || n == "node_modules"
                     || n == "out"
                     || n == "dist"
