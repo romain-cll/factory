@@ -6,4 +6,4 @@ pub mod otp;
 pub mod handlers;
 
 pub use email::{EmailSender, LogSender, ResendSender};
-pub use handlers::{refresh, request_code, username_available, verify_code};
+pub use handlers::{me, refresh, request_code, username_available, verify_code};

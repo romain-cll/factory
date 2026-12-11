@@ -118,6 +118,16 @@ pub enum VerifyCodeResponse {
     SignupRequired,
 }
 
+/// Account of the current session, as its owner sees it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AccountProfile {
+    #[schema(value_type = uuid::Uuid)]
+    pub id: AccountId,
+    pub email: String,
+    pub name: String,
+    pub unique_username: String,
+}
+
 /// Live availability of a `unique_username` handle, for the signup form badge.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UsernameAvailability {

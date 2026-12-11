@@ -37,6 +37,7 @@ use crate::{
         auth::handlers::verify_code,
         auth::handlers::username_available,
         auth::handlers::refresh,
+        auth::handlers::me,
         handlers::workspaces::list_workspaces,
         handlers::channels::list_channels,
         handlers::channels::create_channel,
@@ -134,6 +135,7 @@ pub fn router(
         .with_state(state.clone());
 
     let api = Router::new()
+        .route("/auth/me", get(auth::me))
         .route("/workspaces", get(handlers::list_workspaces))
         .route(
             "/channels",
@@ -198,6 +200,7 @@ mod tests {
         "/api/v1/auth/request-code",
         "/api/v1/auth/verify-code",
         "/api/v1/auth/refresh",
+        "/api/v1/auth/me",
         "/api/v1/auth/username-available",
         "/api/v1/workspaces",
         "/api/v1/channels",

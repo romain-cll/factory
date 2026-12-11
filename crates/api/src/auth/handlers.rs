@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Query, State},
+    extract::{Extension, Query, State},
     Json,
 };
 use chrono::{Duration, Utc};
@@ -10,12 +10,13 @@ use validator::Validate;
 use shared::{
     error::{AppError, AppResult, ErrorCode},
     types::{
-        RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, UsernameAvailability,
-        VerifyCode, VerifyCodeResponse,
+        AccountProfile, RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse,
+        UsernameAvailability, VerifyCode, VerifyCodeResponse,
     },
 };
 
 use crate::auth::otp;
+use crate::middleware::auth::AuthAccount;
 use crate::routes::AppState;
 
 #[utoipa::path(post, path = "/api/v1/auth/request-code", tag = "auth", request_body = shared::types::RequestCode, responses((status = 200, description = "OTP code sent", body = shared::types::RequestCodeResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
@@ -84,6 +85,23 @@ pub async fn verify_code(
         account_id: account.id,
         workspace_id,
     }))
+}
+
+#[utoipa::path(get, path = "/api/v1/auth/me", tag = "auth", responses((status = 200, description = "Account of the current session", body = shared::types::AccountProfile), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
+pub async fn me(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+) -> AppResult<Json<AccountProfile>> {
+    let account = sqlx::query_as!(
+        AccountProfile,
+        r#"SELECT id, email, name, unique_username FROM accounts WHERE id = $1"#,
+        auth.0
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| AppError::coded(ErrorCode::Unauthorized, 401, "account not found"))?;
+    Ok(Json(account))
 }
 
 #[derive(Deserialize)]
