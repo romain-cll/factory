@@ -3,3 +3,9 @@ cargo run -p xtask -- check || {
     echo "push refusé : cargo xtask check en échec (voir ci-dessus)" >&2
     exit 1
 }
+if [ -d apps/desktop ]; then
+    (cd apps/desktop && pnpm lint) || {
+        echo "push refusé : pnpm lint en échec dans apps/desktop" >&2
+        exit 1
+    }
+fi
