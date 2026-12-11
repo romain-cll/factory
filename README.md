@@ -12,9 +12,9 @@ factory/
 ├── crates/
 │   ├── api/              # HTTP server — Axum + Tokio + sqlx (Postgres)
 │   │                     # Runs embedded in the desktop OR in Docker/VPS
-│   ├── desktop/          # Heavy client — Rust + GPUI (native GPU rendering)
-│   │                     # macOS / Linux / Windows
 │   └── shared/           # Business types + typed errors (thiserror), shared by api/desktop
+├── apps/
+│   └── desktop/          # Desktop client — Electron + React + shadcn (pnpm)
 ├── migrations/           # sqlx migrations (RLS, black box, etc.)
 ├── .sqlx/                # Offline-verified queries (cargo sqlx prepare)
 ├── config/               # default.toml + {env}.toml + local.toml (git-ignored)
@@ -53,8 +53,8 @@ sqlx migrate run
 # 3. API (http://127.0.0.1:8080) — in one terminal
 cargo run -p api                  # DATABASE_URL is already in the environment (direnv)
 
-# 4. Desktop (GPUI) — in another terminal
-cargo run -p desktop
+# 4. Desktop (Electron) — in another terminal
+cd apps/desktop && pnpm dev
 ```
 
 Without a database available at compile time, use sqlx offline mode:

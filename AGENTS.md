@@ -1,6 +1,6 @@
 # AGENTS.md — instructions for AI agents working on this repository
 
-Project Factory: orchestrator of autonomous AI agents. Cargo monorepo: `crates/api` (Axum+Tokio+sqlx), `crates/desktop` (GPUI), `crates/shared` (types/errors), `crates/xtask` (tasks). React Native mobile later, out of beta scope.
+Project Factory: orchestrator of autonomous AI agents. Cargo monorepo: `crates/api` (Axum+Tokio+sqlx), `crates/shared` (types/errors), `crates/xtask` (tasks), plus the desktop app in `apps/desktop` (Electron + React, see `docs/migration-electron.md`). React Native mobile later, out of beta scope.
 
 Vocabulary: a **group** brings together **agents**, each agent runs **workflows** made of **steps**. Settings cascade: global → group → agent → workflow → step.
 
@@ -34,14 +34,14 @@ When you fix or add something, invest in this order:
 - No `#[allow(...)]`. Fix the cause.
 - No `unwrap` / `expect` / `panic!` / `todo!` / `unimplemented!` / `dbg!` outside tests (`#[cfg(test)]` and `tests/` are the only tolerated places).
 - No `unsafe`.
-- No `println!` / `eprintln!` in `api`, `desktop`, `shared`: use `tracing`.
+- No `println!` / `eprintln!` in `api`, `shared` (use `tracing`) and no `console.log` in `apps/desktop` (ESLint-enforced).
 - Typed errors with `thiserror` (`AppError` in `shared`). `anyhow` only at the entry point (`main`).
 - All incoming data is validated: `serde` + `validator` before use.
-- Business logic tests only, in `shared` and `api` (`cargo nextest run -p shared -p api`). Never UI tests: `desktop` is excluded from the test suite.
+- Business logic tests only, in `shared` and `api` (`cargo nextest run -p shared -p api`). Never UI tests: the desktop app (`apps/desktop`) is excluded from the test suite.
 - English only: the whole codebase (code, comments, error messages, logs, docs) is in English — this is an open source project. Enforced by the `english_only` xtask linter on `.rs` / `.md` / `.sql` / `.toml` / `.yml` / `.yaml` / `.env.example` files, excluding `docs/reference/` and `target/`.
-- API error wire format is `{"error": {"code": ..., "detail": ...}}`: `code` is a stable machine-readable identifier from `shared::error::codes` (the desktop translates it via `text::errors::*`), `detail` is English, never contains a secret, and serves logs/tests/fallback.
-- UI strings in desktop screens (`crates/desktop/src/screens/`) come only from the i18n layer (`text::*`, language files named by BCP 47 tag, default `en`). Enforced by the `ui_strings` xtask linter (no string literal with a space + a word in screens).
-- Screens never display raw error details (no Rust/validator debug on screen): what the user sees comes only from `text::errors::translate(code)`; the raw `detail` goes to the logs (`tracing`). Enforced by the `ui_strings` xtask linter (no `{e}` / `{err}` / `{error}` literal in screens). The API sends clean English details (`AppError::validation` maps validator errors to `invalid <field>`).
+- API error wire format is `{"error": {"code": ..., "detail": ...}}`: `code` is a stable machine-readable identifier from `shared::error::codes` (the desktop maps it to an i18n key `errors.<code>`, codes exported to TS by ts-rs), `detail` is English, never contains a secret, and serves logs/tests/fallback.
+- UI strings in desktop screens (`apps/desktop/src/renderer/screens/`) come only from the i18n layer (i18next, typed, files `src/renderer/text/<BCP-47>.ts`, default `en`). Enforced by the ESLint `local/ui-strings` rule (no string literal with a space + a word in screens).
+- Screens never display raw error details: what the user sees comes only from `translateError(code)`; the raw `detail` goes to the logs. Enforced by the ESLint `local/ui-strings` rule (no `{e}` / `{err}` / `{error}` interpolation in screens). The API sends clean English details (`AppError::validation` maps validator errors to `invalid <field>`).
 
 ## Process: a detected problem becomes a written rule
 
@@ -63,15 +63,15 @@ Never push directly to `main` (GitHub protection: PR required, CI `check` requir
 
 Workflow: branch `feat/xxx` (or `fix/`, `ci/`) → push (the `pre-push` hook runs `cargo xtask check`, see below) → `gh pr create --base main --head <branch>` → wait for the green CI check → `gh pr merge --squash --delete-branch` → `git checkout main && git pull --rebase origin main`.
 
-Git hooks versioned in `hooks/`, activated by `.envrc` (`git config core.hooksPath`): `pre-commit` enforces Conventional Commits (`type(scope): description`, verified by `cargo xtask lint-commit`), `pre-push` runs `cargo xtask check`. `core.hooksPath` is a per-clone setting: without `.envrc`/direnv, remember `git config core.hooksPath \"$PWD/hooks\"` after a clone.
+Git hooks versioned in `hooks/`, activated by `.envrc` (`git config core.hooksPath`): `commit-msg` enforces Conventional Commits (`type(scope): description`, validated by the grep in `hooks/lib/lint-commit-msg.sh`, fixture-tested by `hooks/test-lint-commit-msg.sh` in CI), `pre-push` runs `cargo xtask check` (plus `pnpm lint` in `apps/desktop` when it exists). `core.hooksPath` is a per-clone setting: without `.envrc`/direnv, remember `git config core.hooksPath \"$PWD/hooks\"` after a clone.
 
 ## Commands
 
 ```bash
-cargo xtask check        # run automatically by the pre-push hook: fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + nextest
+cargo xtask check        # run automatically by the pre-push hook: fmt + clippy -D warnings + no-comments + module-isolation + nextest
 cargo nextest run -p shared -p api -p xtask   # business logic tests + xtask linter tests
 cargo run -p api         # API on http://127.0.0.1:8080 (Postgres on 127.0.0.1:5434, see .env)
-cargo run -p desktop     # GPUI client
+cd apps/desktop && pnpm dev   # Electron client
 ```
 
 - Migrations are immutable once applied: sqlx stores a SHA-384 checksum of each migration file in `_sqlx_migrations` and refuses to start if a file changed. Never edit an existing migration (not even a comment): always add a new one, and write its SQL comments in English from the start.
