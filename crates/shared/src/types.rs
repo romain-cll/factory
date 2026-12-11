@@ -134,9 +134,12 @@ pub struct RefreshRequest {
     pub refresh_token: String,
 }
 
+/// New token pair: the presented refresh token is revoked, so a replayed one is
+/// refused and the client must replace the copy it holds.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct RefreshResponse {
     pub access_token: String,
+    pub refresh_token: String,
 }
 
 /// Secret write (workspace level). `provider` is the id of a provider from the
