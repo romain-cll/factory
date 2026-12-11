@@ -14,6 +14,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen">
+      {sidebarOpen ? <aside className="w-64 shrink-0 border-r border-neutral-200" /> : null}
       <main className="flex min-h-screen flex-1 flex-col">
         <div className="flex justify-end p-4">
           <Button
@@ -30,7 +31,7 @@ export default function AppShell() {
               className="size-4"
             >
               <rect x="3" y="3" width="18" height="18" rx="2" />
-              <path d="M15 3v18" />
+              <path d="M9 3v18" />
             </svg>
           </Button>
         </div>
@@ -38,7 +39,6 @@ export default function AppShell() {
           <Outlet />
         </div>
       </main>
-      {sidebarOpen ? <aside className="w-64 shrink-0 border-l border-neutral-200" /> : null}
     </div>
   )
 }

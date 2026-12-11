@@ -54,27 +54,27 @@ export default function Otp() {
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
-      <div className="flex justify-end">
-        <Button
-          variant="ghost"
-          aria-label={t('common.back')}
-          onClick={() => void navigate({ to: '/login' })}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-            className="size-4"
-          >
-            <path d="M19 12H5" />
-            <path d="m12 19-7-7 7-7" />
-          </svg>
-          {t('common.back')}
-        </Button>
-      </div>
       <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+        <div className="flex justify-start">
+          <Button
+            variant="ghost"
+            aria-label={t('common.back')}
+            onClick={() => void navigate({ to: '/login' })}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+              className="size-4"
+            >
+              <path d="M19 12H5" />
+              <path d="m12 19-7-7 7-7" />
+            </svg>
+            {t('common.back')}
+          </Button>
+        </div>
         <h1 className="text-xl font-semibold">{t('login.title')}</h1>
         <Field name="code" invalid={(errorCode !== null) || undefined} className="items-center">
           <FieldLabel className="self-stretch text-left">{t('login.code.label')}</FieldLabel>
