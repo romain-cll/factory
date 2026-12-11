@@ -1,29 +1,43 @@
-import { useState } from 'react'
 import { Navigate, Outlet } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { SidebarHeader } from '@/components/sidebar-header'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarProvider,
+  useSidebar,
+} from '@/components/sidebar'
 import { Button } from '@/components/ui/button'
+import { WorkspaceSwitcher } from '@/components/workspace-switcher'
 import { useSession } from '@/lib/session'
 
 export default function AppShell() {
-  const { t } = useTranslation()
   const ready = useSession((s) => s.ready)
   const authenticated = useSession((s) => s.authenticated)
-  const logout = useSession((s) => s.logout)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
 
   if (ready && !authenticated) return <Navigate to="/login" />
 
   return (
+    <SidebarProvider>
+      <Shell />
+    </SidebarProvider>
+  )
+}
+
+function Shell() {
+  const { t } = useTranslation()
+  const { toggle } = useSidebar()
+  const logout = useSession((s) => s.logout)
+
+  return (
     <div className="flex min-h-screen">
-      <aside
-        className={`flex shrink-0 flex-col overflow-hidden border-r transition-all duration-200 ease-out motion-reduce:transition-none ${
-          sidebarOpen ? 'w-64 border-neutral-200' : 'w-0 border-transparent'
-        }`}
-      >
-        <SidebarHeader />
-        <div className="flex-1" />
-        <footer className="p-3">
+      <Sidebar>
+        <SidebarHeader>
+          <WorkspaceSwitcher />
+        </SidebarHeader>
+        <SidebarContent />
+        <SidebarFooter>
           <Button variant="ghost" className="w-full justify-start" onClick={logout}>
             <svg
               viewBox="0 0 24 24"
@@ -39,15 +53,11 @@ export default function AppShell() {
             </svg>
             {t('app.logout')}
           </Button>
-        </footer>
-      </aside>
+        </SidebarFooter>
+      </Sidebar>
       <main className="flex min-h-screen flex-1 flex-col">
         <div className="flex justify-start p-4">
-          <Button
-            variant="ghost"
-            aria-label={t('app.sidebar.toggle')}
-            onClick={() => setSidebarOpen((open) => !open)}
-          >
+          <Button variant="ghost" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
             <svg
               viewBox="0 0 24 24"
               fill="none"
