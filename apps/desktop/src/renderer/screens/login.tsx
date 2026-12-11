@@ -14,10 +14,10 @@ export default function Login() {
   const showError = touched && email !== '' && !valid
   const border = showError ? 'border-red-500' : valid ? 'border-green-500' : 'border-neutral-300'
   const ring = showError
-    ? 'focus-visible:ring-red-500'
+    ? 'focus-visible:ring-red-500/30'
     : valid
-      ? 'focus-visible:ring-green-500'
-      : 'focus-visible:ring-neutral-400'
+      ? 'focus-visible:ring-green-500/30'
+      : 'focus-visible:ring-neutral-400/40'
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6">
