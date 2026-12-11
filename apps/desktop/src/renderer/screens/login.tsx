@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@ui-sdk/react/button'
-import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field'
-import { Input } from '@ui-sdk/react/input'
+import { Button } from '@/components/ui/button'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
 
@@ -39,7 +39,7 @@ export default function Login() {
       <Field
         name="email"
         invalid={(showError || errorCode !== null) || undefined}
-        className="flex w-full flex-col items-center gap-2"
+        className="items-center"
       >
         <FieldLabel>{t('login.email.label')}</FieldLabel>
         <Input
@@ -49,17 +49,11 @@ export default function Login() {
           value={email}
           onValueChange={setEmail}
           onBlur={() => setTouched(true)}
-          className={`w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus-visible:ring-2 ${border} ${ring}`}
+          className={`${border} ${ring}`}
         />
-        <FieldError className="text-sm text-red-600">
-          {showError ? t('login.email.invalid') : errorCode ? translateError(errorCode) : ''}
-        </FieldError>
+        <FieldError>{showError ? t('login.email.invalid') : errorCode ? translateError(errorCode) : ''}</FieldError>
       </Field>
-      <Button
-        disabled={!valid}
-        onClick={() => void submit()}
-        className="w-full rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50"
-      >
+      <Button disabled={!valid} onClick={() => void submit()}>
         {t('login.submit.code')}
       </Button>
     </main>
