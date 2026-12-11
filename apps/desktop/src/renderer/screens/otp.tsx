@@ -10,8 +10,7 @@ import { useSession } from '../lib/session'
 
 const CODE_LENGTH = 6
 
-const slotClass =
-  'h-11 w-9 rounded-lg border border-neutral-300 bg-white text-center text-sm data-filled:border-neutral-500 data-active:border-neutral-900 data-[invalid]:border-red-500'
+const slotClass = `h-11 w-9 rounded-lg border border-neutral-300 bg-white text-center text-sm data-filled:border-neutral-500 data-active:border-neutral-900 data-[invalid]:border-red-500`
 
 export default function Otp() {
   const { t } = useTranslation()
