@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Navigate, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
@@ -15,6 +15,7 @@ export default function Otp() {
   const { email } = useSearch({ from: '/otp' })
   const navigate = useNavigate()
   const setSession = useSession((s) => s.setSession)
+  const ready = useSession((s) => s.ready)
   const [code, setCode] = useState('')
   const [errorCode, setErrorCode] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -48,6 +49,8 @@ export default function Otp() {
     e.preventDefault()
     if (complete) void submit(code)
   }
+
+  if (ready && api.hasSession()) return <Navigate to="/" />
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">

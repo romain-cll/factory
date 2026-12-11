@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from '@tanstack/react-router'
+import { Navigate, useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
+import { useSession } from '../lib/session'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -15,6 +16,7 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [touched, setTouched] = useState(false)
   const [errorCode, setErrorCode] = useState<string | null>(null)
+  const ready = useSession((s) => s.ready)
   const valid = email !== '' && EMAIL_RE.test(email)
   const showError = touched && email !== '' && !valid
   const border = showError ? 'border-red-500' : valid ? 'border-green-500' : 'border-neutral-300'
@@ -37,6 +39,8 @@ export default function Login() {
     e.preventDefault()
     if (valid) void submit()
   }
+
+  if (ready && api.hasSession()) return <Navigate to="/" />
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
