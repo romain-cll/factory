@@ -19,6 +19,7 @@ export class ApiClient {
   private baseUrl: string
   private client: ReturnType<typeof createClient<paths>>
   accessToken: string | null = null
+  onRefreshToken: ((refreshToken: string) => void) | null = null
   private refreshToken: string | null = null
   private tokenExp: number | null = null
   private refreshPromise: Promise<void> | null = null
@@ -64,12 +65,19 @@ export class ApiClient {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ refresh_token: this.refreshToken }),
     })
-    const body = (await res.json()) as { access_token?: string; error?: { code: string; detail: string } }
-    if (!res.ok || !body.access_token) {
+    const body = (await res.json()) as {
+      access_token?: string
+      refresh_token?: string
+      error?: { code: string; detail: string }
+    }
+    if (!res.ok || !body.access_token || !body.refresh_token) {
       throw new ApiError(body.error?.code ?? 'http', body.error?.detail ?? res.statusText)
     }
+    const rotated = body.refresh_token
     this.accessToken = body.access_token
     this.tokenExp = decodeJwtExp(body.access_token)
+    this.refreshToken = rotated
+    this.onRefreshToken?.(rotated)
   }
 
   private async ensureFreshToken(): Promise<void> {

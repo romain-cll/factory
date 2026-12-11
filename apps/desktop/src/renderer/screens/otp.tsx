@@ -17,6 +17,7 @@ export default function Otp() {
   const navigate = useNavigate()
   const setSession = useSession((s) => s.setSession)
   const ready = useSession((s) => s.ready)
+  const authenticated = useSession((s) => s.authenticated)
   const startSignup = useSignup((s) => s.start)
   const [code, setCode] = useState('')
   const [errorCode, setErrorCode] = useState<string | null>(null)
@@ -53,7 +54,7 @@ export default function Otp() {
     if (complete) void submit(code)
   }
 
-  if (ready && api.hasSession()) return <Navigate to="/" />
+  if (ready && authenticated) return <Navigate to="/" />
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">

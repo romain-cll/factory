@@ -17,6 +17,7 @@ export default function Login() {
   const [touched, setTouched] = useState(false)
   const [errorCode, setErrorCode] = useState<string | null>(null)
   const ready = useSession((s) => s.ready)
+  const authenticated = useSession((s) => s.authenticated)
   const valid = email !== '' && EMAIL_RE.test(email)
   const showError = touched && email !== '' && !valid
   const border = showError ? 'border-red-500' : valid ? 'border-green-500' : 'border-neutral-300'
@@ -40,7 +41,7 @@ export default function Login() {
     if (valid) void submit()
   }
 
-  if (ready && api.hasSession()) return <Navigate to="/" />
+  if (ready && authenticated) return <Navigate to="/" />
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">

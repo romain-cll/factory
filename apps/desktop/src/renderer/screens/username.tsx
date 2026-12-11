@@ -19,6 +19,7 @@ export default function Username() {
   const navigate = useNavigate()
   const setSession = useSession((s) => s.setSession)
   const ready = useSession((s) => s.ready)
+  const authenticated = useSession((s) => s.authenticated)
   const pending = useSignup((s) => s.pending)
   const clearSignup = useSignup((s) => s.clear)
   const [value, setValue] = useState('')
@@ -84,7 +85,7 @@ export default function Username() {
     if (availability === 'available') void submit()
   }
 
-  if (ready && api.hasSession()) return <Navigate to="/" />
+  if (ready && authenticated) return <Navigate to="/" />
   if (!pending) return <Navigate to="/login" />
 
   const message = rejected
