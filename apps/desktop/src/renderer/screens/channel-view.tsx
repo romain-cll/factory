@@ -11,7 +11,7 @@ import { translateError } from '../lib/errors'
 
 export default function ChannelView() {
   const { t } = useTranslation()
-  const { channelId } = useParams({ from: '/channels/$channelId' })
+  const { channelId } = useParams({ from: '/_layout/channels/$channelId' })
   const qc = useQueryClient()
   const channels = useQuery({ queryKey: ['channels'], queryFn: () => api.listChannels() })
   const messages = useQuery({
