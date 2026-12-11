@@ -51,7 +51,6 @@ jsonwebtoken = "9"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 validator = { version = "0.20", features = ["derive"] }
-ts-rs = { version = "11", features = ["uuid-impl", "chrono-impl"] }
 utoipa = { version = "5", features = ["uuid", "chrono"] }
 
 # HTTP client (for connectors later)

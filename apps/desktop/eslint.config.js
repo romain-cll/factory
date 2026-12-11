@@ -59,7 +59,7 @@ const local = {
 
 export default defineConfig([
   {
-    ignores: ['out/**', 'dist/**', 'node_modules/**', 'src/renderer/bindings/**', 'src/renderer/api/**'],
+    ignores: ['out/**', 'dist/**', 'node_modules/**', 'src/renderer/api/**'],
   },
   {
     files: ['**/*.{ts,tsx,js}'],

@@ -1,5 +1,4 @@
 node_modules/
 out/
 dist/
-src/renderer/bindings/
 src/renderer/api/

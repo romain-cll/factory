@@ -1,4 +1,6 @@
-import type { ErrorCode } from '../bindings/ErrorCode'
+import type { components } from '../api/schema'
+
+type ErrorCode = components['schemas']['ErrorCode']
 import i18n from './i18n'
 
 export function translateError(code: string): string {

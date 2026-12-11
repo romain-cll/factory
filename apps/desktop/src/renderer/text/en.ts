@@ -1,4 +1,6 @@
-import type { ErrorCode } from '../bindings/ErrorCode'
+import type { components } from '../api/schema'
+
+type ErrorCode = components['schemas']['ErrorCode']
 
 const withPrefix = <P extends string, K extends string, V>(
   prefix: P,

@@ -7,12 +7,11 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use ts_rs::TS;
 use utoipa::ToSchema;
 
 /// Stable machine-readable error codes, shared by API (emits) and desktop (translates).
 /// The serde rename is the exact wire value, exported to TS/OpenAPI via the derives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 pub enum ErrorCode {
     #[serde(rename = "database")]
     Database,
@@ -107,13 +106,13 @@ impl ErrorCode {
 }
 
 /// Wire payload of an error: `{"error": {"code": ..., "detail": ...}}`.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ErrorResponse {
     pub error: ErrorBody,
 }
 
 /// Inner error body: stable `code` + English `detail` (logs/tests only, never secrets).
-#[derive(Debug, Clone, Serialize, Deserialize, TS, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ErrorBody {
     pub code: ErrorCode,
     pub detail: String,

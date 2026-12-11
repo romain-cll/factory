@@ -1,5 +1,7 @@
-import type { WsCommand } from '../bindings/WsCommand'
-import type { WsEvent } from '../bindings/WsEvent'
+import type { components } from '../api/schema'
+
+type WsCommand = components['schemas']['WsCommand']
+type WsEvent = components['schemas']['WsEvent']
 
 const MAX_ATTEMPTS = 8
 

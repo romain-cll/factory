@@ -12,8 +12,7 @@
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
-    "gen": "pnpm gen:bindings && pnpm gen:api",
-    "gen:bindings": "TS_RS_EXPORT_DIR=\"$PWD/src/renderer/bindings\" cargo test --manifest-path ../../Cargo.toml -p shared --test ts_bindings",
+    "gen": "pnpm gen:api",
     "gen:api": "OPENAPI_OUT=\"$PWD/src/renderer/api/openapi.json\" SQLX_OFFLINE=true cargo test --manifest-path ../../Cargo.toml -p api --bin api dump_openapi_schema && openapi-typescript src/renderer/api/openapi.json -o src/renderer/api/schema.d.ts"
   },
   "dependencies": {
