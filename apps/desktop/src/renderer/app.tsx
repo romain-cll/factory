@@ -8,6 +8,7 @@ import Keys from './screens/keys'
 import Login from './screens/login'
 import Model from './screens/model'
 import Otp from './screens/otp'
+import Username from './screens/username'
 
 const rootRoute = createRootRoute()
 const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: Login })
@@ -18,6 +19,11 @@ const otpRoute = createRoute({
     email: typeof search.email === 'string' ? search.email : '',
   }),
   component: Otp,
+})
+const usernameRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/username',
+  component: Username,
 })
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', component: AppShell })
 
@@ -39,6 +45,7 @@ const modelRoute = createRoute({ getParentRoute: () => appRoute, path: '/model',
 const routeTree = rootRoute.addChildren([
   loginRoute,
   otpRoute,
+  usernameRoute,
   appRoute.addChildren([indexRoute, channelsRoute, channelRoute, agentsRoute, keysRoute, modelRoute]),
 ])
 const router = createRouter({ routeTree })

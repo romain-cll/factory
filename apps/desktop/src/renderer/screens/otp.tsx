@@ -7,6 +7,7 @@ import { OTPInput, OTPInputGroup, OTPInputSeparator, OTPInputSlot } from '@/comp
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
 import { useSession } from '../lib/session'
+import { useSignup } from '../lib/signup'
 
 const CODE_LENGTH = 6
 
@@ -16,6 +17,7 @@ export default function Otp() {
   const navigate = useNavigate()
   const setSession = useSession((s) => s.setSession)
   const ready = useSession((s) => s.ready)
+  const startSignup = useSignup((s) => s.start)
   const [code, setCode] = useState('')
   const [errorCode, setErrorCode] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -31,7 +33,8 @@ export default function Otp() {
         setSession(res.access_token, res.refresh_token)
         await navigate({ to: '/' })
       } else {
-        setErrorCode('internal')
+        startSignup(email, value)
+        await navigate({ to: '/username' })
       }
     } catch (e) {
       setErrorCode(e instanceof ApiError ? e.code : 'internal')
