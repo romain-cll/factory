@@ -26,5 +26,31 @@ jobs:
       - name: xtask check (fmt + clippy + no-comments + module-isolation + nextest)
         env:
           SQLX_OFFLINE: "true"
-          XTASK_SKIP_DESKTOP: "1"
         run: cargo run -p xtask -- check
+
+      - name: commit-msg hook fixtures
+        run: hooks/test-lint-commit-msg.sh
+
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: bindings + typecheck + lint
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          pnpm install
+          cd apps/desktop
+          pnpm gen:bindings
+          pnpm typecheck
+          pnpm lint

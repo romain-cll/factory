@@ -24,3 +24,6 @@ mobile/ios/
 
 # Logs
 *.log
+
+# JS / pnpm
+node_modules/

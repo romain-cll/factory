@@ -1,0 +1,85 @@
+import { defineConfig } from 'eslint/config'
+import tseslint from 'typescript-eslint'
+
+const local = {
+  name: 'local',
+  rules: {
+    'no-comments': {
+      create(context) {
+        return {
+          Program() {
+            for (const c of context.sourceCode.getAllComments()) {
+              context.report({ loc: c.loc, message: 'comments are forbidden in this repo' })
+            }
+          },
+        }
+      },
+    },
+    'english-only': {
+      create(context) {
+        const FRENCH = /[àâäçéèêëîïôöùûüÀÂÄÇÉÈÊËÎÏÔÖÙÛÜ«»’œæ]/
+        const check = (value, node) => {
+          if (typeof value === 'string' && FRENCH.test(value)) {
+            context.report({ node, message: 'French characters in source: the codebase is English-only (translations live in src/renderer/text/<locale>/)' })
+          }
+        }
+        return {
+          Literal(node) {
+            if (typeof node.value === 'string') check(node.value, node)
+          },
+          TemplateElement(node) {
+            check(node.value.cooked, node)
+          },
+        }
+      },
+    },
+    'ui-strings': {
+      create(context) {
+        const isClassAttr = (node) =>
+          node.parent?.type === 'JSXAttribute' &&
+          (node.parent.name?.name === 'className' || node.parent.name?.name === 'class')
+        return {
+          Literal(node) {
+            if (typeof node.value === 'string' && /[A-Za-z] [A-Za-z]/.test(node.value) && !isClassAttr(node)) {
+              context.report({ node, message: 'user-facing string literal in a screen: use t() from i18n' })
+            }
+          },
+          TemplateLiteral(node) {
+            for (const expr of node.expressions) {
+              if (/\b(e|err|error)\b/.test(context.sourceCode.getText(expr))) {
+                context.report({ node: expr, message: 'raw error interpolation in a screen: use translateError(code)' })
+              }
+            }
+          },
+        }
+      },
+    },
+  },
+}
+
+export default defineConfig([
+  {
+    ignores: ['out/**', 'dist/**', 'node_modules/**', 'src/renderer/bindings/**'],
+  },
+  {
+    files: ['**/*.{ts,tsx,js}'],
+    extends: [tseslint.configs.recommended],
+    plugins: { local },
+    rules: {
+      'local/no-comments': 'error',
+      'local/english-only': 'error',
+    },
+  },
+  {
+    files: ['src/renderer/text/**/*.ts'],
+    rules: { 'local/english-only': 'off' },
+  },
+  {
+    files: ['src/renderer/text/en.ts'],
+    rules: { 'local/english-only': 'error' },
+  },
+  {
+    files: ['src/renderer/screens/**/*.{ts,tsx}'],
+    rules: { 'local/ui-strings': 'error' },
+  },
+])

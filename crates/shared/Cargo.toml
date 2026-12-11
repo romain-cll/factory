@@ -12,6 +12,7 @@ thiserror.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 validator.workspace = true
+ts-rs.workspace = true
 base64.workspace = true
 rand.workspace = true
 aes-gcm.workspace = true
