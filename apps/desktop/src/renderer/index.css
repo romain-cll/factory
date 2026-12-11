@@ -77,6 +77,7 @@
 }
 
 @theme inline {
+    --spacing: 0.25rem;
     --font-sans: 'Public Sans Variable', sans-serif;
     --font-heading: 'Inter Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -128,5 +129,6 @@
     }
   html {
     @apply font-sans;
+    font-size: 16px;
     }
 }
