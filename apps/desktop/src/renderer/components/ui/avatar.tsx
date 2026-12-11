@@ -1,0 +1,29 @@
+import { type ComponentProps } from 'react'
+import {
+  Avatar as UiAvatar,
+  AvatarFallback as UiAvatarFallback,
+  AvatarImage as UiAvatarImage,
+} from '@ui-sdk/react/avatar'
+import { cn } from '@/lib/utils'
+
+type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
+
+export function Avatar({ className, ...props }: ClassNameProp<ComponentProps<typeof UiAvatar>>) {
+  return (
+    <UiAvatar
+      className={cn(
+        `flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-neutral-900 text-[11px] font-medium text-white`,
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export function AvatarImage({ className, ...props }: ClassNameProp<ComponentProps<typeof UiAvatarImage>>) {
+  return <UiAvatarImage className={cn(`size-full object-cover`, className)} {...props} />
+}
+
+export function AvatarFallback({ className, ...props }: ClassNameProp<ComponentProps<typeof UiAvatarFallback>>) {
+  return <UiAvatarFallback className={cn(`flex size-full items-center justify-center uppercase`, className)} {...props} />
+}

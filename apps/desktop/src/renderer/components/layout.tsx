@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Navigate, Outlet } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { SidebarHeader } from '@/components/sidebar-header'
 import { Button } from '@/components/ui/button'
 import { useSession } from '@/lib/session'
 
@@ -20,6 +21,7 @@ export default function AppShell() {
           sidebarOpen ? 'w-64 border-neutral-200' : 'w-0 border-transparent'
         }`}
       >
+        <SidebarHeader />
         <div className="flex-1" />
         <footer className="p-3">
           <Button variant="ghost" className="w-full justify-start" onClick={logout}>
