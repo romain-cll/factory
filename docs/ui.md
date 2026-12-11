@@ -1,7 +1,7 @@
 # UI — desktop design rules (Electron + shadcn)
 
 The desktop app lives in `apps/desktop` (Electron + electron-vite, React 19, pnpm).
-Migration plan and history: `docs/migration-electron.md`.
+Migration history: see the dated entries in `docs/priorisation.md`.
 
 Stack: TanStack Router + TanStack Query (server state), Zustand (UI state),
 i18next (typed keys), shadcn/ui preset `bJysdLb3g` (style `base-nova`, neutral base).

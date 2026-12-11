@@ -1,6 +1,6 @@
 # AGENTS.md — instructions for AI agents working on this repository
 
-Project Factory: orchestrator of autonomous AI agents. Cargo monorepo: `crates/api` (Axum+Tokio+sqlx), `crates/shared` (types/errors), `crates/xtask` (tasks), plus the desktop app in `apps/desktop` (Electron + React, see `docs/migration-electron.md`). React Native mobile later, out of beta scope.
+Project Factory: orchestrator of autonomous AI agents. Cargo monorepo: `crates/api` (Axum+Tokio+sqlx), `crates/shared` (types/errors), `crates/xtask` (tasks), plus the desktop app in `apps/desktop` (Electron + React, UI rules in `docs/ui.md`). React Native mobile later, out of beta scope.
 
 Vocabulary: a **group** brings together **agents**, each agent runs **workflows** made of **steps**. Settings cascade: global → group → agent → workflow → step.
 

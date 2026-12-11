@@ -25,7 +25,7 @@ Design source of truth: [data-model.md](./data-model.md) (full data model, per-t
 
 ✅ Done (2026-12-06): UI migration to **gpui-kit 0.12.0** (exact pin) + design system `crates/app-design` (the only crate allowed to import gpui-kit, xtask lint `ui_isolation`: rules R1/R4/R5 in `docs/ui.md`). Login + secrets screen migrated, native text field (`AppInput`), dark theme via semantic tokens. Vendored reference: `docs/reference/gpui-kit` (submodule).
 
-✅ Done (2026-12-11): desktop migrated from GPUI to **Electron** (`apps/desktop`, electron-vite + React + TanStack + shadcn preset `bJysdLb3g` + typed i18next + ts-rs bindings from `crates/shared`). `crates/desktop` and `crates/app-design` removed; UI string/error rules moved to ESLint (`local/ui-strings`, `local/english-only`, `local/no-comments`). Plan: `docs/migration-electron.md`, rules: `docs/ui.md`.
+✅ Done (2026-12-11): desktop migrated from GPUI to **Electron** (`apps/desktop`, electron-vite + React + TanStack + shadcn preset `bJysdLb3g` + typed i18next + ts-rs bindings from `crates/shared`). `crates/desktop` and `crates/app-design` removed; UI string/error rules moved to ESLint (`local/ui-strings`, `local/english-only`, `local/no-comments`). Rules: `docs/ui.md`.
 
 ✅ Done (2026-12-06): **milestone 1** — first logged model call: `POST /api/v1/model/call`. The server decrypts the provider secret at call time (the client never sees it) and logs the call in `events` (category `model`, type `call`) with usage, estimated cost and latency. Desktop "model" screen with provider picker.
 
