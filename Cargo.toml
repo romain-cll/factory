@@ -55,9 +55,6 @@ utoipa = { version = "5", features = ["uuid", "chrono"] }
 
 # HTTP client (for connectors later)
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-tokio-tungstenite = "0.24"
-futures-util = "0.3"
-
 [profile.release]
 opt-level = 3
 lto = "thin"
