@@ -36,9 +36,13 @@ export default function Otp() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6">
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
       <h1 className="text-xl font-semibold">{t('login.title')}</h1>
-      <Field name="code" invalid={(errorCode !== null) || undefined} className="items-center">
+      <Field
+        name="code"
+        invalid={(errorCode !== null) || undefined}
+        className="flex w-full flex-col items-center gap-2"
+      >
         <FieldLabel>{t('login.code.label')}</FieldLabel>
         <OTPInput
           maxLength={CODE_LENGTH}
@@ -67,7 +71,7 @@ export default function Otp() {
       <Button
         disabled={!complete}
         onClick={() => void submit()}
-        className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50"
+        className="w-full rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50"
       >
         {t('login.submit.code')}
       </Button>

@@ -34,9 +34,13 @@ export default function Login() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6">
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
       <h1 className="text-xl font-semibold">{t('login.title')}</h1>
-      <Field name="email" invalid={(showError || errorCode !== null) || undefined}>
+      <Field
+        name="email"
+        invalid={(showError || errorCode !== null) || undefined}
+        className="flex w-full flex-col items-center gap-2"
+      >
         <FieldLabel>{t('login.email.label')}</FieldLabel>
         <Input
           type="email"
@@ -54,7 +58,7 @@ export default function Login() {
       <Button
         disabled={!valid}
         onClick={() => void submit()}
-        className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50"
+        className="w-full rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50"
       >
         {t('login.submit.code')}
       </Button>
