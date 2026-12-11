@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api } from './api'
+import { ApiError, api } from './api'
 
 interface SessionState {
   ready: boolean
@@ -29,9 +29,11 @@ export const useSession = create<SessionState>((set) => ({
         api.setRefreshToken(refreshToken)
         await api.refresh()
         authenticated = true
-      } catch {
+      } catch (e) {
         api.clearSession()
-        void window.secrets?.delete('refresh_token')
+        if (e instanceof ApiError && e.code === 'auth.refresh_invalid') {
+          void window.secrets?.delete('refresh_token')
+        }
       }
     }
     set({ ready: true, authenticated })
