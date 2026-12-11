@@ -162,9 +162,14 @@ pub fn router(
         .with_state(state);
 
     Router::new()
-        .route("/health", get(handlers::health))
-        .merge(public)
-        .nest("/api/v1", api.merge(api_open))
+        .nest(
+            "/api/v1",
+            Router::new()
+                .route("/health", get(handlers::health))
+                .merge(public)
+                .merge(api)
+                .merge(api_open),
+        )
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
 }
