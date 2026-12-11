@@ -31,7 +31,14 @@ ipcMain.handle('secrets:delete', async (_e, key: string) => {
 })
 
 function createWindow() {
-  const win = new BrowserWindow({ width: 1280, height: 800 })
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.mjs'),
+      sandbox: false,
+    },
+  })
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {
