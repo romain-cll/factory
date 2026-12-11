@@ -24,10 +24,11 @@ export default function Username() {
   const clearSignup = useSignup((s) => s.clear)
   const [value, setValue] = useState('')
   const [touched, setTouched] = useState(false)
+  const [focused, setFocused] = useState(false)
   const [availability, setAvailability] = useState<Availability>('idle')
   const [errorCode, setErrorCode] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const tooShort = touched && value !== '' && value.length < 3
+  const tooShort = touched && !focused && value !== '' && value.length < 3
   const rejected = availability === 'taken' || availability === 'invalid' || tooShort
   const invalid = rejected || errorCode !== null
   const tone = invalid
@@ -111,7 +112,11 @@ export default function Username() {
                 setErrorCode(null)
                 setValue(next.toLowerCase().replace(/[^a-z0-9_-]/g, ''))
               }}
-              onBlur={() => setTouched(true)}
+              onFocus={() => setFocused(true)}
+              onBlur={() => {
+                setFocused(false)
+                setTouched(true)
+              }}
             />
             <InputClear aria-label={t('login.username.clear')}>
               <svg

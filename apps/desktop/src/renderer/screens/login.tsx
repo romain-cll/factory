@@ -15,11 +15,12 @@ export default function Login() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [touched, setTouched] = useState(false)
+  const [focused, setFocused] = useState(false)
   const [errorCode, setErrorCode] = useState<string | null>(null)
   const ready = useSession((s) => s.ready)
   const authenticated = useSession((s) => s.authenticated)
   const valid = email !== '' && EMAIL_RE.test(email)
-  const showError = touched && email !== '' && !valid
+  const showError = touched && !focused && email !== '' && !valid
   const border = showError ? 'border-red-500' : valid ? 'border-green-500' : 'border-neutral-300'
   const ring = showError
     ? 'focus-visible:ring-red-500/30'
@@ -59,7 +60,11 @@ export default function Login() {
             placeholder={t('login.email.placeholder')}
             value={email}
             onValueChange={setEmail}
-            onBlur={() => setTouched(true)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false)
+              setTouched(true)
+            }}
             className={`${border} ${ring}`}
           />
           <FieldError>
