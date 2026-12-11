@@ -1,50 +1,44 @@
-# UI — design system rules (gpui-kit)
+# UI — desktop design rules (Electron + shadcn)
 
-Source of truth for components and API: the `docs/reference/gpui-kit` submodule
-(examples + official design/coding guides, to be read by agents before any UI task).
+The desktop app lives in `apps/desktop` (Electron + electron-vite, React 19, pnpm).
+Migration history: see the dated entries in `docs/priorisation.md`.
 
-Stack: `gpui-kit = "=0.12.0"` (gpui-pre + gpui-component + gpui-core umbrella), exact
-pinned version. A single crate touches it: `crates/app-design`.
+Stack: TanStack Router + TanStack Query (server state), Zustand (UI state),
+i18next (typed keys), shadcn/ui preset `bJysdLb3g` (style `base-nova`, neutral base).
+Spacing / radius / sizing tokens come from the preset CSS (`src/renderer/index.css`);
+colors are provisional (neutral palette) and will be reworked separately.
 
 ## Rules
 
-**R1 — Isolated import (xtask lint `ui_isolation`).** No `gpui_kit` / `gpui::` /
-`gpui_component` / `gpui_base` / `gpui_pre` outside `crates/app-design`. Screens
-only import `app_design`, which re-exports the allowed primitives (`div`, `Entity`,
-`Context`, `Window`, `SharedString`, prelude…).
+**R1 — Component catalog first.** Before any hand-rolled UI, check the installed
+shadcn components (`apps/desktop/src/renderer/components/ui/`) and add missing ones
+with `npx shadcn@latest add <name>`. No bespoke component when a catalog one fits.
 
-**R2 — Typed wrappers.** Every third-party component goes through a wrapper in `app-design`
-(`AppButton`, `AppInput`, `AppLabel`…) with a simple, typed API for our domain.
-No gpui-kit type exposed to screens (view wrappers included, not just elements).
+**R2 — i18n only in screens.** User-facing strings in
+`src/renderer/screens/` come exclusively from `t('...')` keys
+(`src/renderer/text/<BCP-47>.ts`, reference locale `en`). Enforced by ESLint
+`local/ui-strings`.
 
-**R3 — Theme locked in app-design.** Init (`gpui_kit::init`, `Root` per window via
-`open_window`, palette, base font) and semantic tokens live in
-`crates/app-design/src/theme.rs`. No raw gpui-kit style exposed to screens.
+**R3 — Never raw error details.** Screens show only `translateError(code)`; the API
+`detail` stays in the logs. Enforced by ESLint `local/ui-strings` (no `{e}`/`{err}`/
+`{error}` interpolation in screens).
 
-**R4 — Zero literals (xtask lint `ui_isolation`).** No `px(...)` / `rgb(...)` /
-`rgba(...)` / `hsla(...)` outside `app-design`. Colors: `cx.theme()` by semantic
-role. Sizes/spacing/typography: rem helpers (`gap_2()`, `p_4()`, `text_sm()`,
-`w_96()`…). `px()` reserved for documented physical boundaries (1 px hairline, bitmap).
+**R4 — English-only source.** All source strings are English; translations live in
+`text/<locale>.ts` (BCP 47). Enforced by ESLint `local/english-only` (French-specific
+characters) outside `text/`, plus `local/no-comments` (no comments in TS).
 
-**R5 — Isolated bump (consequence of R1–R3, testable).** Upgrading the `gpui-kit`
-version must only require changes in `crates/app-design` (verified by grep:
-no reference outside that crate).
+**R5 — Typed contracts.** API types and error codes are generated from
+`crates/shared` via ts-rs (`pnpm gen:bindings` in `apps/desktop`, gitignored, regenerated
+in CI). Never hand-write a type that exists in `shared`.
 
-**R6 — Bootstrap.** `app_design::init_app(cx)` once in `Application::run`, before
-any window; gpui-kit's `open_window` sets the `Root` of each window.
+**R6 — Secrets stay in the main process.** Provider keys / tokens are stored encrypted
+via Electron `safeStorage` (IPC `secrets:*`), never in the renderer or localStorage.
 
-**R7 — gpui patterns.** `SharedString` for any text held across frames;
-semantic stable `ElementId`s (never the displayed label, never a list index);
-controlled components (value in, callback = intent, the owner updates then
-`cx.notify()`); never `notify` in `render`.
+**R7 — Process per screen.** Before building a screen: primary task, object viewed or
+edited, actions, decision info, and the empty / loading / error states.
 
-**R8 — Organization.** Features (login, secrets, channels, agents…) are modules of
-`crates/desktop` (`src/features/…`). We only split into a crate when a concrete benefit
-appears (build, ownership, parallelism) — not by default.
-
-**R9 — Process per screen.** Before drawing a screen: write the primary task, the
-object being viewed/edited, the available actions, the decision info, the
-empty / loading / error / offline states, and the keyboard path.
-
-R1, R4 and R5 are enforced by `cargo xtask check` (linter `ui_isolation`); R2, R3, R6,
-R7 are review rules; R8 and R9 are process rules.
+**R8 — Visual verification (mandatory after any screen change).** A screen change in
+`src/renderer/screens/` is not done until the app has been run (`pnpm dev`), the affected
+screen opened, and visually verified with a screenshot and the accessibility tree: layout,
+focus ring, overlay open/close states, empty and loading states. The verified items must
+be reported in the final message.

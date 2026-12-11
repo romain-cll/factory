@@ -11,13 +11,14 @@ use validator::Validate;
 
 use shared::{
     crypto,
-    error::{codes, AppError, AppResult},
+    error::{AppError, AppResult, ErrorCode},
     types::{CreateSecret, SecretMeta},
 };
 
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
 
+#[utoipa::path(post, path = "/api/v1/secrets", tag = "secrets", request_body = shared::types::CreateSecret, responses((status = 200, description = "Created secret", body = shared::types::SecretMeta), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
 pub async fn create_secret(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -51,6 +52,7 @@ pub async fn create_secret(
     Ok(Json(meta))
 }
 
+#[utoipa::path(delete, path = "/api/v1/secrets/{id}", tag = "secrets", params(("id" = uuid::Uuid, Path, description = "Secret id")), responses((status = 204, description = "Deleted"), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
 pub async fn delete_secret(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -70,7 +72,7 @@ pub async fn delete_secret(
 
     if result.rows_affected() == 0 {
         return Err(AppError::coded(
-            codes::SECRET_NOT_FOUND,
+            ErrorCode::SecretNotFound,
             404,
             format!("key {id} not found"),
         ));
@@ -78,6 +80,7 @@ pub async fn delete_secret(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(get, path = "/api/v1/secrets", tag = "secrets", responses((status = 200, description = "Secret metadata (values never leave the server)", body = [shared::types::SecretMeta]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn list_secrets(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,

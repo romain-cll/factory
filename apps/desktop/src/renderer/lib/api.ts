@@ -1,0 +1,196 @@
+import createClient from 'openapi-fetch'
+import type { components, paths } from '../api/schema'
+
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    readonly detail: string,
+  ) {
+    super(detail)
+    this.name = 'ApiError'
+  }
+}
+
+const REFRESH_MARGIN_SECS = 120
+
+type Result<T> = { data?: T; error?: unknown; response: Response }
+
+export class ApiClient {
+  private baseUrl: string
+  private client: ReturnType<typeof createClient<paths>>
+  accessToken: string | null = null
+  private refreshToken: string | null = null
+  private tokenExp: number | null = null
+  private refreshPromise: Promise<void> | null = null
+
+  constructor(baseUrl: string = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:8080') {
+    this.baseUrl = baseUrl.replace(/\/$/, '')
+    this.client = createClient<paths>({ baseUrl: this.baseUrl })
+    this.client.use({
+      onRequest: async ({ request }) => {
+        if (this.accessToken) {
+          await this.ensureFreshToken()
+          request.headers.set('authorization', `Bearer ${this.accessToken}`)
+        }
+        return request
+      },
+    })
+  }
+
+  setSession(accessToken: string, refreshToken: string) {
+    this.accessToken = accessToken
+    this.refreshToken = refreshToken
+    this.tokenExp = decodeJwtExp(accessToken)
+  }
+
+  setRefreshToken(refreshToken: string) {
+    this.refreshToken = refreshToken
+  }
+
+  hasSession() {
+    return this.accessToken !== null
+  }
+
+  clearSession() {
+    this.accessToken = null
+    this.refreshToken = null
+    this.tokenExp = null
+  }
+
+  async refresh(): Promise<void> {
+    if (!this.refreshToken) throw new ApiError('auth.refresh_invalid', 'no refresh token')
+    const res = await fetch(`${this.baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: this.refreshToken }),
+    })
+    const body = (await res.json()) as { access_token?: string; error?: { code: string; detail: string } }
+    if (!res.ok || !body.access_token) {
+      throw new ApiError(body.error?.code ?? 'http', body.error?.detail ?? res.statusText)
+    }
+    this.accessToken = body.access_token
+    this.tokenExp = decodeJwtExp(body.access_token)
+  }
+
+  private async ensureFreshToken(): Promise<void> {
+    if (!this.accessToken) return
+    const now = Math.floor(Date.now() / 1000)
+    if (this.tokenExp !== null && this.tokenExp - REFRESH_MARGIN_SECS > now) return
+    this.refreshPromise ??= this.refresh().finally(() => {
+      this.refreshPromise = null
+    })
+    await this.refreshPromise
+  }
+
+  private async unwrap<T>(p: Promise<Result<T>>): Promise<T> {
+    const { data, error, response } = await p
+    if (error !== undefined || !response.ok || data === undefined) {
+      const env = (error ?? {}) as { error?: { code?: string; detail?: string } }
+      throw new ApiError(env.error?.code ?? 'http', env.error?.detail ?? response.statusText)
+    }
+    return data
+  }
+
+  health() {
+    return this.unwrap(this.client.GET('/api/v1/health'))
+  }
+
+  requestCode(email: string) {
+    return this.unwrap(this.client.POST('/api/v1/auth/request-code', { body: { email } }))
+  }
+
+  verifyCode(email: string, code: string, uniqueUsername?: string) {
+    return this.unwrap(
+      this.client.POST('/api/v1/auth/verify-code', {
+        body: {
+          email,
+          code,
+          unique_username: uniqueUsername ?? null,
+          platform: 'desktop',
+          public_key: crypto.randomUUID(),
+          push_token: null,
+        },
+      }),
+    )
+  }
+
+  usernameAvailable(username: string) {
+    return this.unwrap(
+      this.client.GET('/api/v1/auth/username-available', { params: { query: { username } } }),
+    )
+  }
+
+  listChannels() {
+    return this.unwrap(this.client.GET('/api/v1/channels'))
+  }
+
+  createChannel(body: components['schemas']['CreateChannel']) {
+    return this.unwrap(this.client.POST('/api/v1/channels', { body }))
+  }
+
+  listMessages(channelId: string) {
+    return this.unwrap(this.client.GET('/api/v1/channels/{id}/messages', { params: { path: { id: channelId } } }))
+  }
+
+  postMessage(channelId: string, body: components['schemas']['CreateMessage']) {
+    return this.unwrap(
+      this.client.POST('/api/v1/channels/{id}/messages', { params: { path: { id: channelId } }, body }),
+    )
+  }
+
+  listAgents() {
+    return this.unwrap(this.client.GET('/api/v1/agents'))
+  }
+
+  createAgent(body: components['schemas']['CreateAgent']) {
+    return this.unwrap(this.client.POST('/api/v1/agents', { body }))
+  }
+
+  createRun(agentId: string, body: components['schemas']['CreateRun']) {
+    return this.unwrap(
+      this.client.POST('/api/v1/agents/{id}/runs', { params: { path: { id: agentId } }, body }),
+    )
+  }
+
+  listRuns() {
+    return this.unwrap(this.client.GET('/api/v1/runs'))
+  }
+
+  listSecrets() {
+    return this.unwrap(this.client.GET('/api/v1/secrets'))
+  }
+
+  createSecret(body: components['schemas']['CreateSecret']) {
+    return this.unwrap(this.client.POST('/api/v1/secrets', { body }))
+  }
+
+  deleteSecret(id: string) {
+    return this.unwrap(this.client.DELETE('/api/v1/secrets/{id}', { params: { path: { id } } }))
+  }
+
+  listProviders() {
+    return this.unwrap(this.client.GET('/api/v1/providers'))
+  }
+
+  callModel(body: components['schemas']['ModelCallRequest']) {
+    return this.unwrap(this.client.POST('/api/v1/model/call', { body }))
+  }
+
+  wsUrl(): string {
+    const base = this.baseUrl.replace('http://', 'ws://').replace('https://', 'wss://')
+    return `${base}/api/v1/ws?token=${this.accessToken ?? ''}`
+  }
+}
+
+function decodeJwtExp(token: string): number | null {
+  const part = token.split('.')[1]
+  if (!part) return null
+  try {
+    const payload = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as { exp?: number }
+    return payload.exp ?? null
+  } catch {
+    return null
+  }
+}
+
+export const api = new ApiClient()

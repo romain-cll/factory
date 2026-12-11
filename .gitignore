@@ -16,11 +16,13 @@ sqlx-data.json
 *.swp
 .DS_Store
 
-# Mobile (React Native / Expo)
-mobile/node_modules/
-mobile/.expo/
-mobile/android/
-mobile/ios/
+# Mobile app (React Native / Expo) — lives in apps/mobile
+apps/mobile/.expo/
+apps/mobile/android/
+apps/mobile/ios/
 
 # Logs
 *.log
+
+# JS / pnpm
+node_modules/

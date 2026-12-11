@@ -10,7 +10,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{codes, AppError, AppResult},
+    error::{AppError, AppResult, ErrorCode},
     model,
     types::{Agent, CreateRun, Run, RunResponse, WsEvent},
 };
@@ -20,6 +20,7 @@ use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
 use crate::ws;
 
+#[utoipa::path(post, path = "/api/v1/agents/{id}/runs", tag = "runs", params(("id" = uuid::Uuid, Path, description = "Agent id")), request_body = shared::types::CreateRun, responses((status = 200, description = "Run launched", body = shared::types::RunResponse), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
 pub async fn create_run(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -76,7 +77,7 @@ async fn load_agent(state: &AppState, tenant_id: Uuid, agent_id: Uuid) -> AppRes
     .map_err(AppError::Database)?
     .ok_or_else(|| {
         AppError::coded(
-            codes::AGENT_NOT_FOUND,
+            ErrorCode::AgentNotFound,
             404,
             format!("agent {agent_id} not found"),
         )
@@ -250,6 +251,7 @@ fn broadcast_run(state: &AppState, run: &Run) {
     }
 }
 
+#[utoipa::path(get, path = "/api/v1/runs", tag = "runs", responses((status = 200, description = "Runs of the workspace", body = [shared::types::Run]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn list_runs(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -268,6 +270,7 @@ pub async fn list_runs(
     Ok(Json(runs))
 }
 
+#[utoipa::path(get, path = "/api/v1/runs/{id}", tag = "runs", params(("id" = uuid::Uuid, Path, description = "Run id")), responses((status = 200, description = "Run", body = shared::types::Run), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
 pub async fn get_run(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -285,7 +288,7 @@ pub async fn get_run(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::coded(codes::RUN_NOT_FOUND, 404, format!("run {id} not found")))?;
+    .ok_or_else(|| AppError::coded(ErrorCode::RunNotFound, 404, format!("run {id} not found")))?;
     Ok(Json(run))
 }
 

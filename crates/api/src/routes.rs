@@ -1,4 +1,8 @@
 //! Axum router definition.
+//!
+//! The `OpenAPI` document is generated from the `#[utoipa::path]` annotations below and
+//! served at `GET /api/v1/openapi.json`. The WebSocket endpoint (`/api/v1/ws`) is not part
+//! of it (`OpenAPI` does not model WS); its frame types are exported to TS via ts-rs.
 
 use std::sync::Arc;
 
@@ -9,6 +13,7 @@ use axum::{
 };
 use sqlx::PgPool;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use utoipa::OpenApi as _;
 
 use shared::crypto::MasterKey;
 
@@ -18,6 +23,84 @@ use crate::{
     models::Gateway,
     ws::{ws_handler, WsHub},
 };
+
+#[derive(utoipa::OpenApi)]
+#[openapi(
+    info(
+        title = "Factory API",
+        version = "0.1.0",
+        description = "REST API of Factory. Server-pushed events go over the WebSocket at /api/v1/ws (not modeled here). Errors are always {\"error\": {\"code\", \"detail\"}} with a stable machine-readable code."
+    ),
+    paths(
+        handlers::health::health,
+        auth::handlers::request_code,
+        auth::handlers::verify_code,
+        auth::handlers::username_available,
+        auth::handlers::refresh,
+        handlers::channels::list_channels,
+        handlers::channels::create_channel,
+        handlers::channels::list_messages,
+        handlers::channels::post_message,
+        handlers::agents::list_agents,
+        handlers::agents::create_agent,
+        handlers::agents::get_agent,
+        handlers::runs::create_run,
+        handlers::runs::list_runs,
+        handlers::runs::get_run,
+        handlers::secrets::list_secrets,
+        handlers::secrets::create_secret,
+        handlers::secrets::delete_secret,
+        handlers::model::call_model,
+        handlers::model::list_providers,
+    ),
+    components(schemas(
+        shared::types::Workspace,
+        shared::types::CreateWorkspace,
+        shared::types::Agent,
+        shared::types::CreateAgent,
+        shared::types::HealthResponse,
+        shared::types::RequestCode,
+        shared::types::RequestCodeResponse,
+        shared::types::VerifyCode,
+        shared::types::VerifyCodeResponse,
+        shared::types::UsernameAvailability,
+        shared::types::RefreshRequest,
+        shared::types::RefreshResponse,
+        shared::types::CreateSecret,
+        shared::types::SecretMeta,
+        shared::types::ProviderInfo,
+        shared::types::CreateRun,
+        shared::types::Run,
+        shared::types::RunResponse,
+        shared::types::Channel,
+        shared::types::CreateChannel,
+        shared::types::Message,
+        shared::types::CreateMessage,
+        shared::types::WsEvent,
+        shared::types::WsCommand,
+        shared::model::ModelCallRequest,
+        shared::model::ChatMessage,
+        shared::model::ChatRequest,
+        shared::model::ChatResponse,
+        shared::error::ErrorResponse,
+        shared::error::ErrorBody,
+        shared::error::ErrorCode,
+    )),
+    tags(
+        (name = "auth", description = "OTP email login"),
+        (name = "channels", description = "Channels and messages"),
+        (name = "agents", description = "Agents"),
+        (name = "runs", description = "Agent runs"),
+        (name = "secrets", description = "Provider API keys (encrypted at rest)"),
+        (name = "model", description = "Model calls and provider catalog"),
+        (name = "health", description = "Health check")
+    )
+)]
+pub struct ApiDoc;
+
+async fn openapi_json() -> axum::Json<utoipa::openapi::OpenApi> {
+    axum::Json(ApiDoc::openapi())
+}
 
 pub fn router(
     pool: PgPool,
@@ -41,6 +124,7 @@ pub fn router(
         .route("/auth/verify-code", post(auth::verify_code))
         .route("/auth/refresh", post(auth::refresh))
         .route("/auth/username-available", get(auth::username_available))
+        .route("/openapi.json", get(openapi_json))
         .with_state(state.clone());
 
     let api_open = Router::new()
@@ -94,4 +178,53 @@ pub struct AppState {
     pub master_key: MasterKey,
     pub gateway: Gateway,
     pub ws_hub: WsHub,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ApiDoc;
+    use utoipa::OpenApi;
+
+    const EXPECTED_PATHS: &[&str] = &[
+        "/api/v1/health",
+        "/api/v1/auth/request-code",
+        "/api/v1/auth/verify-code",
+        "/api/v1/auth/refresh",
+        "/api/v1/auth/username-available",
+        "/api/v1/channels",
+        "/api/v1/channels/{id}/messages",
+        "/api/v1/agents",
+        "/api/v1/agents/{id}",
+        "/api/v1/agents/{id}/runs",
+        "/api/v1/runs",
+        "/api/v1/runs/{id}",
+        "/api/v1/secrets",
+        "/api/v1/secrets/{id}",
+        "/api/v1/model/call",
+        "/api/v1/providers",
+    ];
+
+    #[test]
+    fn openapi_covers_all_rest_routes() {
+        let doc = ApiDoc::openapi();
+        for expected in EXPECTED_PATHS {
+            assert!(
+                doc.paths.paths.contains_key(*expected),
+                "route {expected} missing from the OpenAPI document"
+            );
+        }
+    }
+
+    #[test]
+    fn dump_openapi_schema() {
+        let Ok(out) = std::env::var("OPENAPI_OUT") else {
+            return;
+        };
+        let path = std::path::Path::new(&out);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let json = serde_json::to_string_pretty(&ApiDoc::openapi()).unwrap();
+        std::fs::write(path, json).unwrap();
+    }
 }

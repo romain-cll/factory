@@ -18,6 +18,7 @@ use shared::{
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
 
+#[utoipa::path(post, path = "/api/v1/model/call", tag = "model", request_body = shared::model::ModelCallRequest, responses((status = 200, description = "Model response", body = shared::model::ChatResponse), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
 pub async fn call_model(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -60,6 +61,7 @@ pub async fn call_model(
     Ok(Json(call.response))
 }
 
+#[utoipa::path(get, path = "/api/v1/providers", tag = "model", responses((status = 200, description = "Built-in providers", body = [shared::types::ProviderInfo]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn list_providers(State(state): State<AppState>) -> Json<Vec<ProviderInfo>> {
     Json(state.gateway.list())
 }

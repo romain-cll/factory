@@ -49,10 +49,15 @@ fn collect_text_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path
-                .file_name()
-                .is_some_and(|n| n == "target" || n == ".git" || n == ".vibe" || n == "reference")
-            {
+            if path.file_name().is_some_and(|n| {
+                n == "target"
+                    || n == ".git"
+                    || n == ".vibe"
+                    || n == "reference"
+                    || n == "node_modules"
+                    || n == "out"
+                    || n == "dist"
+            }) {
                 continue;
             }
             collect_text_files(&path, out);

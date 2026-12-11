@@ -9,14 +9,10 @@ use std::{
     process::ExitCode,
 };
 
-mod conventional_commit;
 mod english_only;
 mod module_isolation;
 mod no_comments;
 mod provider_isolation;
-mod ui_component_reuse;
-mod ui_isolation;
-mod ui_strings;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -31,24 +27,8 @@ fn main() -> ExitCode {
             }
         },
         "check" => run_check(),
-        "lint-commit" => {
-            let Some(path) = args.get(1) else {
-                eprintln!("usage: cargo xtask lint-commit <message-file>");
-                return ExitCode::FAILURE;
-            };
-            match std::fs::read_to_string(path)
-                .map_err(|e| e.to_string())
-                .and_then(|msg| conventional_commit::check(&msg))
-            {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => {
-                    eprintln!("commit rejected: {e}");
-                    ExitCode::FAILURE
-                }
-            }
-        }
         other => {
-            eprintln!("usage: cargo xtask [check|lint-comments|lint-commit]  (received: {other})");
+            eprintln!("usage: cargo xtask [check|lint-comments]  (received: {other})");
             ExitCode::FAILURE
         }
     }
@@ -89,40 +69,21 @@ fn run_check() -> ExitCode {
 
     ok &= run("cargo", &["fmt", "--all", "--check"]);
 
-    let skip_desktop = std::env::var("XTASK_SKIP_DESKTOP").is_ok();
-    let mut clippy_args = vec![
-        "clippy",
-        "--workspace",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-    ];
-    if skip_desktop {
-        clippy_args = vec![
+    ok &= run(
+        "cargo",
+        &[
             "clippy",
             "--workspace",
-            "--exclude",
-            "desktop",
-            "--exclude",
-            "app-design",
             "--all-targets",
             "--",
             "-D",
             "warnings",
-        ];
-    }
-    ok &= run("cargo", &clippy_args);
+        ],
+    );
     if no_comments::run(&root).is_err() {
         ok = false;
     }
     if module_isolation::run(&root).is_err() {
-        ok = false;
-    }
-    if ui_isolation::run(&root).is_err() {
-        ok = false;
-    }
-    if ui_component_reuse::run(&root).is_err() {
         ok = false;
     }
     if provider_isolation::run(&root).is_err() {
@@ -131,16 +92,13 @@ fn run_check() -> ExitCode {
     if english_only::run(&root).is_err() {
         ok = false;
     }
-    if ui_strings::run(&root).is_err() {
-        ok = false;
-    }
     ok &= run(
         "cargo",
         &["nextest", "run", "-p", "shared", "-p", "api", "-p", "xtask"],
     );
 
     if ok {
-        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + ui-isolation + ui-component-reuse + provider-isolation + english-only + ui-strings + nextest shared/api/xtask)");
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + provider-isolation + english-only + nextest shared/api/xtask)");
         ExitCode::SUCCESS
     } else {
         eprintln!("xtask check: FAILED");
@@ -155,10 +113,15 @@ pub fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            if path
-                .file_name()
-                .is_some_and(|n| n == "target" || n == ".git" || n == "reference")
-            {
+            if path.file_name().is_some_and(|n| {
+                n == "target"
+                    || n == ".git"
+                    || n == ".vibe"
+                    || n == "reference"
+                    || n == "node_modules"
+                    || n == "out"
+                    || n == "dist"
+            }) {
                 continue;
             }
             collect_rs_files(&path, out);

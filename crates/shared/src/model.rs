@@ -5,6 +5,7 @@
 //! `provider` and `secret_id` — never the prompt or the response.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use uuid::Uuid;
 use validator::Validate;
 
@@ -13,8 +14,9 @@ pub const DEFAULT_MAX_TOKENS: u32 = 1024;
 
 /// Manual model call (HTTP). `key` = secret id; `model` = model name at the provider
 /// of this key (e.g. `mistral-small-latest`), default = first in the catalog.
-#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
 pub struct ModelCallRequest {
+    #[schema(value_type = uuid::Uuid)]
     pub key: Uuid,
     #[validate(length(max = 100))]
     pub model: Option<String>,
@@ -23,14 +25,14 @@ pub struct ModelCallRequest {
 }
 
 /// A chat message, neutral (role + content).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
 }
 
 /// Neutral request to any chat provider.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<ChatMessage>,
@@ -40,7 +42,7 @@ pub struct ChatRequest {
 /// Neutral response from a chat provider. `cost_eur` is never displayed in the `UI`
 /// (indicative pricing): it is used only for the `events` log and for future
 /// per-key circuit breakers.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ChatResponse {
     pub model: String,
     pub content: String,
