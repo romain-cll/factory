@@ -3,12 +3,15 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@ui-sdk/react/button'
 import { Field, FieldError, FieldLabel } from '@ui-sdk/react/field'
-import { OTPInput, OTPInputGroup, OTPInputSlot } from '@ui-sdk/react/otp-input'
+import { OTPInput, OTPInputGroup, OTPInputSeparator, OTPInputSlot } from '@ui-sdk/react/otp-input'
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
 import { useSession } from '../lib/session'
 
 const CODE_LENGTH = 6
+
+const slotClass =
+  'h-11 w-9 rounded-lg border border-neutral-300 bg-white text-center text-sm data-filled:border-neutral-500 data-active:border-neutral-900 data-[invalid]:border-red-500'
 
 export default function Otp() {
   const { t } = useTranslation()
@@ -36,23 +39,26 @@ export default function Otp() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6">
       <h1 className="text-xl font-semibold">{t('login.title')}</h1>
-      <Field name="code" invalid={(errorCode !== null) || undefined}>
+      <Field name="code" invalid={(errorCode !== null) || undefined} className="items-center">
         <FieldLabel>{t('login.code.label')}</FieldLabel>
         <OTPInput
           maxLength={CODE_LENGTH}
           value={code}
           onValueChange={setCode}
           autoFocus
-          className="flex gap-2"
+          textAlign="center"
+          className="flex justify-center gap-3"
         >
           <OTPInputGroup className="flex gap-2">
-            {Array.from({ length: CODE_LENGTH }, (_, i) => (
-              <OTPInputSlot
-                key={i}
-                index={i}
-                className="h-11 w-9 rounded-lg border border-neutral-300 bg-white text-center text-sm data-filled:border-neutral-500 data-active:border-neutral-900 data-[invalid]:border-red-500"
-              />
-            ))}
+            <OTPInputSlot index={0} className={slotClass} />
+            <OTPInputSlot index={1} className={slotClass} />
+            <OTPInputSlot index={2} className={slotClass} />
+          </OTPInputGroup>
+          <OTPInputSeparator className="text-neutral-400">-</OTPInputSeparator>
+          <OTPInputGroup className="flex gap-2">
+            <OTPInputSlot index={3} className={slotClass} />
+            <OTPInputSlot index={4} className={slotClass} />
+            <OTPInputSlot index={5} className={slotClass} />
           </OTPInputGroup>
         </OTPInput>
         <FieldError className="text-sm text-red-600">
