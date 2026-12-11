@@ -74,7 +74,7 @@ export default function Otp() {
       <form className="flex flex-col gap-4" onSubmit={onSubmit}>
         <h1 className="text-xl font-semibold">{t('login.title')}</h1>
         <Field name="code" invalid={(errorCode !== null) || undefined} className="items-center">
-          <FieldLabel className="self-stretch text-right">{t('login.code.label')}</FieldLabel>
+          <FieldLabel className="self-stretch text-left">{t('login.code.label')}</FieldLabel>
           <OTPInput
             maxLength={CODE_LENGTH}
             value={code}

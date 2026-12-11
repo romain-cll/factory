@@ -47,7 +47,7 @@ export default function Login() {
           invalid={(showError || errorCode !== null) || undefined}
           className="items-center"
         >
-          <FieldLabel className="self-stretch text-right">{t('login.email.label')}</FieldLabel>
+          <FieldLabel className="self-stretch text-left">{t('login.email.label')}</FieldLabel>
           <Input
             type="email"
             autoFocus
