@@ -48,6 +48,7 @@ const frFR: typeof en = {
   'app.nav.keys': 'Clés API',
   'app.nav.model': 'Modèle',
   'app.logout': 'Se déconnecter',
+  'app.sidebar.toggle': 'Afficher la barre latérale',
   'home.title': 'Accueil',
   'home.channels': 'Salons',
   'home.agents': 'Agents',
