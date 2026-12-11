@@ -14,7 +14,11 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen">
-      {sidebarOpen ? <aside className="w-64 shrink-0 border-r border-neutral-200" /> : null}
+      <aside
+        className={`shrink-0 overflow-hidden border-r transition-all duration-200 ease-out motion-reduce:transition-none ${
+          sidebarOpen ? 'w-64 border-neutral-200' : 'w-0 border-transparent'
+        }`}
+      />
       <main className="flex min-h-screen flex-1 flex-col">
         <div className="flex justify-start p-4">
           <Button
