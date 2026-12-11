@@ -1,4 +1,4 @@
-import type { ErrorCode } from '../bindings/error-codes'
+import type { ErrorCode } from '../bindings/ErrorCode'
 
 const withPrefix = <P extends string, K extends string, V>(
   prefix: P,

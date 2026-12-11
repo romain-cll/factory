@@ -1,22 +1,5 @@
-import type { Agent } from '../bindings/Agent'
-import type { Channel } from '../bindings/Channel'
-import type { ChatResponse } from '../bindings/ChatResponse'
-import type { CreateAgent } from '../bindings/CreateAgent'
-import type { CreateChannel } from '../bindings/CreateChannel'
-import type { CreateMessage } from '../bindings/CreateMessage'
-import type { CreateRun } from '../bindings/CreateRun'
-import type { CreateSecret } from '../bindings/CreateSecret'
-import type { HealthResponse } from '../bindings/HealthResponse'
-import type { Message } from '../bindings/Message'
-import type { ModelCallRequest } from '../bindings/ModelCallRequest'
-import type { ProviderInfo } from '../bindings/ProviderInfo'
-import type { RefreshResponse } from '../bindings/RefreshResponse'
-import type { RequestCodeResponse } from '../bindings/RequestCodeResponse'
-import type { Run } from '../bindings/Run'
-import type { RunResponse } from '../bindings/RunResponse'
-import type { SecretMeta } from '../bindings/SecretMeta'
-import type { UsernameAvailability } from '../bindings/UsernameAvailability'
-import type { VerifyCodeResponse } from '../bindings/VerifyCodeResponse'
+import createClient from 'openapi-fetch'
+import type { components, paths } from '../api/schema'
 
 export class ApiError extends Error {
   constructor(
@@ -28,20 +11,13 @@ export class ApiError extends Error {
   }
 }
 
-interface ErrorEnvelope {
-  error: { code: string; detail: string }
-}
-
 const REFRESH_MARGIN_SECS = 120
 
-interface RequestOptions {
-  method?: string
-  body?: unknown
-  auth?: boolean
-}
+type Result<T> = { data?: T; error?: unknown; response: Response }
 
 export class ApiClient {
   private baseUrl: string
+  private client: ReturnType<typeof createClient<paths>>
   accessToken: string | null = null
   private refreshToken: string | null = null
   private tokenExp: number | null = null
@@ -49,6 +25,16 @@ export class ApiClient {
 
   constructor(baseUrl: string = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:8080') {
     this.baseUrl = baseUrl.replace(/\/$/, '')
+    this.client = createClient<paths>({ baseUrl: this.baseUrl })
+    this.client.use({
+      onRequest: async ({ request }) => {
+        if (this.accessToken) {
+          await this.ensureFreshToken()
+          request.headers.set('authorization', `Bearer ${this.accessToken}`)
+        }
+        return request
+      },
+    })
   }
 
   setSession(accessToken: string, refreshToken: string) {
@@ -73,9 +59,17 @@ export class ApiClient {
 
   async refresh(): Promise<void> {
     if (!this.refreshToken) throw new ApiError('auth.refresh_invalid', 'no refresh token')
-    const res = await this.request<RefreshResponse>('/auth/refresh', { body: { refresh_token: this.refreshToken } })
-    this.accessToken = res.access_token
-    this.tokenExp = decodeJwtExp(res.access_token)
+    const res = await fetch(`${this.baseUrl}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refresh_token: this.refreshToken }),
+    })
+    const body = (await res.json()) as { access_token?: string; error?: { code: string; detail: string } }
+    if (!res.ok || !body.access_token) {
+      throw new ApiError(body.error?.code ?? 'http', body.error?.detail ?? res.statusText)
+    }
+    this.accessToken = body.access_token
+    this.tokenExp = decodeJwtExp(body.access_token)
   }
 
   private async ensureFreshToken(): Promise<void> {
@@ -88,99 +82,98 @@ export class ApiClient {
     await this.refreshPromise
   }
 
-  async request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-    const method = opts.method ?? (opts.body === undefined ? 'GET' : 'POST')
-    if (opts.auth) await this.ensureFreshToken()
-    const headers: Record<string, string> = { 'content-type': 'application/json' }
-    if (opts.auth && this.accessToken) headers.authorization = `Bearer ${this.accessToken}`
-    const res = await fetch(`${this.baseUrl}/api/v1${path}`, {
-      method,
-      headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    })
-    if (res.status === 204) return undefined as T
-    if (!res.ok) {
-      const env = (await res.json().catch(() => null)) as ErrorEnvelope | null
-      throw new ApiError(env?.error?.code ?? 'http', env?.error?.detail ?? res.statusText)
+  private async unwrap<T>(p: Promise<Result<T>>): Promise<T> {
+    const { data, error, response } = await p
+    if (error !== undefined || !response.ok || data === undefined) {
+      const env = (error ?? {}) as { error?: { code?: string; detail?: string } }
+      throw new ApiError(env.error?.code ?? 'http', env.error?.detail ?? response.statusText)
     }
-    return (await res.json()) as T
+    return data
   }
 
   health() {
-    return this.request<HealthResponse>('/health')
+    return this.unwrap(this.client.GET('/api/v1/health'))
   }
 
   requestCode(email: string) {
-    return this.request<RequestCodeResponse>('/auth/request-code', { body: { email } })
+    return this.unwrap(this.client.POST('/api/v1/auth/request-code', { body: { email } }))
   }
 
   verifyCode(email: string, code: string, uniqueUsername?: string) {
-    return this.request<VerifyCodeResponse>('/auth/verify-code', {
-      body: {
-        email,
-        code,
-        unique_username: uniqueUsername ?? null,
-        platform: 'desktop',
-        public_key: crypto.randomUUID(),
-        push_token: null,
-      },
-    })
+    return this.unwrap(
+      this.client.POST('/api/v1/auth/verify-code', {
+        body: {
+          email,
+          code,
+          unique_username: uniqueUsername ?? null,
+          platform: 'desktop',
+          public_key: crypto.randomUUID(),
+          push_token: null,
+        },
+      }),
+    )
   }
 
   usernameAvailable(username: string) {
-    return this.request<UsernameAvailability>(`/auth/username-available?username=${encodeURIComponent(username)}`)
+    return this.unwrap(
+      this.client.GET('/api/v1/auth/username-available', { params: { query: { username } } }),
+    )
   }
 
   listChannels() {
-    return this.request<Channel[]>('/channels', { auth: true })
+    return this.unwrap(this.client.GET('/api/v1/channels'))
   }
 
-  createChannel(body: CreateChannel) {
-    return this.request<Channel>('/channels', { body, auth: true })
+  createChannel(body: components['schemas']['CreateChannel']) {
+    return this.unwrap(this.client.POST('/api/v1/channels', { body }))
   }
 
   listMessages(channelId: string) {
-    return this.request<Message[]>(`/channels/${channelId}/messages`, { auth: true })
+    return this.unwrap(this.client.GET('/api/v1/channels/{id}/messages', { params: { path: { id: channelId } } }))
   }
 
-  postMessage(channelId: string, body: CreateMessage) {
-    return this.request<Message>(`/channels/${channelId}/messages`, { body, auth: true })
+  postMessage(channelId: string, body: components['schemas']['CreateMessage']) {
+    return this.unwrap(
+      this.client.POST('/api/v1/channels/{id}/messages', { params: { path: { id: channelId } }, body }),
+    )
   }
 
   listAgents() {
-    return this.request<Agent[]>('/agents', { auth: true })
+    return this.unwrap(this.client.GET('/api/v1/agents'))
   }
 
-  createAgent(body: CreateAgent) {
-    return this.request<Agent>('/agents', { body, auth: true })
+  createAgent(body: components['schemas']['CreateAgent']) {
+    return this.unwrap(this.client.POST('/api/v1/agents', { body }))
   }
 
-  createRun(agentId: string, body: CreateRun) {
-    return this.request<RunResponse>(`/agents/${agentId}/runs`, { body, auth: true })
+  createRun(agentId: string, body: components['schemas']['CreateRun']) {
+    return this.unwrap(
+      this.client.POST('/api/v1/agents/{id}/runs', { params: { path: { id: agentId } }, body }),
+    )
   }
 
   listRuns() {
-    return this.request<Run[]>('/runs', { auth: true })
+    return this.unwrap(this.client.GET('/api/v1/runs'))
   }
 
   listSecrets() {
-    return this.request<SecretMeta[]>('/secrets', { auth: true })
+    return this.unwrap(this.client.GET('/api/v1/secrets'))
   }
 
-  createSecret(body: CreateSecret) {
-    return this.request<SecretMeta>('/secrets', { body, auth: true })
+  createSecret(body: components['schemas']['CreateSecret']) {
+    return this.unwrap(this.client.POST('/api/v1/secrets', { body }))
   }
 
   deleteSecret(id: string) {
-    return this.request<void>(`/secrets/${id}`, { method: 'DELETE', auth: true })
+    return this.unwrap(this.client.DELETE('/api/v1/secrets/{id}', { params: { path: { id } } }))
   }
 
   listProviders() {
-    return this.request<ProviderInfo[]>('/providers', { auth: true })
+    return this.unwrap(this.client.GET('/api/v1/providers'))
   }
 
-  callModel(body: ModelCallRequest) {
-    return this.request<ChatResponse>('/model/call', { body, auth: true })
+  callModel(body: components['schemas']['ModelCallRequest']) {
+    return this.unwrap(this.client.POST('/api/v1/model/call', { body }))
   }
 
   wsUrl(): string {

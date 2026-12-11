@@ -1,4 +1,4 @@
-import type { ErrorCode } from '../bindings/error-codes'
+import type { ErrorCode } from '../bindings/ErrorCode'
 import i18n from './i18n'
 
 export function translateError(code: string): string {

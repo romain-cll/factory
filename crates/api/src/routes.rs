@@ -220,7 +220,11 @@ mod tests {
         let Ok(out) = std::env::var("OPENAPI_OUT") else {
             return;
         };
+        let path = std::path::Path::new(&out);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
         let json = serde_json::to_string_pretty(&ApiDoc::openapi()).unwrap();
-        std::fs::write(out, json).unwrap();
+        std::fs::write(path, json).unwrap();
     }
 }

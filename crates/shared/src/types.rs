@@ -191,20 +191,20 @@ pub struct CreateRun {
 pub struct Run {
     #[schema(value_type = uuid::Uuid)]
     pub id: RunId,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub trace_id: Option<Uuid>,
     #[schema(value_type = uuid::Uuid)]
     pub tenant_id: TenantId,
     /// Output channel, `None` = outside a channel.
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub channel_id: Option<ChannelId>,
     /// Thread of the run (from the source message), `None` = channel level.
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub thread_root_id: Option<Uuid>,
     /// Message that woke the run (mention), `None` = manual/trigger.
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub source_message_id: Option<Uuid>,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub agent_id: Option<AgentId>,
     pub kind: String,
     pub status: String,
@@ -235,7 +235,7 @@ pub struct Channel {
     #[schema(value_type = uuid::Uuid)]
     pub tenant_id: TenantId,
     pub kind: String,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub parent_id: Option<ChannelId>,
     pub name: Option<String>,
     pub is_private: bool,
@@ -247,7 +247,7 @@ pub struct Channel {
 pub struct CreateChannel {
     #[validate(length(min = 1, max = 20))]
     pub kind: String,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub parent_id: Option<ChannelId>,
     #[validate(length(max = 100))]
     pub name: Option<String>,
@@ -263,14 +263,14 @@ pub struct Message {
     pub tenant_id: TenantId,
     #[schema(value_type = uuid::Uuid)]
     pub channel_id: ChannelId,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub thread_root_id: Option<Uuid>,
     /// Producing run, `None` = human author.
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub run_id: Option<RunId>,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub actor_account_id: Option<AccountId>,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub actor_agent_id: Option<AgentId>,
     pub kind: String,
     pub body: String,
@@ -283,7 +283,7 @@ pub struct Message {
 pub struct CreateMessage {
     #[validate(length(min = 1, max = 8_000))]
     pub body: String,
-    #[schema(value_type = uuid::Uuid)]
+    #[schema(value_type = Option<uuid::Uuid>)]
     pub thread_root_id: Option<Uuid>,
 }
 

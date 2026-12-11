@@ -45,13 +45,13 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: bindings + typecheck + lint
+      - name: codegen + typecheck + lint
         env:
           SQLX_OFFLINE: "true"
         run: |
           cd apps
           pnpm install
           cd desktop
-          pnpm gen:bindings
+          pnpm gen
           pnpm typecheck
           pnpm lint
