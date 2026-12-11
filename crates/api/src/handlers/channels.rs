@@ -10,7 +10,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{codes, AppError, AppResult},
+    error::{AppError, AppResult, ErrorCode},
     types::{Channel, CreateChannel, CreateMessage, Message, WsEvent},
 };
 
@@ -19,6 +19,7 @@ use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
 use crate::ws;
 
+#[utoipa::path(get, path = "/api/v1/channels", tag = "channels", responses((status = 200, description = "Channels of the workspace", body = [shared::types::Channel]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn list_channels(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -38,6 +39,7 @@ pub async fn list_channels(
     Ok(Json(channels))
 }
 
+#[utoipa::path(post, path = "/api/v1/channels", tag = "channels", request_body = shared::types::CreateChannel, responses((status = 200, description = "Created channel", body = shared::types::Channel), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
 pub async fn create_channel(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -46,21 +48,21 @@ pub async fn create_channel(
     payload.validate().map_err(|e| AppError::validation(&e))?;
     if !matches!(payload.kind.as_str(), "category" | "channel" | "direct") {
         return Err(AppError::coded(
-            codes::VALIDATION,
+            ErrorCode::Validation,
             422,
             "kind must be category, channel or direct",
         ));
     }
     if payload.kind == "category" && payload.parent_id.is_some() {
         return Err(AppError::coded(
-            codes::VALIDATION,
+            ErrorCode::Validation,
             422,
             "a category has no parent",
         ));
     }
     if payload.kind == "channel" && payload.parent_id.is_none() {
         return Err(AppError::coded(
-            codes::VALIDATION,
+            ErrorCode::Validation,
             422,
             "a channel needs a parent category",
         ));
@@ -84,6 +86,7 @@ pub async fn create_channel(
     Ok(Json(channel))
 }
 
+#[utoipa::path(get, path = "/api/v1/channels/{id}/messages", tag = "channels", params(("id" = uuid::Uuid, Path, description = "Channel id")), responses((status = 200, description = "Top-level messages", body = [shared::types::Message]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
 pub async fn list_messages(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -107,6 +110,7 @@ pub async fn list_messages(
     Ok(Json(messages))
 }
 
+#[utoipa::path(post, path = "/api/v1/channels/{id}/messages", tag = "channels", params(("id" = uuid::Uuid, Path, description = "Channel id")), request_body = shared::types::CreateMessage, responses((status = 200, description = "Posted message", body = shared::types::Message), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
 pub async fn post_message(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -125,7 +129,7 @@ pub async fn post_message(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::coded(codes::CHANNEL_NOT_FOUND, 404, "channel not found"))?;
+    .ok_or_else(|| AppError::coded(ErrorCode::ChannelNotFound, 404, "channel not found"))?;
 
     let message = sqlx::query_as!(
         Message,

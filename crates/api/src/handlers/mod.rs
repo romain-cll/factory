@@ -1,11 +1,11 @@
 //! HTTP handlers. All incoming data is validated by serde + validator.
 
-mod agents;
-mod channels;
-mod health;
-mod model;
-mod runs;
-mod secrets;
+pub mod agents;
+pub mod channels;
+pub mod health;
+pub mod model;
+pub mod runs;
+pub mod secrets;
 
 pub use agents::{create_agent, get_agent, list_agents};
 pub use channels::{create_channel, list_channels, list_messages, post_message};

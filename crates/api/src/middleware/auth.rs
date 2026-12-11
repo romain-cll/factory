@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use uuid::Uuid;
 
-use shared::error::{codes, AppError, AppResult};
+use shared::error::{AppError, AppResult, ErrorCode};
 
 use crate::routes::AppState;
 
@@ -32,10 +32,10 @@ pub fn authenticate_token(access_secret: &str, token: &str) -> AppResult<Uuid> {
         &jsonwebtoken::DecodingKey::from_secret(access_secret.as_bytes()),
         &validation,
     )
-    .map_err(|_| AppError::coded(codes::AUTH_TOKEN_INVALID, 401, "invalid or expired token"))?;
+    .map_err(|_| AppError::coded(ErrorCode::AuthTokenInvalid, 401, "invalid or expired token"))?;
 
     Uuid::parse_str(&data.claims.sub)
-        .map_err(|_| AppError::coded(codes::AUTH_TOKEN_INVALID, 401, "invalid sub"))
+        .map_err(|_| AppError::coded(ErrorCode::AuthTokenInvalid, 401, "invalid sub"))
 }
 
 pub async fn require_auth(
@@ -49,7 +49,7 @@ pub async fn require_auth(
         .and_then(|h| h.to_str().ok())
         .ok_or_else(|| {
             AppError::coded(
-                codes::AUTH_MISSING_HEADER,
+                ErrorCode::AuthMissingHeader,
                 401,
                 "missing Authorization header",
             )
@@ -57,7 +57,7 @@ pub async fn require_auth(
 
     let token = header
         .strip_prefix("Bearer ")
-        .ok_or_else(|| AppError::coded(codes::AUTH_BAD_FORMAT, 401, "expected Bearer format"))?;
+        .ok_or_else(|| AppError::coded(ErrorCode::AuthBadFormat, 401, "expected Bearer format"))?;
 
     let account_id = authenticate_token(&state.access_secret, token)?;
 
@@ -73,5 +73,5 @@ pub async fn resolve_tenant(pool: &sqlx::PgPool, account_id: Uuid) -> AppResult<
     .fetch_optional(pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::coded(codes::AUTH_NO_WORKSPACE, 403, "no workspace for this account"))
+    .ok_or_else(|| AppError::coded(ErrorCode::AuthNoWorkspace, 403, "no workspace for this account"))
 }

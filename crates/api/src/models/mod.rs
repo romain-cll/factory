@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use shared::crypto::{self, MasterKey};
-use shared::error::{codes, AppError, AppResult};
+use shared::error::{AppError, AppResult, ErrorCode};
 use shared::model::{ChatMessage, ChatRequest, ChatResponse, DEFAULT_MAX_TOKENS};
 use shared::types::ProviderInfo;
 
@@ -105,7 +105,7 @@ impl Gateway {
     pub fn provider(&self, id: &str) -> AppResult<Arc<dyn ModelProvider>> {
         self.providers.get(id).cloned().ok_or_else(|| {
             AppError::coded(
-                codes::PROVIDER_UNKNOWN,
+                ErrorCode::ProviderUnknown,
                 422,
                 format!(
                     "unknown provider \"{id}\" (catalog: {})",
@@ -141,7 +141,7 @@ impl Gateway {
         .map_err(AppError::Database)?
         .ok_or_else(|| {
             AppError::coded(
-                codes::SECRET_NOT_FOUND,
+                ErrorCode::SecretNotFound,
                 404,
                 format!("key {key_id} not found"),
             )

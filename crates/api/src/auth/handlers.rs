@@ -8,7 +8,7 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{codes, AppError, AppResult},
+    error::{AppError, AppResult, ErrorCode},
     types::{
         RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, UsernameAvailability,
         VerifyCode, VerifyCodeResponse,
@@ -18,6 +18,7 @@ use shared::{
 use crate::auth::otp;
 use crate::routes::AppState;
 
+#[utoipa::path(post, path = "/api/v1/auth/request-code", tag = "auth", request_body = shared::types::RequestCode, responses((status = 200, description = "OTP code sent", body = shared::types::RequestCodeResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
 pub async fn request_code(
     State(state): State<AppState>,
     Json(payload): Json<RequestCode>,
@@ -44,6 +45,7 @@ pub async fn request_code(
     Ok(Json(RequestCodeResponse { ok: true }))
 }
 
+#[utoipa::path(post, path = "/api/v1/auth/verify-code", tag = "auth", request_body = shared::types::VerifyCode, responses((status = 200, description = "Session tokens or signup required", body = shared::types::VerifyCodeResponse), (status = 401, description = "Invalid code", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
 pub async fn verify_code(
     State(state): State<AppState>,
     Json(payload): Json<VerifyCode>,
@@ -89,6 +91,7 @@ pub struct UsernameAvailableQuery {
     unique_username: String,
 }
 
+#[utoipa::path(get, path = "/api/v1/auth/username-available", tag = "auth", params(("username" = String, Query, description = "Username to check")), responses((status = 200, description = "Availability", body = shared::types::UsernameAvailability)))]
 pub async fn username_available(
     State(state): State<AppState>,
     Query(query): Query<UsernameAvailableQuery>,
@@ -111,6 +114,7 @@ pub async fn username_available(
     Ok(Json(UsernameAvailability { valid, available }))
 }
 
+#[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth", request_body = shared::types::RefreshRequest, responses((status = 200, description = "New access token", body = shared::types::RefreshResponse), (status = 401, description = "Invalid refresh token", body = shared::error::ErrorResponse)))]
 pub async fn refresh(
     State(state): State<AppState>,
     Json(payload): Json<RefreshRequest>,
@@ -129,7 +133,7 @@ pub async fn refresh(
     .map_err(AppError::Database)?
     .ok_or_else(|| {
         AppError::coded(
-            codes::REFRESH_INVALID,
+            ErrorCode::RefreshInvalid,
             401,
             "invalid or revoked refresh token",
         )
@@ -137,7 +141,7 @@ pub async fn refresh(
 
     if row.expires_at <= Utc::now() {
         return Err(AppError::coded(
-            codes::REFRESH_INVALID,
+            ErrorCode::RefreshInvalid,
             401,
             "session expired, please sign in again",
         ));
@@ -172,14 +176,14 @@ async fn check_code(
 
     let Some(row) = row else {
         return Err(AppError::coded(
-            codes::OTP_INVALID,
+            ErrorCode::OtpInvalid,
             401,
             "invalid or expired code",
         ));
     };
     if row.attempts >= otp::MAX_ATTEMPTS {
         return Err(AppError::coded(
-            codes::OTP_TOO_MANY_ATTEMPTS,
+            ErrorCode::OtpTooManyAttempts,
             401,
             "too many attempts",
         ));
@@ -193,7 +197,7 @@ async fn check_code(
     .map_err(AppError::Database)?;
     if !otp::verify_code(code, &row.code_hash, pepper) {
         return Err(AppError::coded(
-            codes::OTP_INVALID,
+            ErrorCode::OtpInvalid,
             401,
             "invalid or expired code",
         ));
@@ -230,7 +234,7 @@ fn validate_unique_username(unique_username: &str) -> AppResult<()> {
         Ok(())
     } else {
         Err(AppError::coded(
-            codes::AUTH_USERNAME_INVALID,
+            ErrorCode::AuthUsernameInvalid,
             422,
             "unique_username must be 3-30 chars, lowercase letters, digits, _ or -",
         ))
@@ -267,7 +271,7 @@ async fn create_account(
     .await
     .map_err(|e| match e {
         sqlx::Error::Database(db_err) if db_err.is_unique_violation() => AppError::coded(
-            codes::AUTH_USERNAME_TAKEN,
+            ErrorCode::AuthUsernameTaken,
             409,
             format!("unique_username {lowercase} is already taken"),
         ),

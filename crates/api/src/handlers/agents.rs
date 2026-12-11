@@ -6,13 +6,14 @@ use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
-    error::{codes, AppError, AppResult},
+    error::{AppError, AppResult, ErrorCode},
     types::{Agent, CreateAgent},
 };
 
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
 
+#[utoipa::path(get, path = "/api/v1/agents", tag = "agents", responses((status = 200, description = "Agents of the workspace", body = [shared::types::Agent]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn list_agents(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
@@ -32,6 +33,7 @@ pub async fn list_agents(
     Ok(Json(agents))
 }
 
+#[utoipa::path(get, path = "/api/v1/agents/{id}", tag = "agents", params(("id" = uuid::Uuid, Path, description = "Agent id")), responses((status = 200, description = "Agent", body = shared::types::Agent), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
 pub async fn get_agent(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -50,10 +52,17 @@ pub async fn get_agent(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::coded(codes::AGENT_NOT_FOUND, 404, format!("agent {id} not found")))?;
+    .ok_or_else(|| {
+        AppError::coded(
+            ErrorCode::AgentNotFound,
+            404,
+            format!("agent {id} not found"),
+        )
+    })?;
     Ok(Json(agent))
 }
 
+#[utoipa::path(post, path = "/api/v1/agents", tag = "agents", request_body = shared::types::CreateAgent, responses((status = 200, description = "Created agent", body = shared::types::Agent), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
 pub async fn create_agent(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,

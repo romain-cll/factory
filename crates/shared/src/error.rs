@@ -1,45 +1,122 @@
 //! Typed application errors. Never `unwrap` outside tests.
 //!
 //! Wire format: `{"error": {"code": "...", "detail": "..."}}`. `code` is a stable,
-//! machine-readable identifier (see [`codes`]) that clients translate; `detail` is a
+//! machine-readable identifier (see [`ErrorCode`]) that clients translate; `detail` is a
 //! human-readable English message for logs/tests/fallback and must never contain a
 //! secret value.
 
-use std::borrow::Cow;
-
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use ts_rs::TS;
+use utoipa::ToSchema;
 
 /// Stable machine-readable error codes, shared by API (emits) and desktop (translates).
-pub mod codes {
-    pub const DATABASE: &str = "database";
-    pub const CONFIG: &str = "config";
-    pub const VALIDATION: &str = "validation";
-    pub const NOT_FOUND: &str = "not_found";
-    pub const UNAUTHORIZED: &str = "unauthorized";
-    pub const FORBIDDEN: &str = "forbidden";
-    pub const CRYPTO: &str = "crypto";
-    pub const INTERNAL: &str = "internal";
-    pub const IO: &str = "io";
-    pub const HTTP: &str = "http";
+/// The serde rename is the exact wire value, exported to TS/OpenAPI via the derives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS, ToSchema)]
+pub enum ErrorCode {
+    #[serde(rename = "database")]
+    Database,
+    #[serde(rename = "config")]
+    Config,
+    #[serde(rename = "validation")]
+    Validation,
+    #[serde(rename = "not_found")]
+    NotFound,
+    #[serde(rename = "unauthorized")]
+    Unauthorized,
+    #[serde(rename = "forbidden")]
+    Forbidden,
+    #[serde(rename = "crypto")]
+    Crypto,
+    #[serde(rename = "internal")]
+    Internal,
+    #[serde(rename = "io")]
+    Io,
+    #[serde(rename = "http")]
+    Http,
+    #[serde(rename = "auth.missing_header")]
+    AuthMissingHeader,
+    #[serde(rename = "auth.bad_format")]
+    AuthBadFormat,
+    #[serde(rename = "auth.token_invalid")]
+    AuthTokenInvalid,
+    #[serde(rename = "auth.no_workspace")]
+    AuthNoWorkspace,
+    #[serde(rename = "auth.username_invalid")]
+    AuthUsernameInvalid,
+    #[serde(rename = "auth.username_taken")]
+    AuthUsernameTaken,
+    #[serde(rename = "auth.refresh_invalid")]
+    RefreshInvalid,
+    #[serde(rename = "auth.otp_too_many_attempts")]
+    OtpTooManyAttempts,
+    #[serde(rename = "auth.otp_invalid")]
+    OtpInvalid,
+    #[serde(rename = "auth.email_send_failed")]
+    EmailSendFailed,
+    #[serde(rename = "secret.not_found")]
+    SecretNotFound,
+    #[serde(rename = "secret.invalid")]
+    SecretInvalid,
+    #[serde(rename = "agent.not_found")]
+    AgentNotFound,
+    #[serde(rename = "run.not_found")]
+    RunNotFound,
+    #[serde(rename = "channel.not_found")]
+    ChannelNotFound,
+    #[serde(rename = "provider.unknown")]
+    ProviderUnknown,
+    #[serde(rename = "provider.call_failed")]
+    ProviderCallFailed,
+}
 
-    pub const AUTH_MISSING_HEADER: &str = "auth.missing_header";
-    pub const AUTH_BAD_FORMAT: &str = "auth.bad_format";
-    pub const AUTH_TOKEN_INVALID: &str = "auth.token_invalid";
-    pub const AUTH_NO_WORKSPACE: &str = "auth.no_workspace";
-    pub const AUTH_USERNAME_INVALID: &str = "auth.username_invalid";
-    pub const AUTH_USERNAME_TAKEN: &str = "auth.username_taken";
-    pub const REFRESH_INVALID: &str = "auth.refresh_invalid";
-    pub const OTP_TOO_MANY_ATTEMPTS: &str = "auth.otp_too_many_attempts";
-    pub const OTP_INVALID: &str = "auth.otp_invalid";
-    pub const EMAIL_SEND_FAILED: &str = "auth.email_send_failed";
+impl ErrorCode {
+    /// The exact wire value of the code.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Database => "database",
+            Self::Config => "config",
+            Self::Validation => "validation",
+            Self::NotFound => "not_found",
+            Self::Unauthorized => "unauthorized",
+            Self::Forbidden => "forbidden",
+            Self::Crypto => "crypto",
+            Self::Internal => "internal",
+            Self::Io => "io",
+            Self::Http => "http",
+            Self::AuthMissingHeader => "auth.missing_header",
+            Self::AuthBadFormat => "auth.bad_format",
+            Self::AuthTokenInvalid => "auth.token_invalid",
+            Self::AuthNoWorkspace => "auth.no_workspace",
+            Self::AuthUsernameInvalid => "auth.username_invalid",
+            Self::AuthUsernameTaken => "auth.username_taken",
+            Self::RefreshInvalid => "auth.refresh_invalid",
+            Self::OtpTooManyAttempts => "auth.otp_too_many_attempts",
+            Self::OtpInvalid => "auth.otp_invalid",
+            Self::EmailSendFailed => "auth.email_send_failed",
+            Self::SecretNotFound => "secret.not_found",
+            Self::SecretInvalid => "secret.invalid",
+            Self::AgentNotFound => "agent.not_found",
+            Self::RunNotFound => "run.not_found",
+            Self::ChannelNotFound => "channel.not_found",
+            Self::ProviderUnknown => "provider.unknown",
+            Self::ProviderCallFailed => "provider.call_failed",
+        }
+    }
+}
 
-    pub const SECRET_NOT_FOUND: &str = "secret.not_found";
-    pub const SECRET_INVALID: &str = "secret.invalid";
-    pub const AGENT_NOT_FOUND: &str = "agent.not_found";
-    pub const RUN_NOT_FOUND: &str = "run.not_found";
-    pub const CHANNEL_NOT_FOUND: &str = "channel.not_found";
-    pub const PROVIDER_UNKNOWN: &str = "provider.unknown";
-    pub const PROVIDER_CALL_FAILED: &str = "provider.call_failed";
+/// Wire payload of an error: `{"error": {"code": ..., "detail": ...}}`.
+#[derive(Debug, Clone, Serialize, Deserialize, TS, ToSchema)]
+pub struct ErrorResponse {
+    pub error: ErrorBody,
+}
+
+/// Inner error body: stable `code` + English `detail` (logs/tests only, never secrets).
+#[derive(Debug, Clone, Serialize, Deserialize, TS, ToSchema)]
+pub struct ErrorBody {
+    pub code: ErrorCode,
+    pub detail: String,
 }
 
 #[derive(Error, Debug)]
@@ -74,10 +151,10 @@ pub enum AppError {
     #[error("http error: {0}")]
     Http(#[from] reqwest::Error),
 
-    /// Business error with a stable machine-readable code (see [`codes`]).
+    /// Business error with a stable machine-readable code (see [`ErrorCode`]).
     #[error("{detail}")]
     Coded {
-        code: Cow<'static, str>,
+        code: ErrorCode,
         status: u16,
         detail: String,
     },
@@ -92,22 +169,13 @@ impl AppError {
             Some(k) => k.to_string(),
             None => "request".to_string(),
         };
-        AppError::coded(codes::VALIDATION, 422, format!("invalid {field}"))
+        AppError::coded(ErrorCode::Validation, 422, format!("invalid {field}"))
     }
 
-    /// Builds a coded business error from a compile-time code constant.
-    pub fn coded(code: &'static str, status: u16, detail: impl Into<String>) -> Self {
-        AppError::coded_owned(code, status, detail)
-    }
-
-    /// Builds a coded business error, owning the code (e.g. a code received over HTTP).
-    pub fn coded_owned(
-        code: impl Into<Cow<'static, str>>,
-        status: u16,
-        detail: impl Into<String>,
-    ) -> Self {
+    /// Builds a coded business error from a compile-time [`ErrorCode`].
+    pub fn coded(code: ErrorCode, status: u16, detail: impl Into<String>) -> Self {
         AppError::Coded {
-            code: code.into(),
+            code,
             status,
             detail: detail.into(),
         }
@@ -117,17 +185,17 @@ impl AppError {
     #[must_use]
     pub fn code(&self) -> &str {
         match self {
-            AppError::Database(_) => codes::DATABASE,
-            AppError::Config(_) => codes::CONFIG,
-            AppError::Validation(_) => codes::VALIDATION,
-            AppError::NotFound(_) => codes::NOT_FOUND,
-            AppError::Unauthorized(_) => codes::UNAUTHORIZED,
-            AppError::Forbidden(_) => codes::FORBIDDEN,
-            AppError::Crypto(_) => codes::CRYPTO,
-            AppError::Internal(_) => codes::INTERNAL,
-            AppError::Io(_) => codes::IO,
-            AppError::Http(_) => codes::HTTP,
-            AppError::Coded { code, .. } => code,
+            AppError::Database(_) => ErrorCode::Database.as_str(),
+            AppError::Config(_) => ErrorCode::Config.as_str(),
+            AppError::Validation(_) => ErrorCode::Validation.as_str(),
+            AppError::NotFound(_) => ErrorCode::NotFound.as_str(),
+            AppError::Unauthorized(_) => ErrorCode::Unauthorized.as_str(),
+            AppError::Forbidden(_) => ErrorCode::Forbidden.as_str(),
+            AppError::Crypto(_) => ErrorCode::Crypto.as_str(),
+            AppError::Internal(_) => ErrorCode::Internal.as_str(),
+            AppError::Io(_) => ErrorCode::Io.as_str(),
+            AppError::Http(_) => ErrorCode::Http.as_str(),
+            AppError::Coded { code, .. } => code.as_str(),
         }
     }
 
@@ -169,11 +237,11 @@ pub type AppResult<T> = Result<T, AppError>;
 
 #[cfg(test)]
 mod tests {
-    use super::{codes, AppError};
+    use super::{AppError, ErrorCode};
 
     #[test]
     fn coded_error_exposes_code_status_and_detail() {
-        let err = AppError::coded(codes::SECRET_NOT_FOUND, 404, "key abc not found");
+        let err = AppError::coded(ErrorCode::SecretNotFound, 404, "key abc not found");
         assert_eq!(err.code(), "secret.not_found");
         assert_eq!(err.status_code(), 404);
         assert_eq!(err.to_string(), "key abc not found");
@@ -181,7 +249,7 @@ mod tests {
 
     #[test]
     fn wire_format_is_code_plus_detail() {
-        let err = AppError::coded(codes::OTP_INVALID, 401, "invalid or expired code");
+        let err = AppError::coded(ErrorCode::OtpInvalid, 401, "invalid or expired code");
         let json = err.error_json();
         assert_eq!(json["error"]["code"], "auth.otp_invalid");
         assert_eq!(json["error"]["detail"], "invalid or expired code");
@@ -189,10 +257,13 @@ mod tests {
 
     #[test]
     fn class_variants_have_class_codes() {
-        assert_eq!(AppError::NotFound("x".into()).code(), codes::NOT_FOUND);
+        assert_eq!(
+            AppError::NotFound("x".into()).code(),
+            ErrorCode::NotFound.as_str()
+        );
         assert_eq!(
             AppError::Unauthorized("x".into()).code(),
-            codes::UNAUTHORIZED
+            ErrorCode::Unauthorized.as_str()
         );
         assert_eq!(AppError::Validation("x".into()).status_code(), 422);
     }
