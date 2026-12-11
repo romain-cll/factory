@@ -37,5 +37,8 @@ via Electron `safeStorage` (IPC `secrets:*`), never in the renderer or localStor
 **R7 — Process per screen.** Before building a screen: primary task, object viewed or
 edited, actions, decision info, and the empty / loading / error states.
 
-**R8 — Visual verification.** Any change to a screen requires a visual check of that
-screen before committing.
+**R8 — Visual verification (mandatory after any screen change).** A screen change in
+`src/renderer/screens/` is not done until the app has been run (`pnpm dev`), the affected
+screen opened, and visually verified with a screenshot and the accessibility tree: layout,
+focus ring, overlay open/close states, empty and loading states. The verified items must
+be reported in the final message.
