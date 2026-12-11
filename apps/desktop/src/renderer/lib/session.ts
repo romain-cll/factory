@@ -12,11 +12,11 @@ export const useSession = create<SessionState>((set) => ({
   ready: false,
   setSession: (accessToken, refreshToken) => {
     api.setSession(accessToken, refreshToken)
-    void window.secrets.set('refresh_token', refreshToken)
+    void window.secrets?.set('refresh_token', refreshToken)
     set({ ready: true })
   },
   restore: async () => {
-    const refreshToken = await window.secrets.get('refresh_token')
+    const refreshToken = (await window.secrets?.get('refresh_token')) ?? null
     if (refreshToken) {
       try {
         api.setRefreshToken(refreshToken)
@@ -29,7 +29,7 @@ export const useSession = create<SessionState>((set) => ({
   },
   logout: () => {
     api.clearSession()
-    void window.secrets.delete('refresh_token')
+    void window.secrets?.delete('refresh_token')
     set({ ready: true })
   },
 }))

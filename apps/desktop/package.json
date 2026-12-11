@@ -5,6 +5,9 @@
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
+    "predev": "pnpm gen:bindings",
+    "prebuild": "pnpm gen:bindings",
+    "pretypecheck": "pnpm gen:bindings",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json",
