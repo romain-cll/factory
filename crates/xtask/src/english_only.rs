@@ -3,7 +3,7 @@
 //!
 //! Detects French-specific characters (accented letters, French guillemets, typographic
 //! apostrophe, oe/ae ligatures — written below as unicode escapes so this file stays ASCII)
-//! in text files, excluding `docs/reference/` (third-party submodule) and `target/`.
+//! in text files, excluding `target/`.
 //! Deliberately allowed non-ASCII punctuation: — … → · (used in already-English prose).
 
 use std::{
@@ -53,7 +53,6 @@ fn collect_text_files(dir: &Path, out: &mut Vec<PathBuf>) {
                 n == "target"
                     || n == ".git"
                     || n == ".vibe"
-                    || n == "reference"
                     || n == "node_modules"
                     || n == "out"
                     || n == "dist"
