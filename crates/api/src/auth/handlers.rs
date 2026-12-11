@@ -88,7 +88,7 @@ pub async fn verify_code(
 
 #[derive(Deserialize)]
 pub struct UsernameAvailableQuery {
-    unique_username: String,
+    username: String,
 }
 
 #[utoipa::path(get, path = "/api/v1/auth/username-available", tag = "auth", params(("username" = String, Query, description = "Username to check")), responses((status = 200, description = "Availability", body = shared::types::UsernameAvailability)))]
@@ -96,7 +96,7 @@ pub async fn username_available(
     State(state): State<AppState>,
     Query(query): Query<UsernameAvailableQuery>,
 ) -> AppResult<Json<UsernameAvailability>> {
-    let lowercase = query.unique_username.to_ascii_lowercase();
+    let lowercase = query.username.to_ascii_lowercase();
     let valid = validate_unique_username(&lowercase).is_ok();
     let available = if valid {
         let taken = sqlx::query_scalar!(
