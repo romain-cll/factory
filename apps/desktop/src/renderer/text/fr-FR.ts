@@ -41,6 +41,7 @@ const errors: Record<ErrorCode, string> = {
 
 const frFR: typeof en = {
   'common.loading': 'Chargement',
+  'common.back': 'Retour',
   'app.nav.home': 'Accueil',
   'app.nav.channels': 'Salons',
   'app.nav.agents': 'Agents',

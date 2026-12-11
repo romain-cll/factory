@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -17,11 +17,15 @@ export default function Otp() {
   const setSession = useSession((s) => s.setSession)
   const [code, setCode] = useState('')
   const [errorCode, setErrorCode] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
   const complete = code.length === CODE_LENGTH
 
-  const submit = async () => {
+  const submit = async (value: string) => {
+    if (submitting) return
+    setSubmitting(true)
+    setErrorCode(null)
     try {
-      const res = await api.verifyCode(email, code)
+      const res = await api.verifyCode(email, value)
       if (res.status === 'authenticated') {
         setSession(res.access_token, res.refresh_token)
         await navigate({ to: '/' })
@@ -30,38 +34,72 @@ export default function Otp() {
       }
     } catch (e) {
       setErrorCode(e instanceof ApiError ? e.code : 'internal')
+    } finally {
+      setSubmitting(false)
     }
+  }
+
+  const onCodeChange = (value: string) => {
+    setCode(value)
+    if (value.length === CODE_LENGTH) void submit(value)
+  }
+
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (complete) void submit(code)
   }
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
-      <h1 className="text-xl font-semibold">{t('login.title')}</h1>
-      <Field name="code" invalid={(errorCode !== null) || undefined} className="items-center">
-        <FieldLabel>{t('login.code.label')}</FieldLabel>
-        <OTPInput
-          maxLength={CODE_LENGTH}
-          value={code}
-          onValueChange={setCode}
-          autoFocus
-          textAlign="center"
+      <div className="flex justify-end">
+        <Button
+          variant="ghost"
+          aria-label={t('common.back')}
+          onClick={() => void navigate({ to: '/login' })}
         >
-          <OTPInputGroup>
-            <OTPInputSlot index={0} />
-            <OTPInputSlot index={1} />
-            <OTPInputSlot index={2} />
-          </OTPInputGroup>
-          <OTPInputSeparator>-</OTPInputSeparator>
-          <OTPInputGroup>
-            <OTPInputSlot index={3} />
-            <OTPInputSlot index={4} />
-            <OTPInputSlot index={5} />
-          </OTPInputGroup>
-        </OTPInput>
-        <FieldError>{errorCode ? translateError(errorCode) : ''}</FieldError>
-      </Field>
-      <Button disabled={!complete} onClick={() => void submit()}>
-        {t('login.submit.code')}
-      </Button>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+            className="size-4"
+          >
+            <path d="M19 12H5" />
+            <path d="m12 19-7-7 7-7" />
+          </svg>
+          {t('common.back')}
+        </Button>
+      </div>
+      <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+        <h1 className="text-xl font-semibold">{t('login.title')}</h1>
+        <Field name="code" invalid={(errorCode !== null) || undefined} className="items-center">
+          <FieldLabel>{t('login.code.label')}</FieldLabel>
+          <OTPInput
+            maxLength={CODE_LENGTH}
+            value={code}
+            onValueChange={onCodeChange}
+            autoFocus
+            textAlign="center"
+          >
+            <OTPInputGroup>
+              <OTPInputSlot index={0} />
+              <OTPInputSlot index={1} />
+              <OTPInputSlot index={2} />
+            </OTPInputGroup>
+            <OTPInputSeparator>-</OTPInputSeparator>
+            <OTPInputGroup>
+              <OTPInputSlot index={3} />
+              <OTPInputSlot index={4} />
+              <OTPInputSlot index={5} />
+            </OTPInputGroup>
+          </OTPInput>
+          <FieldError>{errorCode ? translateError(errorCode) : ''}</FieldError>
+        </Field>
+        <Button type="submit" disabled={!complete}>
+          {t('login.submit.code')}
+        </Button>
+      </form>
     </main>
   )
 }

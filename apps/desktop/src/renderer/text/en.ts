@@ -40,6 +40,7 @@ const errors: Record<ErrorCode, string> = {
 
 const en = {
   'common.loading': 'Loading',
+  'common.back': 'Back',
   'app.nav.home': 'Home',
   'app.nav.channels': 'Channels',
   'app.nav.agents': 'Agents',
