@@ -16,19 +16,21 @@ export default function Shell() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const session = useSession()
+  const ready = useSession((s) => s.ready)
+  const restore = useSession((s) => s.restore)
+  const logout = useSession((s) => s.logout)
   const channels = useQuery({
     queryKey: ['channels'],
     queryFn: () => api.listChannels(),
-    enabled: session.ready && api.hasSession(),
+    enabled: ready && api.hasSession(),
   })
 
   useEffect(() => {
-    void session.restore()
-  }, [session])
+    void restore()
+  }, [restore])
 
   useEffect(() => {
-    if (!session.ready || !api.hasSession()) return
+    if (!ready || !api.hasSession()) return
     const ws = new WsClient(() => api.wsUrl(), () => {
       void qc.invalidateQueries({ queryKey: ['channels'] })
       void qc.invalidateQueries({ queryKey: ['messages'] })
@@ -37,9 +39,9 @@ export default function Shell() {
     ws.connect()
     for (const channel of channels.data ?? []) ws.subscribe(channel.id)
     return () => ws.close()
-  }, [session.ready, channels.data, qc])
+  }, [ready, channels.data, qc])
 
-  if (!session.ready) {
+  if (!ready) {
     return <div className="flex min-h-screen items-center justify-center">{t('common.loading')}</div>
   }
   if (!api.hasSession()) return <Navigate to="/login" />
@@ -85,7 +87,7 @@ export default function Shell() {
             variant="outline"
             className="w-full"
             onClick={() => {
-              session.logout()
+              logout()
               void navigate({ to: '/login' })
             }}
           >

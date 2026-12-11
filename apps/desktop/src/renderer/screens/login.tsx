@@ -13,7 +13,7 @@ type Step = 'email' | 'code' | 'username'
 export default function Login() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const session = useSession()
+  const setSession = useSession((s) => s.setSession)
   const [step, setStep] = useState<Step>('email')
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
@@ -45,7 +45,7 @@ export default function Login() {
     try {
       const res = await api.verifyCode(email, code, withUsername)
       if (res.status === 'authenticated') {
-        session.setSession(res.access_token, res.refresh_token)
+        setSession(res.access_token, res.refresh_token)
         void navigate({ to: '/' })
       } else {
         setStep('username')
