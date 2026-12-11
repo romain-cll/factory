@@ -49,8 +49,9 @@ jobs:
         env:
           SQLX_OFFLINE: "true"
         run: |
+          cd apps
           pnpm install
-          cd apps/desktop
+          cd desktop
           pnpm gen:bindings
           pnpm typecheck
           pnpm lint

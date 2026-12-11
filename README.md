@@ -13,8 +13,9 @@ factory/
 │   ├── api/              # HTTP server — Axum + Tokio + sqlx (Postgres)
 │   │                     # Runs embedded in the desktop OR in Docker/VPS
 │   └── shared/           # Business types + typed errors (thiserror), shared by api/desktop
-├── apps/
-│   └── desktop/          # Desktop client — Electron + React + shadcn (pnpm)
+├── apps/                 # pnpm workspace — all frontends (TS)
+│   ├── desktop/          # Desktop client — Electron + React + shadcn
+│   └── mobile/           # React Native scaffold (later)
 ├── migrations/           # sqlx migrations (RLS, black box, etc.)
 ├── .sqlx/                # Offline-verified queries (cargo sqlx prepare)
 ├── config/               # default.toml + {env}.toml + local.toml (git-ignored)
