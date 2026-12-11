@@ -1,6 +1,7 @@
 import { type ComponentProps } from 'react'
 import {
   Popover as UiPopover,
+  PopoverClose as UiPopoverClose,
   PopoverContent as UiPopoverContent,
   PopoverTitle as UiPopoverTitle,
   PopoverTrigger as UiPopoverTrigger,
@@ -39,4 +40,16 @@ export function PopoverContent({ className, ...props }: ClassNameProp<ComponentP
 
 export function PopoverTitle({ className, ...props }: ClassNameProp<ComponentProps<typeof UiPopoverTitle>>) {
   return <UiPopoverTitle className={cn(`text-sm font-medium`, className)} {...props} />
+}
+
+export function PopoverClose({ className, ...props }: ClassNameProp<ComponentProps<typeof UiPopoverClose>>) {
+  return (
+    <UiPopoverClose
+      className={cn(
+        `flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-neutral-700 hover:bg-neutral-100`,
+        className,
+      )}
+      {...props}
+    />
+  )
 }

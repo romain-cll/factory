@@ -47,6 +47,8 @@ const frFR: typeof en = {
   'app.nav.agents': 'Agents',
   'app.nav.keys': 'Clés API',
   'app.nav.model': 'Modèle',
+  'app.account': 'Compte',
+  'app.settings': 'Paramètres',
   'app.workspaces': 'Espaces de travail',
   'app.logout': 'Se déconnecter',
   'app.sidebar.toggle': 'Afficher la barre latérale',

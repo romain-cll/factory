@@ -46,6 +46,8 @@ const en = {
   'app.nav.agents': 'Agents',
   'app.nav.keys': 'API keys',
   'app.nav.model': 'Model',
+  'app.account': 'Account',
+  'app.settings': 'Settings',
   'app.workspaces': 'Workspaces',
   'app.logout': 'Log out',
   'app.sidebar.toggle': 'Toggle sidebar',

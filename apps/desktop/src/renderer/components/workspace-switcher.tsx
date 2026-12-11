@@ -18,6 +18,7 @@ export function WorkspaceSwitcher() {
     queryKey: ['workspaces'],
     queryFn: () => api.listWorkspaces(),
     enabled: authenticated,
+    gcTime: 0,
   })
   const current = workspaces?.find((workspace) => workspace.id === selectedId) ?? workspaces?.[0]
 

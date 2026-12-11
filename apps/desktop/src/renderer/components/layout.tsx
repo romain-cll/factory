@@ -9,6 +9,8 @@ import {
   useSidebar,
 } from '@/components/sidebar'
 import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { UserMenu } from '@/components/user-menu'
 import { WorkspaceSwitcher } from '@/components/workspace-switcher'
 import { useSession } from '@/lib/session'
 
@@ -28,7 +30,6 @@ export default function AppShell() {
 function Shell() {
   const { t } = useTranslation()
   const { toggle } = useSidebar()
-  const logout = useSession((s) => s.logout)
 
   return (
     <div className="flex min-h-screen">
@@ -38,21 +39,8 @@ function Shell() {
         </SidebarHeader>
         <SidebarContent />
         <SidebarFooter>
-          <Button variant="ghost" className="w-full justify-start" onClick={logout}>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-              className="size-4"
-            >
-              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-              <path d="m16 17 5-5-5-5" />
-              <path d="M21 12H9" />
-            </svg>
-            {t('app.logout')}
-          </Button>
+          <Separator className="mb-2" />
+          <UserMenu />
         </SidebarFooter>
       </Sidebar>
       <main className="flex min-h-screen flex-1 flex-col">

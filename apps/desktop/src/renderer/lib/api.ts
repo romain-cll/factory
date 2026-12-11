@@ -128,6 +128,10 @@ export class ApiClient {
     )
   }
 
+  me() {
+    return this.unwrap(this.client.GET('/api/v1/auth/me'))
+  }
+
   listWorkspaces() {
     return this.unwrap(this.client.GET('/api/v1/workspaces'))
   }
