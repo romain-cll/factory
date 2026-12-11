@@ -16,7 +16,7 @@ export function UserMenu() {
     gcTime: 0,
   })
 
-  if (!account) return <div className="h-10" />
+  if (!account) return <div className="h-10 rounded-lg bg-neutral-100" />
 
   return (
     <Popover>

@@ -38,8 +38,8 @@ function Shell() {
           <WorkspaceSwitcher />
         </SidebarHeader>
         <SidebarContent />
+        <Separator />
         <SidebarFooter>
-          <Separator className="mb-2" />
           <UserMenu />
         </SidebarFooter>
       </Sidebar>

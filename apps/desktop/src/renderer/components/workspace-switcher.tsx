@@ -22,7 +22,7 @@ export function WorkspaceSwitcher() {
   })
   const current = workspaces?.find((workspace) => workspace.id === selectedId) ?? workspaces?.[0]
 
-  if (!current) return <div className="h-10" />
+  if (!current) return <div className="h-10 rounded-lg bg-neutral-100" />
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
