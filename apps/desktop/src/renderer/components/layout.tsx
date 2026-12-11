@@ -16,7 +16,7 @@ export default function AppShell() {
     <div className="flex min-h-screen">
       {sidebarOpen ? <aside className="w-64 shrink-0 border-r border-neutral-200" /> : null}
       <main className="flex min-h-screen flex-1 flex-col">
-        <div className="flex justify-end p-4">
+        <div className="flex justify-start p-4">
           <Button
             variant="ghost"
             aria-label={t('app.sidebar.toggle')}
