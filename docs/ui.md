@@ -51,14 +51,14 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 
 | Token | Value | Used by |
 | --- | --- | --- |
-| `rounded-control` | 6 px | buttons, tree rows, tabs, list and popover items, avatars |
-| `rounded-surface` | 8 px | inputs, popover panels, skeletons |
-| `rounded-overlay` | 12 px | dialogs, the composer card |
+| `rounded-control` | 8 px | buttons, tree rows, tabs, list and popover items, avatars |
+| `rounded-surface` | 12 px | inputs, popover panels, skeletons |
+| `rounded-overlay` | 16 px | dialogs, the composer card |
 | `h-(--control-h-xs)` | 24 px | sidebar category rows, avatars |
 | `h-(--control-h-sm)` | 28 px | sidebar channel rows, small buttons |
 | `h-(--control-h-md)` | 32 px | inputs, icon buttons, tabs, popover triggers and items |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
-| `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 32 px | popover panel / app chrome / pages / composer |
+| `--inset-sm` / `md` / `lg` | 4 / 8 / 24 px | popover panel / app chrome / pages and composer |
 | `text-2xs` | 11 px | sidebar categories, avatar initials |
 
 Controls take a height, never vertical padding: vertical padding is what makes rows
