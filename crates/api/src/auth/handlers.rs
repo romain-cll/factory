@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Query, State},
+    extract::{Extension, Query, State},
     Json,
 };
 use chrono::{Duration, Utc};
@@ -10,12 +10,13 @@ use validator::Validate;
 use shared::{
     error::{AppError, AppResult, ErrorCode},
     types::{
-        RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse, UsernameAvailability,
-        VerifyCode, VerifyCodeResponse,
+        AccountProfile, RefreshRequest, RefreshResponse, RequestCode, RequestCodeResponse,
+        UsernameAvailability, VerifyCode, VerifyCodeResponse,
     },
 };
 
 use crate::auth::otp;
+use crate::middleware::auth::AuthAccount;
 use crate::routes::AppState;
 
 #[utoipa::path(post, path = "/api/v1/auth/request-code", tag = "auth", request_body = shared::types::RequestCode, responses((status = 200, description = "OTP code sent", body = shared::types::RequestCodeResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
@@ -75,7 +76,7 @@ pub async fn verify_code(
     let workspace_id = ensure_workspace(&state.pool, account.id, &account.unique_username).await?;
     let device_id = create_device(&state.pool, account.id, &payload).await?;
     let refresh_token =
-        create_session(&state.pool, account.id, device_id, &state.hash_pepper).await?;
+        create_session(&state.pool, account.id, Some(device_id), &state.hash_pepper).await?;
     let access_token = make_jwt(&state.access_secret, account.id, &account.email)?;
 
     Ok(Json(VerifyCodeResponse::Authenticated {
@@ -86,9 +87,26 @@ pub async fn verify_code(
     }))
 }
 
+#[utoipa::path(get, path = "/api/v1/auth/me", tag = "auth", responses((status = 200, description = "Account of the current session", body = shared::types::AccountProfile), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
+pub async fn me(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+) -> AppResult<Json<AccountProfile>> {
+    let account = sqlx::query_as!(
+        AccountProfile,
+        r#"SELECT id, email, name, unique_username FROM accounts WHERE id = $1"#,
+        auth.0
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| AppError::coded(ErrorCode::Unauthorized, 401, "account not found"))?;
+    Ok(Json(account))
+}
+
 #[derive(Deserialize)]
 pub struct UsernameAvailableQuery {
-    unique_username: String,
+    username: String,
 }
 
 #[utoipa::path(get, path = "/api/v1/auth/username-available", tag = "auth", params(("username" = String, Query, description = "Username to check")), responses((status = 200, description = "Availability", body = shared::types::UsernameAvailability)))]
@@ -96,7 +114,7 @@ pub async fn username_available(
     State(state): State<AppState>,
     Query(query): Query<UsernameAvailableQuery>,
 ) -> AppResult<Json<UsernameAvailability>> {
-    let lowercase = query.unique_username.to_ascii_lowercase();
+    let lowercase = query.username.to_ascii_lowercase();
     let valid = validate_unique_username(&lowercase).is_ok();
     let available = if valid {
         let taken = sqlx::query_scalar!(
@@ -114,7 +132,7 @@ pub async fn username_available(
     Ok(Json(UsernameAvailability { valid, available }))
 }
 
-#[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth", request_body = shared::types::RefreshRequest, responses((status = 200, description = "New access token", body = shared::types::RefreshResponse), (status = 401, description = "Invalid refresh token", body = shared::error::ErrorResponse)))]
+#[utoipa::path(post, path = "/api/v1/auth/refresh", tag = "auth", request_body = shared::types::RefreshRequest, responses((status = 200, description = "New token pair, the presented refresh token is revoked", body = shared::types::RefreshResponse), (status = 401, description = "Invalid refresh token", body = shared::error::ErrorResponse)))]
 pub async fn refresh(
     State(state): State<AppState>,
     Json(payload): Json<RefreshRequest>,
@@ -123,7 +141,7 @@ pub async fn refresh(
 
     let refresh_hash = otp::hash_code(&payload.refresh_token, &state.hash_pepper);
     let row = sqlx::query!(
-        r#"SELECT s.account_id, s.expires_at, a.email
+        r#"SELECT s.id, s.device_id, s.account_id, s.expires_at, a.email
            FROM sessions s JOIN accounts a ON a.id = s.account_id
            WHERE s.refresh_hash = $1 AND s.revoked_at IS NULL"#,
         refresh_hash
@@ -147,8 +165,23 @@ pub async fn refresh(
         ));
     }
 
+    let mut tx = state.pool.begin().await.map_err(AppError::Database)?;
+    sqlx::query!(
+        r#"UPDATE sessions SET revoked_at = now() WHERE id = $1"#,
+        row.id
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::Database)?;
+    let refresh_token =
+        create_session(&mut *tx, row.account_id, row.device_id, &state.hash_pepper).await?;
+    tx.commit().await.map_err(AppError::Database)?;
+
     let access_token = make_jwt(&state.access_secret, row.account_id, &row.email)?;
-    Ok(Json(RefreshResponse { access_token }))
+    Ok(Json(RefreshResponse {
+        access_token,
+        refresh_token,
+    }))
 }
 
 struct CodeRow {
@@ -355,12 +388,15 @@ async fn create_device(
     Ok(device)
 }
 
-async fn create_session(
-    pool: &sqlx::PgPool,
+async fn create_session<'e, E>(
+    executor: E,
     account_id: Uuid,
-    device_id: Uuid,
+    device_id: Option<Uuid>,
     pepper: &str,
-) -> AppResult<String> {
+) -> AppResult<String>
+where
+    E: sqlx::PgExecutor<'e>,
+{
     let refresh_token = Uuid::new_v4().to_string();
     let refresh_hash = otp::hash_code(&refresh_token, pepper);
     let expires_at = Utc::now() + Duration::days(30);
@@ -372,7 +408,7 @@ async fn create_session(
         refresh_hash,
         expires_at
     )
-    .execute(pool)
+    .execute(executor)
     .await
     .map_err(AppError::Database)?;
     Ok(refresh_token)

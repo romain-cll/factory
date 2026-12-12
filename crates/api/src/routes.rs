@@ -37,6 +37,8 @@ use crate::{
         auth::handlers::verify_code,
         auth::handlers::username_available,
         auth::handlers::refresh,
+        auth::handlers::me,
+        handlers::workspaces::list_workspaces,
         handlers::channels::list_channels,
         handlers::channels::create_channel,
         handlers::channels::list_messages,
@@ -88,6 +90,7 @@ use crate::{
     )),
     tags(
         (name = "auth", description = "OTP email login"),
+        (name = "workspaces", description = "Workspaces of the account"),
         (name = "channels", description = "Channels and messages"),
         (name = "agents", description = "Agents"),
         (name = "runs", description = "Agent runs"),
@@ -132,6 +135,8 @@ pub fn router(
         .with_state(state.clone());
 
     let api = Router::new()
+        .route("/auth/me", get(auth::me))
+        .route("/workspaces", get(handlers::list_workspaces))
         .route(
             "/channels",
             get(handlers::list_channels).post(handlers::create_channel),
@@ -162,9 +167,14 @@ pub fn router(
         .with_state(state);
 
     Router::new()
-        .route("/health", get(handlers::health))
-        .merge(public)
-        .nest("/api/v1", api.merge(api_open))
+        .nest(
+            "/api/v1",
+            Router::new()
+                .route("/health", get(handlers::health))
+                .merge(public)
+                .merge(api)
+                .merge(api_open),
+        )
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
 }
@@ -190,7 +200,9 @@ mod tests {
         "/api/v1/auth/request-code",
         "/api/v1/auth/verify-code",
         "/api/v1/auth/refresh",
+        "/api/v1/auth/me",
         "/api/v1/auth/username-available",
+        "/api/v1/workspaces",
         "/api/v1/channels",
         "/api/v1/channels/{id}/messages",
         "/api/v1/agents",

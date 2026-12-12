@@ -1,5 +1,5 @@
 import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
-import Shell from './components/layout'
+import AppShell from './components/layout'
 import Agents from './screens/agents'
 import ChannelView from './screens/channel-view'
 import ChannelsIndex from './screens/channels'
@@ -7,24 +7,46 @@ import Home from './screens/home'
 import Keys from './screens/keys'
 import Login from './screens/login'
 import Model from './screens/model'
+import Otp from './screens/otp'
+import Username from './screens/username'
 
 const rootRoute = createRootRoute()
 const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: Login })
-const layoutRoute = createRoute({ getParentRoute: () => rootRoute, id: '_layout', component: Shell })
-const indexRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/', component: Home })
-const channelsRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/channels', component: ChannelsIndex })
+const otpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/otp',
+  validateSearch: (search: Record<string, unknown>): { email: string } => ({
+    email: typeof search.email === 'string' ? search.email : '',
+  }),
+  component: Otp,
+})
+const usernameRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/username',
+  component: Username,
+})
+const appRoute = createRoute({ getParentRoute: () => rootRoute, id: '_app', component: AppShell })
+
+const indexRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: Home })
+const channelsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/channels',
+  component: ChannelsIndex,
+})
 const channelRoute = createRoute({
-  getParentRoute: () => layoutRoute,
+  getParentRoute: () => appRoute,
   path: '/channels/$channelId',
   component: ChannelView,
 })
-const agentsRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/agents', component: Agents })
-const keysRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/keys', component: Keys })
-const modelRoute = createRoute({ getParentRoute: () => layoutRoute, path: '/model', component: Model })
+const agentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/agents', component: Agents })
+const keysRoute = createRoute({ getParentRoute: () => appRoute, path: '/keys', component: Keys })
+const modelRoute = createRoute({ getParentRoute: () => appRoute, path: '/model', component: Model })
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  layoutRoute.addChildren([indexRoute, channelsRoute, channelRoute, agentsRoute, keysRoute, modelRoute]),
+  otpRoute,
+  usernameRoute,
+  appRoute.addChildren([indexRoute, channelsRoute, channelRoute, agentsRoute, keysRoute, modelRoute]),
 ])
 const router = createRouter({ routeTree })
 

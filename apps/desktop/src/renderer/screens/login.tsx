@@ -1,111 +1,80 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
+import { Navigate, useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
 import { useSession } from '../lib/session'
 
-type Step = 'email' | 'code' | 'username'
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export default function Login() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const setSession = useSession((s) => s.setSession)
-  const [step, setStep] = useState<Step>('email')
   const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [username, setUsername] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [touched, setTouched] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [errorCode, setErrorCode] = useState<string | null>(null)
+  const ready = useSession((s) => s.ready)
+  const authenticated = useSession((s) => s.authenticated)
+  const valid = email !== '' && EMAIL_RE.test(email)
+  const showError = touched && !focused && email !== '' && !valid
+  const border = showError ? 'border-red-500' : valid ? 'border-green-500' : 'border-neutral-300'
+  const ring = showError
+    ? 'focus-visible:ring-red-500/30'
+    : valid
+      ? 'focus-visible:ring-green-500/30'
+      : 'focus-visible:ring-neutral-400/40'
 
-  const handleError = (e: unknown) => {
-    if (e instanceof ApiError) setError(translateError(e.code))
-    else setError(translateError('internal'))
-  }
-
-  const submitEmail = async () => {
-    setBusy(true)
-    setError(null)
+  const submit = async () => {
     try {
       await api.requestCode(email)
-      setStep('code')
+      await navigate({ to: '/otp', search: { email } })
     } catch (e) {
-      handleError(e)
-    } finally {
-      setBusy(false)
+      setErrorCode(e instanceof ApiError ? e.code : 'internal')
     }
   }
 
-  const submitCode = async (withUsername?: string) => {
-    setBusy(true)
-    setError(null)
-    try {
-      const res = await api.verifyCode(email, code, withUsername)
-      if (res.status === 'authenticated') {
-        setSession(res.access_token, res.refresh_token)
-        void navigate({ to: '/' })
-      } else {
-        setStep('username')
-      }
-    } catch (e) {
-      handleError(e)
-    } finally {
-      setBusy(false)
-    }
+  const onSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    if (valid) void submit()
   }
+
+  if (ready && authenticated) return <Navigate to="/" />
 
   return (
-    <div className="flex min-h-screen items-center justify-center">
-      <div className="w-full max-w-sm space-y-4">
-        <h1 className="text-2xl font-semibold">{t('login.title')}</h1>
-        {step === 'email' && (
-          <div className="space-y-2">
-            <Label htmlFor="email">{t('login.email.label')}</Label>
-            <Input
-              id="email"
-              type="email"
-              placeholder={t('login.email.placeholder')}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <Button className="w-full" disabled={busy} onClick={() => void submitEmail()}>
-              {busy ? t('login.submitting') : t('login.submit.email')}
-            </Button>
-          </div>
-        )}
-        {step === 'code' && (
-          <div className="space-y-2">
-            <Label htmlFor="code">{t('login.code.label')}</Label>
-            <Input
-              id="code"
-              inputMode="numeric"
-              placeholder={t('login.code.placeholder')}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-            <Button className="w-full" disabled={busy} onClick={() => void submitCode()}>
-              {busy ? t('login.submitting') : t('login.submit.code')}
-            </Button>
-          </div>
-        )}
-        {step === 'username' && (
-          <div className="space-y-2">
-            <Label htmlFor="username">{t('login.username.label')}</Label>
-            <Input
-              id="username"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-            <Button className="w-full" disabled={busy} onClick={() => void submitCode(username)}>
-              {busy ? t('login.submitting') : t('login.submit.username')}
-            </Button>
-          </div>
-        )}
-        {error && <p className="text-sm text-destructive">{error}</p>}
-      </div>
-    </div>
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
+      <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+        <h1 className="text-xl font-semibold">{t('login.title')}</h1>
+        <Field
+          name="email"
+          invalid={(showError || errorCode !== null) || undefined}
+          className="items-center"
+        >
+          <FieldLabel className="self-stretch text-left">{t('login.email.label')}</FieldLabel>
+          <Input
+            type="email"
+            autoFocus
+            placeholder={t('login.email.placeholder')}
+            value={email}
+            onValueChange={setEmail}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false)
+              setTouched(true)
+            }}
+            className={`${border} ${ring}`}
+          />
+          <FieldError>
+            {showError ? t('login.email.invalid') : errorCode ? translateError(errorCode) : ''}
+          </FieldError>
+        </Field>
+        <Button type="submit" disabled={!valid}>
+          {t('login.submit.code')}
+        </Button>
+      </form>
+    </main>
   )
 }

@@ -80,3 +80,7 @@ cd apps/desktop && pnpm dev   # Electron client
 
 - Migrations are immutable once applied: sqlx stores a SHA-384 checksum of each migration file in `_sqlx_migrations` and refuses to start if a file changed. Never edit an existing migration (not even a comment): always add a new one, and write its SQL comments in English from the start.
 - Dev database: `docker compose up -d postgres` (variables come from `.env` at the root, git-ignored), then `sqlx database create && sqlx migrate run`. `.env` is exported automatically into the shell by **direnv** (`.envrc` committed, `brew install direnv`, zsh hook, `direnv allow` at the root) — no manual export. Compilation without a database: `SQLX_OFFLINE=true` (queries pre-verified in `.sqlx/`).
+
+## UI SDK (`apps/desktop`)
+
+Before using ui-sdk (`@ui-sdk/react` / `@ui-sdk/core`), follow the `ui-sdk` skill if it is installed, and read `apps/desktop/node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `apps/desktop/node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.

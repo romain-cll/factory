@@ -1,18 +1,19 @@
-# UI — desktop design rules (Electron + shadcn)
+# UI — desktop design rules (Electron + Base UI)
 
 The desktop app lives in `apps/desktop` (Electron + electron-vite, React 19, pnpm).
 Migration history: see the dated entries in `docs/priorisation.md`.
 
 Stack: TanStack Router + TanStack Query (server state), Zustand (UI state),
-i18next (typed keys), shadcn/ui preset `bJysdLb3g` (style `base-nova`, neutral base).
-Spacing / radius / sizing tokens come from the preset CSS (`src/renderer/index.css`);
+i18next (typed keys), Base UI (`@base-ui/react`, Vercel) primitives with styled
+components vendored in `src/renderer/components/ui/`.
+Spacing / radius / sizing tokens come from the theme CSS (`src/renderer/index.css`);
 colors are provisional (neutral palette) and will be reworked separately.
 
 ## Rules
 
-**R1 — Component catalog first.** Before any hand-rolled UI, check the installed
-shadcn components (`apps/desktop/src/renderer/components/ui/`) and add missing ones
-with `npx shadcn@latest add <name>`. No bespoke component when a catalog one fits.
+**R1 — Component catalog first.** Before any hand-rolled UI, check the vendored
+components (`apps/desktop/src/renderer/components/ui/`) and build on Base UI
+primitives. No bespoke component when a catalog one fits.
 
 **R2 — i18n only in screens.** User-facing strings in
 `src/renderer/screens/` come exclusively from `t('...')` keys

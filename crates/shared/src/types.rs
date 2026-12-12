@@ -118,6 +118,16 @@ pub enum VerifyCodeResponse {
     SignupRequired,
 }
 
+/// Account of the current session, as its owner sees it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AccountProfile {
+    #[schema(value_type = uuid::Uuid)]
+    pub id: AccountId,
+    pub email: String,
+    pub name: String,
+    pub unique_username: String,
+}
+
 /// Live availability of a `unique_username` handle, for the signup form badge.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UsernameAvailability {
@@ -134,9 +144,12 @@ pub struct RefreshRequest {
     pub refresh_token: String,
 }
 
+/// New token pair: the presented refresh token is revoked, so a replayed one is
+/// refused and the client must replace the copy it holds.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct RefreshResponse {
     pub access_token: String,
+    pub refresh_token: String,
 }
 
 /// Secret write (workspace level). `provider` is the id of a provider from the

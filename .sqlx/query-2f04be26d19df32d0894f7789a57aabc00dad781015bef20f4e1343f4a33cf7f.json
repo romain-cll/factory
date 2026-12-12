@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id, w.name, w.created_at\n           FROM workspaces w\n           JOIN workspace_members m ON m.tenant_id = w.id\n           WHERE m.account_id = $1 AND m.archived_at IS NULL AND w.archived_at IS NULL\n           ORDER BY w.created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2f04be26d19df32d0894f7789a57aabc00dad781015bef20f4e1343f4a33cf7f"
+}

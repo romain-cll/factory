@@ -1,19 +1,43 @@
-import * as React from "react"
-import { Input as InputPrimitive } from "@base-ui/react/input"
-import { cn } from "cn"
+import { type ComponentProps } from 'react'
+import {
+  Input as UiInput,
+  InputClear as UiInputClear,
+  InputGroup as UiInputGroup,
+} from '@ui-sdk/react/input'
+import { cn } from '@/lib/utils'
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
+
+const inputVariants = {
+  default: `w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus-visible:ring-2`,
+  bare: `min-w-0 flex-1 bg-transparent px-0 py-0 text-sm outline-none focus-visible:ring-0`,
+}
+
+export function Input({
+  className,
+  variant = 'default',
+  ...props
+}: ClassNameProp<ComponentProps<typeof UiInput>> & { variant?: keyof typeof inputVariants }) {
+  return <UiInput className={cn(inputVariants[variant], className)} {...props} />
+}
+
+export function InputGroup({ className, ...props }: ClassNameProp<ComponentProps<typeof UiInputGroup>>) {
   return (
-    <InputPrimitive
-      type={type}
-      data-slot="input"
+    <UiInputGroup
       className={cn(
-        "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
-        className
+        `flex w-full items-center gap-1 rounded-lg border bg-white px-3 py-2 text-sm has-[input:focus-visible]:ring-2`,
+        className,
       )}
       {...props}
     />
   )
 }
 
-export { Input }
+export function InputClear({ className, ...props }: ClassNameProp<ComponentProps<typeof UiInputClear>>) {
+  return (
+    <UiInputClear
+      className={cn(`flex shrink-0 items-center rounded text-neutral-400 hover:text-neutral-700`, className)}
+      {...props}
+    />
+  )
+}
