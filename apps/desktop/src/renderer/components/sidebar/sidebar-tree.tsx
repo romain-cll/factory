@@ -33,7 +33,7 @@ export function SidebarCategory({
           </svg>
         </TreeItemIndicator>
         <Button
-          variant="subtle"
+          variant="ghost"
           size="xs"
           aria-label={t('channels.add', { category: label })}
           className="ml-auto opacity-0 group-hover/section:opacity-100 group-focus-within/section:opacity-100 focus-visible:opacity-100"
