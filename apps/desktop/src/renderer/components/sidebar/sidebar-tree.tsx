@@ -19,6 +19,7 @@ export function SidebarCategory({
   return (
     <TreeItem value={value}>
       <TreeItemLabel variant="section">
+        <span className="truncate">{label}</span>
         <TreeItemIndicator>
           <svg
             viewBox="0 0 24 24"
@@ -31,7 +32,6 @@ export function SidebarCategory({
             <path d="m9 18 6-6-6-6" />
           </svg>
         </TreeItemIndicator>
-        <span className="truncate">{label}</span>
         <Button
           variant="subtle"
           size="xs"
