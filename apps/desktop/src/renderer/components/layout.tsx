@@ -48,7 +48,7 @@ function Shell() {
       </Sidebar>
       <main className="flex h-screen flex-1 flex-col">
         <div className="flex items-center gap-2 p-(--inset-md)">
-          <Button variant="ghost" size="sm" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
+          <Button variant="ghost" size="md" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -61,12 +61,8 @@ function Shell() {
               <path d="M9 3v18" />
             </svg>
           </Button>
-          <Button size="xs">xs</Button>
           <Button size="sm">sm</Button>
           <Button size="md">md</Button>
-          <Button variant="ghost" size="xs">
-            xs
-          </Button>
           <Button variant="ghost" size="sm">
             sm
           </Button>

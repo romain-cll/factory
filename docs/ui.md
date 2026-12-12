@@ -69,10 +69,10 @@ keeps the curves concentric (inner = outer − inset, so a `md` item inside an `
 with a 4 px inset). The composer card is the one exception: it keeps `rounded-2xl`
 whatever it contains, because it is a large input surface rather than a control.
 
-A `Button` is sized by its padding (`p-1` / `p-2` / `p-3`), not by a height, so the gap
-around a nested control is the same on all four sides the way a tinted hover stacks on any
-surface: an icon button comes out square, a text button taller than an icon button of the
-same size. Every other control (inputs, tree rows, tabs, popover items) takes a height
+A `Button` is sized by its padding (`sm` is `p-1`, `md` is `p-2` and the default), not by
+a height, so the gap around a nested control is the same on all four sides the way a
+tinted hover stacks on any surface: an icon button comes out square, a text button taller
+than an icon button of the same size. Every other control (inputs, tree rows, tabs, popover items) takes a height
 token and horizontal padding only, so rows keep a predictable height.
 
 Enforced by ESLint `local/design-tokens`: a file that authors control geometry
