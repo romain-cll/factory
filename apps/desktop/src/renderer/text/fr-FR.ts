@@ -50,6 +50,7 @@ const frFR: typeof en = {
   'app.nav.model': 'Modèle',
   'app.account': 'Compte',
   'app.settings': 'Paramètres',
+  'app.channels.empty': 'Aucun salon pour le moment',
   'app.workspaces': 'Espaces de travail',
   'settings.title': 'Paramètres',
   'settings.categories': 'Sections des paramètres',

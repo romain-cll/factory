@@ -8,6 +8,7 @@ import {
   SidebarProvider,
   useSidebar,
 } from '@/components/sidebar'
+import { ChannelTree } from '@/components/channel-tree'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { UserMenu } from '@/components/user-menu'
@@ -37,7 +38,9 @@ function Shell() {
         <SidebarHeader>
           <WorkspaceSwitcher />
         </SidebarHeader>
-        <SidebarContent />
+        <SidebarContent>
+          <ChannelTree />
+        </SidebarContent>
         <Separator />
         <SidebarFooter>
           <UserMenu />
