@@ -3,7 +3,7 @@ import { Button as UiButton } from '@ui-sdk/react/button'
 import { cn } from '@/lib/utils'
 
 type ButtonVariant = 'default' | 'ghost' | 'outline'
-type ButtonSize = 'xs' | 'sm' | 'md' | 'icon'
+type ButtonSize = 'xs' | 'sm' | 'md'
 
 type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   className?: string
@@ -20,10 +20,9 @@ const variants: Record<ButtonVariant, string> = {
 }
 
 const sizes: Record<ButtonSize, string> = {
-  xs: `size-(--control-h-xs) rounded-sm`,
-  sm: `h-(--control-h-sm) rounded-sm px-2`,
-  md: `h-(--control-h-md) rounded-md px-3`,
-  icon: `size-(--control-h-sm) rounded-sm`,
+  xs: `rounded-sm p-1`,
+  sm: `rounded-sm p-2`,
+  md: `rounded-md p-3`,
 }
 
 export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {

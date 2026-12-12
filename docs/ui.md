@@ -51,15 +51,14 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 
 | Token | Value | Used by |
 | --- | --- | --- |
-| `rounded-xs` | 4 px | 20 px icon buttons |
-| `rounded-sm` | 6 px | 24-28 px rows: sidebar tree rows, avatars, dialog close |
-| `rounded-md` | 8 px | 32 px controls: buttons, inputs, tabs, list and popover items |
-| `rounded-lg` | 10 px | 40-44 px controls: popover triggers, skeletons, OTP slots |
+| `rounded-sm` | 6 px | `xs` and `sm` controls: buttons, sidebar tree rows, avatars, dialog close |
+| `rounded-md` | 8 px | `md` controls: buttons, inputs, tabs, list and popover items |
+| `rounded-lg` | 10 px | surfaces that own their padding: popover triggers, skeletons, OTP slots |
 | `rounded-xl` | 12 px | popover panels |
 | `rounded-2xl` | 16 px | dialogs, the composer card |
-| `h-(--control-h-xs)` | 24 px | sidebar category rows, avatars |
-| `h-(--control-h-sm)` | 28 px | sidebar channel rows, small buttons |
-| `h-(--control-h-md)` | 32 px | inputs, icon buttons, tabs, popover triggers and items |
+| `h-(--control-h-xs)` | 24 px | avatars |
+| `h-(--control-h-sm)` | 28 px | sidebar tree rows |
+| `h-(--control-h-md)` | 32 px | inputs, tabs, popover items |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
 | `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
 | `text-2xs` | 11 px | avatar initials |
@@ -70,10 +69,14 @@ keeps the curves concentric (inner = outer − inset, so a `md` item inside an `
 with a 4 px inset). The composer card is the one exception: it keeps `rounded-2xl`
 whatever it contains, because it is a large input surface rather than a control.
 
-Controls take a height, never vertical padding: vertical padding is what makes rows
-drift between screens. Enforced by ESLint `local/design-tokens`: a file that authors
-control geometry (`src/renderer/components/ui/`) may write numeric padding, because its
-size matrices are the only place padding is decided, but not numeric heights or radii;
-every other file may write neither padding nor radius and composes those components
-instead. Only `0`, `px`, fluid sizes (`full`, `auto`, `screen`) and arbitrary `(...)` or
-`[...]` values are exempt.
+A `Button` is sized by its padding (`p-1` / `p-2` / `p-3`), not by a height, so the gap
+around a nested control is the same on all four sides the way a tinted hover stacks on any
+surface: an icon button comes out square, a text button taller than an icon button of the
+same size. Every other control (inputs, tree rows, tabs, popover items) takes a height
+token and horizontal padding only, so rows keep a predictable height.
+
+Enforced by ESLint `local/design-tokens`: a file that authors control geometry
+(`src/renderer/components/ui/`) may write numeric padding, because its size matrices are
+the only place padding is decided, but not numeric heights or radii; every other file may
+write neither padding nor radius and composes those components instead. Only `0`, `px`,
+fluid sizes (`full`, `auto`, `screen`) and arbitrary `(...)` or `[...]` values are exempt.

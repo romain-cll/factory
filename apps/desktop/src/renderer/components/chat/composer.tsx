@@ -55,7 +55,7 @@ export function Composer({ pending, onSend }: Props) {
         className="max-h-40 min-h-(--control-h-xl)"
       />
       <div className="flex items-center justify-between">
-        <Button type="button" variant="ghost" size="icon" aria-label={t('channels.attach')}>
+        <Button type="button" variant="ghost" size="sm" aria-label={t('channels.attach')}>
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -68,7 +68,7 @@ export function Composer({ pending, onSend }: Props) {
             <path d="M5 12h14" />
           </svg>
         </Button>
-        <Button type="submit" size="icon" disabled={!body.trim() || pending} aria-label={t('channels.send')}>
+        <Button type="submit" size="sm" disabled={!body.trim() || pending} aria-label={t('channels.send')}>
           <svg
             viewBox="0 0 24 24"
             fill="none"
