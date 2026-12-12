@@ -16,7 +16,7 @@ const labelBase = `flex min-w-0 items-center rounded-md px-2 py-1 select-none gr
 
 const labelVariants: Record<LabelVariant, string> = {
   item: `gap-1.5 text-sm text-neutral-600 hover:bg-neutral-100 data-[current]:bg-neutral-100 data-[current]:font-medium data-[current]:text-neutral-900`,
-  section: `gap-1 text-xs font-semibold tracking-wide text-neutral-400 uppercase hover:text-neutral-600`,
+  section: `gap-1 text-[11px] leading-4 font-semibold tracking-wide text-neutral-400 uppercase hover:text-neutral-600`,
 }
 
 export function Tree({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTree>>) {
