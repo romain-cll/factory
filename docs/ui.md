@@ -58,7 +58,7 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 | `h-(--control-h-sm)` | 28 px | sidebar channel rows, small buttons |
 | `h-(--control-h-md)` | 32 px | inputs, icon buttons, tabs, popover triggers and items |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
-| `--inset-sm` / `md` / `lg` | 4 / 8 / 24 px | popover panel / app chrome / pages and composer |
+| `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
 | `text-2xs` | 11 px | sidebar categories, avatar initials |
 
 Controls take a height, never vertical padding: vertical padding is what makes rows
