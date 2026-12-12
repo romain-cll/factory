@@ -57,7 +57,6 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 | `rounded-lg` | 10 px | 40-44 px controls: popover triggers, skeletons, OTP slots |
 | `rounded-xl` | 12 px | popover panels |
 | `rounded-2xl` | 16 px | dialogs, the composer card |
-| `h-(--control-h-2xs)` | 20 px | icon buttons inside a 24 px row (sidebar category actions) |
 | `h-(--control-h-xs)` | 24 px | sidebar category rows, avatars |
 | `h-(--control-h-sm)` | 28 px | sidebar channel rows, small buttons |
 | `h-(--control-h-md)` | 32 px | inputs, icon buttons, tabs, popover triggers and items |
