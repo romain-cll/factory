@@ -18,7 +18,7 @@ export function PopoverTrigger({ className, ...props }: ClassNameProp<ComponentP
   return (
     <UiPopoverTrigger
       className={cn(
-        `flex h-(--control-h-md) w-full items-center gap-2 rounded-surface px-2 text-left text-sm text-neutral-700 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-neutral-400/40 data-open:bg-neutral-100`,
+        `flex w-full items-center gap-2 rounded-surface p-(--inset-md) text-left text-sm text-neutral-700 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-neutral-400/40 data-open:bg-neutral-100`,
         className,
       )}
       {...props}
