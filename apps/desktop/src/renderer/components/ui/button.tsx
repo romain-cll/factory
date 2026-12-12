@@ -21,7 +21,7 @@ const variants: Record<ButtonVariant, string> = {
 
 const sizes: Record<ButtonSize, string> = {
   sm: `rounded-sm p-1`,
-  md: `rounded-sm p-2`,
+  md: `rounded-sm p-1.5`,
 }
 
 export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {
