@@ -42,7 +42,7 @@ export function Composer({ pending, onSend }: Props) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mx-auto w-full max-w-3xl rounded-2xl border border-neutral-200 bg-white p-2 shadow-sm"
+      className="mx-auto w-full max-w-3xl rounded-overlay border border-neutral-200 bg-white p-(--inset-md) shadow-sm"
     >
       <Textarea
         ref={field}
@@ -52,7 +52,7 @@ export function Composer({ pending, onSend }: Props) {
         onKeyDown={handleKeyDown}
         placeholder={t('channels.placeholder')}
         aria-label={t('channels.placeholder')}
-        className="max-h-40 min-h-11"
+        className="max-h-40 min-h-(--control-h-xl)"
       />
       <div className="flex items-center justify-between">
         <Button type="button" variant="ghost" size="icon" aria-label={t('channels.attach')}>

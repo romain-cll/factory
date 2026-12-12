@@ -33,6 +33,62 @@ const local = {
         }
       },
     },
+    'design-tokens': {
+      meta: {
+        schema: [
+          {
+            type: 'object',
+            properties: { author: { type: 'boolean' } },
+            additionalProperties: false,
+          },
+        ],
+      },
+      create(context) {
+        const { author = false } = context.options[0] ?? {}
+        const RADIUS = new Set(['control', 'surface', 'overlay', 'full', 'none'])
+        const FLUID = new Set(['full', 'auto', 'screen', 'min', 'max', 'fit', 'dvh', 'svh', 'lvh'])
+        const allowed = (value) => value === '0' || value.startsWith('(') || value.startsWith('[')
+        const check = (node, raw) => {
+          for (const chunk of raw.split(/\s+/)) {
+            const utility = chunk.split(':').pop() ?? ''
+            if (author) {
+              const height = /^(?:min-h|h)-(.+)$/.exec(utility)
+              if (height && !FLUID.has(height[1]) && height[1] !== 'px' && !allowed(height[1])) {
+                context.report({
+                  node,
+                  message: `numeric height "${utility}": use h-(--control-h-xs|sm|md|xl)`,
+                })
+                continue
+              }
+            } else {
+              const padding = /^(?:p|px|py|pt|pb|pl|pr|ps|pe)-(.+)$/.exec(utility)
+              if (padding && !allowed(padding[1])) {
+                context.report({
+                  node,
+                  message: `numeric padding "${utility}": compose a component from src/renderer/components/ui instead`,
+                })
+                continue
+              }
+            }
+            const radius = /^rounded(?:-(.+))?$/.exec(utility)
+            if (radius && !RADIUS.has(radius[1]) && !(radius[1] && allowed(radius[1]))) {
+              context.report({
+                node,
+                message: `"${utility}": use rounded-control, rounded-surface or rounded-overlay`,
+              })
+            }
+          }
+        }
+        return {
+          Literal(node) {
+            if (typeof node.value === 'string') check(node, node.value)
+          },
+          TemplateElement(node) {
+            check(node, node.value.cooked ?? '')
+          },
+        }
+      },
+    },
     'ui-strings': {
       create(context) {
         const isClassAttr = (node) =>
@@ -77,6 +133,14 @@ export default defineConfig([
   {
     files: ['src/renderer/text/en.ts'],
     rules: { 'local/english-only': 'error' },
+  },
+  {
+    files: ['src/renderer/**/*.tsx'],
+    rules: { 'local/design-tokens': 'error' },
+  },
+  {
+    files: ['src/renderer/components/ui/**/*.tsx'],
+    rules: { 'local/design-tokens': ['error', { author: true }] },
   },
   {
     files: ['src/renderer/screens/**/*.{ts,tsx}'],

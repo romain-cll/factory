@@ -20,7 +20,7 @@ export function UserMenu() {
     gcTime: 0,
   })
 
-  if (!account) return <div className="h-10 rounded-lg bg-neutral-100" />
+  if (!account) return <div className="h-(--control-h-md) rounded-surface bg-neutral-100" />
 
   return (
     <>

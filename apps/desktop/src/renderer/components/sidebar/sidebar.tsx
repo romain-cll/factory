@@ -24,13 +24,13 @@ export function Sidebar({ children, className }: PartProps) {
 }
 
 export function SidebarHeader({ children, className }: PartProps) {
-  return <div className={cn(`shrink-0 p-2`, className)}>{children}</div>
+  return <div className={cn(`shrink-0 p-(--inset-md)`, className)}>{children}</div>
 }
 
 export function SidebarContent({ children, className }: PartProps) {
-  return <div className={cn(`min-h-0 flex-1 overflow-y-auto p-2`, className)}>{children}</div>
+  return <div className={cn(`min-h-0 flex-1 overflow-y-auto p-(--inset-md)`, className)}>{children}</div>
 }
 
 export function SidebarFooter({ children, className }: PartProps) {
-  return <div className={cn(`shrink-0 p-2`, className)}>{children}</div>
+  return <div className={cn(`shrink-0 p-(--inset-md)`, className)}>{children}</div>
 }

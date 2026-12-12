@@ -12,11 +12,11 @@ type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 
 type LabelVariant = 'item' | 'section'
 
-const labelBase = `flex min-w-0 items-center rounded-md px-2 py-1 select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-neutral-400/40`
+const labelBase = `flex min-w-0 items-center rounded-control px-2 select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-neutral-400/40`
 
 const labelVariants: Record<LabelVariant, string> = {
-  item: `gap-1.5 text-sm text-neutral-600 hover:bg-neutral-100 data-[current]:bg-neutral-100 data-[current]:font-medium data-[current]:text-neutral-900`,
-  section: `gap-1 text-[11px] leading-4 font-semibold tracking-wide text-neutral-400 uppercase hover:text-neutral-600`,
+  item: `h-(--control-h-sm) gap-1.5 text-sm text-neutral-600 hover:bg-neutral-100 data-[current]:bg-neutral-100 data-[current]:font-medium data-[current]:text-neutral-900`,
+  section: `h-(--control-h-xs) gap-1 text-2xs leading-4 font-semibold tracking-wide text-neutral-400 uppercase hover:text-neutral-600`,
 }
 
 export function Tree({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTree>>) {
@@ -56,7 +56,7 @@ export function TreeGroup({ className, ...props }: ClassNameProp<ComponentProps<
   return (
     <UiTreeGroup
       className={cn(
-        `flex h-(--tree-group-height) flex-col gap-0.5 overflow-hidden pl-5.5 transition-[height] duration-200 ease-out motion-reduce:transition-none`,
+        `flex h-(--tree-group-height) flex-col gap-0.5 overflow-hidden pl-(--tree-indent) transition-[height] duration-200 ease-out motion-reduce:transition-none`,
         `[&:is([data-starting-style],[data-ending-style])]:h-0`,
         className,
       )}

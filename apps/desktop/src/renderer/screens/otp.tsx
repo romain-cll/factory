@@ -57,7 +57,7 @@ export default function Otp() {
   if (ready && authenticated) return <Navigate to="/" />
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-(--inset-lg) text-center">
       <form className="flex flex-col gap-4" onSubmit={onSubmit}>
         <div className="flex justify-start">
           <Button
@@ -103,7 +103,7 @@ export default function Otp() {
           </OTPInput>
           <FieldError>{errorCode ? translateError(errorCode) : ''}</FieldError>
         </Field>
-        <Button type="submit" disabled={!complete}>
+        <Button type="submit" className="w-full" disabled={!complete}>
           {t('login.submit.code')}
         </Button>
       </form>

@@ -3,7 +3,7 @@ import { Button as UiButton } from '@ui-sdk/react/button'
 import { cn } from '@/lib/utils'
 
 type ButtonVariant = 'default' | 'ghost'
-type ButtonSize = 'default' | 'icon'
+type ButtonSize = 'sm' | 'md' | 'icon'
 
 type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   className?: string
@@ -11,24 +11,28 @@ type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   size?: ButtonSize
 }
 
+const iconSize = `flex size-(--control-h-md) shrink-0 items-center justify-center`
+
 const variants: Record<ButtonVariant, { base: string; sizes: Record<ButtonSize, string> }> = {
   default: {
-    base: `flex items-center justify-center rounded-lg bg-neutral-900 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50`,
+    base: `flex items-center justify-center gap-1.5 rounded-control bg-neutral-900 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50`,
     sizes: {
-      default: `w-full px-4 py-2`,
-      icon: `aspect-square p-2`,
+      sm: `h-(--control-h-sm) px-2`,
+      md: `h-(--control-h-md) px-3`,
+      icon: iconSize,
     },
   },
   ghost: {
-    base: `inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium text-neutral-600 hover:bg-neutral-100`,
+    base: `inline-flex items-center justify-center gap-1.5 rounded-control text-sm font-medium text-neutral-600 hover:bg-neutral-100`,
     sizes: {
-      default: `w-auto px-2 py-1`,
-      icon: `aspect-square p-2`,
+      sm: `h-(--control-h-sm) px-2`,
+      md: `h-(--control-h-md) px-3`,
+      icon: iconSize,
     },
   },
 }
 
-export function Button({ className, variant = 'default', size = 'default', ...props }: ButtonProps) {
+export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {
   const { base, sizes } = variants[variant]
   return <UiButton className={cn(base, sizes[size], className)} {...props} />
 }

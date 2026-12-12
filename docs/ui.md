@@ -4,10 +4,11 @@ The desktop app lives in `apps/desktop` (Electron + electron-vite, React 19, pnp
 Migration history: see the dated entries in `docs/priorisation.md`.
 
 Stack: TanStack Router + TanStack Query (server state), Zustand (UI state),
-i18next (typed keys), Base UI (`@base-ui/react`, Vercel) primitives with styled
-components vendored in `src/renderer/components/ui/`.
-Spacing / radius / sizing tokens come from the theme CSS (`src/renderer/index.css`);
-colors are provisional (neutral palette) and will be reworked separately.
+i18next (typed keys), ui-sdk (`@ui-sdk/react`) behaviors with styled components
+vendored in `src/renderer/components/ui/`.
+Spacing / radius / sizing tokens come from the theme CSS (`src/renderer/index.css`,
+see Design tokens below); colors are provisional (neutral palette) and will be
+reworked separately.
 
 ## Rules
 
@@ -43,3 +44,27 @@ edited, actions, decision info, and the empty / loading / error states.
 screen opened, and visually verified with a screenshot and the accessibility tree: layout,
 focus ring, overlay open/close states, empty and loading states. The verified items must
 be reported in the final message.
+
+## Design tokens
+
+Declared once in `src/renderer/index.css`; components never restate the value.
+
+| Token | Value | Used by |
+| --- | --- | --- |
+| `rounded-control` | 6 px | buttons, tree rows, tabs, list and popover items, avatars |
+| `rounded-surface` | 8 px | inputs, popover panels, skeletons |
+| `rounded-overlay` | 12 px | dialogs, the composer card |
+| `h-(--control-h-xs)` | 24 px | sidebar category rows, avatars |
+| `h-(--control-h-sm)` | 28 px | sidebar channel rows, small buttons |
+| `h-(--control-h-md)` | 32 px | inputs, icon buttons, tabs, popover triggers and items |
+| `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
+| `--inset-sm` / `--inset-md` / `--inset-lg` | 4 / 8 / 24 px | popover panel / app chrome / pages |
+| `text-2xs` | 11 px | sidebar categories, avatar initials |
+
+Controls take a height, never vertical padding: vertical padding is what makes rows
+drift between screens. Enforced by ESLint `local/design-tokens`: a file that authors
+control geometry (`src/renderer/components/ui/`) may write numeric padding, because its
+size matrices are the only place padding is decided, but not numeric heights or radii;
+every other file may write neither padding nor radius and composes those components
+instead. Only `0`, `px`, fluid sizes (`full`, `auto`, `screen`) and arbitrary `(...)` or
+`[...]` values are exempt.

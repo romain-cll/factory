@@ -98,7 +98,7 @@ export default function ChannelView() {
             <p className="text-sm text-neutral-500">{t('channels.empty')}</p>
           </div>
         ) : (
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-6 pb-2">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-(--inset-lg) pb-(--inset-md)">
             {(messages ?? []).map((message) => (
               <ThreadMessage
                 key={message.id}

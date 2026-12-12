@@ -96,7 +96,7 @@ export default function Username() {
       : ''
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-(--inset-lg) text-center">
       <form className="flex flex-col gap-4" onSubmit={onSubmit}>
         <h1 className="text-xl font-semibold">{t('login.username.title')}</h1>
         <Field name="username" invalid={invalid || undefined} className="items-center">
@@ -134,7 +134,7 @@ export default function Username() {
           </InputGroup>
           <FieldError>{message}</FieldError>
         </Field>
-        <Button type="submit" disabled={availability !== 'available'}>
+        <Button type="submit" className="w-full" disabled={availability !== 'available'}>
           {t('login.submit.username')}
         </Button>
       </form>

@@ -35,7 +35,7 @@ export function ListboxItem({ className, ...props }: ClassNameProp<ComponentProp
   return (
     <UiListboxItem
       className={cn(
-        `flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none data-highlighted:bg-neutral-100 data-selected:font-medium`,
+        `flex h-(--control-h-md) cursor-default items-center gap-2 rounded-control px-2 text-sm outline-none data-highlighted:bg-neutral-100 data-selected:font-medium`,
         className,
       )}
       {...props}
