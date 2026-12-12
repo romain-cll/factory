@@ -24,7 +24,7 @@ const sizes: Record<ButtonSize, string> = {
   xs: `size-(--control-h-xs) rounded-sm`,
   sm: `h-(--control-h-sm) rounded-sm px-2`,
   md: `h-(--control-h-md) rounded-md px-3`,
-  icon: `size-(--control-h-md) rounded-md`,
+  icon: `size-(--control-h-sm) rounded-sm`,
 }
 
 export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {
