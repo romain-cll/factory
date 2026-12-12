@@ -72,7 +72,7 @@ export function SidebarChannel({ value, label }: { value: string; label: string 
           stroke="currentColor"
           strokeWidth="2"
           aria-hidden="true"
-          className="size-3 shrink-0 text-neutral-400"
+          className="size-3 shrink-0 text-neutral-900"
         >
           <path d="M4 9h16" />
           <path d="M4 15h16" />

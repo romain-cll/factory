@@ -23,7 +23,7 @@ const labelSizes: Record<LabelSize, string> = {
 
 const labelVariants: Record<LabelVariant, string> = {
   item: `gap-1 text-sm text-neutral-600 hover:bg-neutral-900/10 hover:text-neutral-900 data-[current]:bg-neutral-900/15 data-[current]:font-medium data-[current]:text-neutral-900 data-[current]:hover:bg-neutral-900/20`,
-  section: `group/section gap-1 text-xs leading-4 text-neutral-400 hover:bg-neutral-900/10`,
+  section: `group/section gap-1 text-xs leading-4 text-neutral-400 hover:bg-neutral-900/10 hover:text-neutral-900`,
 }
 
 const groupVariants: Record<GroupVariant, string> = {
@@ -65,7 +65,7 @@ export function TreeItemIndicator({ className, ...props }: ClassNameProp<Compone
   return (
     <UiTreeItemIndicator
       className={cn(
-        `flex shrink-0 items-center justify-center text-neutral-400 transition-transform duration-150 ease-out motion-reduce:transition-none data-[expanded]:rotate-90`,
+        `flex shrink-0 items-center justify-center transition-transform duration-150 ease-out motion-reduce:transition-none data-[expanded]:rotate-90`,
         className,
       )}
       {...props}
