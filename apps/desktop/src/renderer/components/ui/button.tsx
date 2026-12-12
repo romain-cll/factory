@@ -15,7 +15,7 @@ const base = `flex shrink-0 items-center justify-center gap-1.5 text-sm font-med
 
 const variants: Record<ButtonVariant, string> = {
   default: `bg-neutral-900 text-white hover:bg-neutral-700 data-disabled:opacity-50`,
-  ghost: `text-neutral-600 hover:bg-neutral-100`,
+  ghost: `text-neutral-900 hover:bg-neutral-100`,
   outline: `border border-neutral-900 bg-transparent text-neutral-900 hover:bg-neutral-100`,
   subtle: `text-current hover:bg-neutral-200`,
 }
