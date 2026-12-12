@@ -8,6 +8,7 @@ import {
   SidebarProvider,
   useSidebar,
 } from '@/components/sidebar'
+import { ChannelTree } from '@/components/channel-tree'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { UserMenu } from '@/components/user-menu'
@@ -37,15 +38,17 @@ function Shell() {
         <SidebarHeader>
           <WorkspaceSwitcher />
         </SidebarHeader>
-        <SidebarContent />
+        <SidebarContent>
+          <ChannelTree />
+        </SidebarContent>
         <Separator />
         <SidebarFooter>
           <UserMenu />
         </SidebarFooter>
       </Sidebar>
       <main className="flex min-h-screen flex-1 flex-col">
-        <div className="flex justify-start p-4">
-          <Button variant="ghost" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
+        <div className="flex justify-start p-2">
+          <Button variant="ghost" size="icon" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -59,7 +62,8 @@ function Shell() {
             </svg>
           </Button>
         </div>
-        <div className="flex-1">
+        <Separator />
+        <div className="flex-1 p-2">
           <Outlet />
         </div>
       </main>

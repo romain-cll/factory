@@ -49,6 +49,7 @@ const en = {
   'app.nav.model': 'Model',
   'app.account': 'Account',
   'app.settings': 'Settings',
+  'app.channels.empty': 'No channels yet',
   'app.workspaces': 'Workspaces',
   'settings.title': 'Settings',
   'settings.categories': 'Settings sections',
