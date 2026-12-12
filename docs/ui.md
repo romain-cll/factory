@@ -63,7 +63,8 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 | `h-(--control-h-md)` | 32 px | inputs, icon buttons, tabs, popover triggers and items |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
 | `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
-| `text-2xs` | 11 px | sidebar categories, avatar initials |
+| `text-2xs` | 11 px | avatar initials |
+| `text-xs` | 12 px | sidebar categories |
 
 Radius follows the control height, never its role: a control and the surface that
 contains it never disagree. A control nested in a padded surface takes the radius that
