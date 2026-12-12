@@ -17,7 +17,7 @@ const labelBase = `flex min-w-0 items-center rounded-sm px-2 select-none group-f
 
 const labelVariants: Record<LabelVariant, string> = {
   item: `h-(--control-h-sm) gap-1 text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 data-[current]:bg-neutral-200 data-[current]:font-medium data-[current]:text-neutral-900 data-[current]:hover:bg-neutral-200`,
-  section: `group/section h-(--control-h-xs) gap-1 text-xs leading-4 font-medium text-neutral-400 hover:bg-neutral-100`,
+  section: `group/section h-(--control-h-xs) gap-1 text-sm text-neutral-400 hover:bg-neutral-100`,
 }
 
 const groupVariants: Record<GroupVariant, string> = {
