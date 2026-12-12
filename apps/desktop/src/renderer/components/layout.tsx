@@ -59,6 +59,7 @@ function Shell() {
             </svg>
           </Button>
         </div>
+        <Separator />
         <div className="flex-1 p-2">
           <Outlet />
         </div>
