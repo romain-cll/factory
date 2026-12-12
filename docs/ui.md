@@ -51,9 +51,12 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 
 | Token | Value | Used by |
 | --- | --- | --- |
-| `rounded-control` | 8 px | buttons, tree rows, tabs, list and popover items, avatars |
-| `rounded-surface` | 12 px | inputs, popover panels, skeletons |
-| `rounded-overlay` | 16 px | dialogs, the composer card |
+| `rounded-xs` | 4 px | 20 px icon buttons |
+| `rounded-sm` | 6 px | 24-28 px rows: sidebar tree rows, avatars, dialog close |
+| `rounded-md` | 8 px | 32 px controls: buttons, inputs, tabs, list and popover items |
+| `rounded-lg` | 10 px | 40-44 px controls: popover triggers, skeletons, OTP slots |
+| `rounded-xl` | 12 px | popover panels |
+| `rounded-2xl` | 16 px | dialogs, the composer card |
 | `h-(--control-h-2xs)` | 20 px | icon buttons inside a 24 px row (sidebar category actions) |
 | `h-(--control-h-xs)` | 24 px | sidebar category rows, avatars |
 | `h-(--control-h-sm)` | 28 px | sidebar channel rows, small buttons |
@@ -61,6 +64,12 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
 | `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
 | `text-2xs` | 11 px | sidebar categories, avatar initials |
+
+Radius follows the control height, never its role: a control and the surface that
+contains it never disagree. A control nested in a padded surface takes the radius that
+keeps the curves concentric (inner = outer − inset, so a `md` item inside an `xl` panel
+with a 4 px inset). The composer card is the one exception: it keeps `rounded-2xl`
+whatever it contains, because it is a large input surface rather than a control.
 
 Controls take a height, never vertical padding: vertical padding is what makes rows
 drift between screens. Enforced by ESLint `local/design-tokens`: a file that authors

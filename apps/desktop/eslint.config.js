@@ -45,7 +45,7 @@ const local = {
       },
       create(context) {
         const { author = false } = context.options[0] ?? {}
-        const RADIUS = new Set(['control', 'surface', 'overlay', 'full', 'none'])
+        const RADIUS = new Set(['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', 'full', 'none'])
         const FLUID = new Set(['full', 'auto', 'screen', 'min', 'max', 'fit', 'dvh', 'svh', 'lvh'])
         const allowed = (value) => value === '0' || value.startsWith('(') || value.startsWith('[')
         const check = (node, raw) => {
@@ -74,7 +74,7 @@ const local = {
             if (radius && !RADIUS.has(radius[1]) && !(radius[1] && allowed(radius[1]))) {
               context.report({
                 node,
-                message: `"${utility}": use rounded-control, rounded-surface or rounded-overlay`,
+                message: `"${utility}": follow the control size scale, rounded-xs to rounded-2xl`,
               })
             }
           }

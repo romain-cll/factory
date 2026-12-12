@@ -26,7 +26,7 @@ export function TabsTab({ className, ...props }: ClassNameProp<ComponentProps<ty
   return (
     <UiTabsTab
       className={cn(
-        `flex h-(--control-h-md) items-center gap-2 rounded-control px-2 text-left text-sm text-neutral-600 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-neutral-400/40 data-selected:bg-neutral-100 data-selected:font-medium data-selected:text-neutral-900`,
+        `flex h-(--control-h-md) items-center gap-2 rounded-md px-2 text-left text-sm text-neutral-600 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-neutral-400/40 data-selected:bg-neutral-100 data-selected:font-medium data-selected:text-neutral-900`,
         className,
       )}
       {...props}
