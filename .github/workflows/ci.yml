@@ -34,6 +34,9 @@ jobs:
   desktop:
     runs-on: ubuntu-latest
     steps:
+      - name: git sha256 (repo distant en sha256)
+        run: git config --global init.defaultObjectFormat sha256
+
       - uses: actions/checkout@v5
 
       - uses: pnpm/action-setup@v4
