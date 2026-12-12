@@ -47,6 +47,7 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+          cache-dependency-path: apps/pnpm-lock.yaml
 
       - uses: dtolnay/rust-toolchain@stable
 
