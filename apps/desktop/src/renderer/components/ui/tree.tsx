@@ -13,11 +13,11 @@ type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 type LabelVariant = 'item' | 'section'
 type GroupVariant = 'indent' | 'flat'
 
-const labelBase = `flex min-w-0 items-center rounded-sm px-2 select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-neutral-400/40`
+const labelBase = `flex min-w-0 items-center rounded-sm pl-2 select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-neutral-400/40`
 
 const labelVariants: Record<LabelVariant, string> = {
-  item: `h-(--control-h-sm) gap-1 text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 data-[current]:bg-neutral-200 data-[current]:font-medium data-[current]:text-neutral-900 data-[current]:hover:bg-neutral-200`,
-  section: `group/section gap-1 py-2 text-xs leading-4 text-neutral-400 hover:bg-neutral-100`,
+  item: `h-(--control-h-sm) gap-1 pr-2 text-sm text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 data-[current]:bg-neutral-200 data-[current]:font-medium data-[current]:text-neutral-900 data-[current]:hover:bg-neutral-200`,
+  section: `group/section gap-1 py-1 pr-1 text-xs leading-4 text-neutral-400 hover:bg-neutral-100`,
 }
 
 const groupVariants: Record<GroupVariant, string> = {
