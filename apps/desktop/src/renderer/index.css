@@ -16,6 +16,7 @@
 }
 
 :root {
+  --control-h-2xs: 1.25rem;
   --control-h-xs: 1.5rem;
   --control-h-sm: 1.75rem;
   --control-h-md: 2rem;

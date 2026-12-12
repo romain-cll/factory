@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import { CreateChannelDialog } from '@/components/create-channel-dialog'
 import { SidebarCategory, SidebarChannel } from '@/components/sidebar'
 import { Tree } from '@/components/ui/tree'
 import { api } from '@/lib/api'
@@ -46,6 +48,7 @@ export function ChannelTree() {
   const { t } = useTranslation()
   const authenticated = useSession((s) => s.authenticated)
   const params = useParams({ strict: false }) as { channelId?: string }
+  const [createIn, setCreateIn] = useState<string | null>(null)
   const { data: channels } = useQuery({
     queryKey: ['channels'],
     queryFn: () => api.listChannels(),
@@ -60,24 +63,32 @@ export function ChannelTree() {
     return <p className="flex h-(--control-h-sm) items-center px-(--inset-md) text-sm text-neutral-400">{t('app.channels.empty')}</p>
 
   return (
-    <Tree
-      aria-label={t('app.nav.channels')}
-      items={groups}
-      mode="none"
-      current={params.channelId}
-      defaultExpanded={groups.filter((group) => group.category).map((group) => group.value)}
-    >
-      {groups.map((group) =>
-        !group.category ? (
-          <SidebarChannel key={group.value} value={group.value} label={group.label} />
-        ) : (
-          <SidebarCategory key={group.value} value={group.value} label={group.label}>
-            {group.children.map((child) => (
-              <SidebarChannel key={child.value} value={child.value} label={child.label} />
-            ))}
-          </SidebarCategory>
-        ),
-      )}
-    </Tree>
+    <>
+      <Tree
+        aria-label={t('app.nav.channels')}
+        items={groups}
+        mode="none"
+        current={params.channelId}
+        defaultExpanded={groups.filter((group) => group.category).map((group) => group.value)}
+      >
+        {groups.map((group) =>
+          !group.category ? (
+            <SidebarChannel key={group.value} value={group.value} label={group.label} />
+          ) : (
+            <SidebarCategory
+              key={group.value}
+              value={group.value}
+              label={group.label}
+              onAddChannel={() => setCreateIn(group.value)}
+            >
+              {group.children.map((child) => (
+                <SidebarChannel key={child.value} value={child.value} label={child.label} />
+              ))}
+            </SidebarCategory>
+          ),
+        )}
+      </Tree>
+      {createIn && <CreateChannelDialog categoryId={createIn} onClose={() => setCreateIn(null)} />}
+    </>
   )
 }

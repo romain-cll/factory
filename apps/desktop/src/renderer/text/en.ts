@@ -73,6 +73,7 @@ const en = {
   'channels.parent': 'Parent category',
   'channels.none': 'None',
   'channels.name': 'Name',
+  'channels.add': 'Add a channel to {{category}}',
   'channels.create': 'Create',
   'channels.welcome': 'Welcome to #{{channel}}',
   'channels.empty': 'No message yet',

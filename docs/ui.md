@@ -54,6 +54,7 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 | `rounded-control` | 8 px | buttons, tree rows, tabs, list and popover items, avatars |
 | `rounded-surface` | 12 px | inputs, popover panels, skeletons |
 | `rounded-overlay` | 16 px | dialogs, the composer card |
+| `h-(--control-h-2xs)` | 20 px | icon buttons inside a 24 px row (sidebar category actions) |
 | `h-(--control-h-xs)` | 24 px | sidebar category rows, avatars |
 | `h-(--control-h-sm)` | 28 px | sidebar channel rows, small buttons |
 | `h-(--control-h-md)` | 32 px | inputs, icon buttons, tabs, popover triggers and items |

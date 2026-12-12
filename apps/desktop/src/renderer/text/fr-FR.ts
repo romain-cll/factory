@@ -74,6 +74,7 @@ const frFR: typeof en = {
   'channels.parent': 'Catégorie parente',
   'channels.none': 'Aucune',
   'channels.name': 'Nom',
+  'channels.add': 'Ajouter un salon dans {{category}}',
   'channels.create': 'Créer',
   'channels.welcome': 'Bienvenue dans #{{channel}}',
   'channels.empty': 'Aucun message pour le moment',

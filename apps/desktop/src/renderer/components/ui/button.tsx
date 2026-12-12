@@ -2,8 +2,8 @@ import { type ComponentProps } from 'react'
 import { Button as UiButton } from '@ui-sdk/react/button'
 import { cn } from '@/lib/utils'
 
-type ButtonVariant = 'default' | 'ghost'
-type ButtonSize = 'sm' | 'md' | 'icon'
+type ButtonVariant = 'default' | 'ghost' | 'outline' | 'plain'
+type ButtonSize = 'xs' | 'sm' | 'md' | 'icon'
 
 type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   className?: string
@@ -11,28 +11,22 @@ type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   size?: ButtonSize
 }
 
-const iconSize = `flex size-(--control-h-md) shrink-0 items-center justify-center`
+const base = `flex shrink-0 items-center justify-center gap-1.5 rounded-control text-sm font-medium`
 
-const variants: Record<ButtonVariant, { base: string; sizes: Record<ButtonSize, string> }> = {
-  default: {
-    base: `flex items-center justify-center gap-1.5 rounded-control bg-neutral-900 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50`,
-    sizes: {
-      sm: `h-(--control-h-sm) px-2`,
-      md: `h-(--control-h-md) px-3`,
-      icon: iconSize,
-    },
-  },
-  ghost: {
-    base: `inline-flex items-center justify-center gap-1.5 rounded-control text-sm font-medium text-neutral-600 hover:bg-neutral-100`,
-    sizes: {
-      sm: `h-(--control-h-sm) px-2`,
-      md: `h-(--control-h-md) px-3`,
-      icon: iconSize,
-    },
-  },
+const variants: Record<ButtonVariant, string> = {
+  default: `bg-neutral-900 text-white hover:bg-neutral-700 data-disabled:opacity-50`,
+  ghost: `text-neutral-600 hover:bg-neutral-100`,
+  outline: `border border-neutral-900 bg-transparent text-neutral-900 hover:bg-neutral-100`,
+  plain: `text-current`,
+}
+
+const sizes: Record<ButtonSize, string> = {
+  xs: `size-(--control-h-2xs)`,
+  sm: `h-(--control-h-sm) px-2`,
+  md: `h-(--control-h-md) px-3`,
+  icon: `size-(--control-h-md)`,
 }
 
 export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {
-  const { base, sizes } = variants[variant]
-  return <UiButton className={cn(base, sizes[size], className)} {...props} />
+  return <UiButton className={cn(base, variants[variant], sizes[size], className)} {...props} />
 }
