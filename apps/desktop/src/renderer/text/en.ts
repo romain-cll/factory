@@ -74,6 +74,7 @@ const en = {
   'channels.none': 'None',
   'channels.name': 'Name',
   'channels.create': 'Create',
+  'channels.welcome': 'Welcome to #{{channel}}',
   'channels.empty': 'No message yet',
   'channels.placeholder': 'Write a message',
   'channels.attach': 'Add an attachment',

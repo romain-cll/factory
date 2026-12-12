@@ -18,6 +18,12 @@ export default function ChannelView() {
   const scroller = useRef<HTMLDivElement | null>(null)
   const queryKey = ['messages', channelId]
 
+  const { data: channels } = useQuery({
+    queryKey: ['channels'],
+    queryFn: () => api.listChannels(),
+    enabled: authenticated,
+    gcTime: 0,
+  })
   const { data: account } = useQuery({
     queryKey: ['me'],
     queryFn: () => api.me(),
@@ -64,6 +70,7 @@ export default function ChannelView() {
     return () => client.close()
   }, [authenticated, channelId, queryClient])
 
+  const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
   const count = messages?.length ?? 0
 
   useEffect(() => {
@@ -83,17 +90,25 @@ export default function ChannelView() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-6 pb-2">
-          {count === 0 && <p className="text-sm text-neutral-400">{t('channels.empty')}</p>}
-          {(messages ?? []).map((message) => (
-            <ThreadMessage
-              key={message.id}
-              body={message.body}
-              author={author(message)}
-              createdAt={message.created_at}
-            />
-          ))}
-        </div>
+        {count === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+            <p className="text-base font-medium text-neutral-900">
+              {t('channels.welcome', { channel: channelName })}
+            </p>
+            <p className="text-sm text-neutral-500">{t('channels.empty')}</p>
+          </div>
+        ) : (
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-6 pb-2">
+            {(messages ?? []).map((message) => (
+              <ThreadMessage
+                key={message.id}
+                body={message.body}
+                author={author(message)}
+                createdAt={message.created_at}
+              />
+            ))}
+          </div>
+        )}
       </div>
       <Composer pending={isPending} onSend={(body) => post(body)} />
     </div>
