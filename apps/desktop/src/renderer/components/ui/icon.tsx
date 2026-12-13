@@ -13,8 +13,13 @@ const sizes: Record<IconSize, string> = {
 
 type IconProps = Omit<HugeiconsIconProps, 'size'> & { size?: IconSize }
 
-export function Icon({ size = 'sm', className, ...props }: IconProps) {
+export function Icon({ size = 'sm', strokeWidth = 2, className, ...props }: IconProps) {
   return (
-    <HugeiconsIcon aria-hidden="true" className={cn(sizes[size], `shrink-0`, className)} {...props} />
+    <HugeiconsIcon
+      aria-hidden="true"
+      strokeWidth={strokeWidth}
+      className={cn(sizes[size], `shrink-0`, className)}
+      {...props}
+    />
   )
 }
