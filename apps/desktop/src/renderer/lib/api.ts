@@ -152,6 +152,12 @@ export class ApiClient {
     return this.unwrap(this.client.POST('/api/v1/channels', { body }))
   }
 
+  renameChannel(channelId: string, body: components['schemas']['RenameChannel']) {
+    return this.unwrap(
+      this.client.PATCH('/api/v1/channels/{id}', { params: { path: { id: channelId } }, body }),
+    )
+  }
+
   deleteChannel(channelId: string) {
     return this.unwrapEmpty(
       this.client.DELETE('/api/v1/channels/{id}', { params: { path: { id: channelId } } }),

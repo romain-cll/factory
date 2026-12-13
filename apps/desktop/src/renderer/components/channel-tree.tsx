@@ -4,6 +4,7 @@ import { useParams } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { CreateChannelDialog } from '@/components/create-channel-dialog'
 import { DeleteChannelDialog } from '@/components/delete-channel-dialog'
+import { RenameChannelDialog } from '@/components/rename-channel-dialog'
 import { SidebarCategory, SidebarChannel } from '@/components/sidebar'
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { Tree } from '@/components/ui/tree'
@@ -63,6 +64,7 @@ export function ChannelTree() {
   const [create, setCreate] = useState<{ kind: 'category' | 'channel'; parentId: string | null } | null>(
     null,
   )
+  const [renaming, setRenaming] = useState<Node | null>(null)
   const [removal, setRemoval] = useState<Node | null>(null)
   const [toggled, setToggled] = useState<string[] | null>(null)
   const { data: channels } = useQuery({
@@ -89,6 +91,7 @@ export function ChannelTree() {
         kind: 'channel',
         parentId: target?.kind === 'category' ? target.id : (target?.parentId ?? null),
       })
+    if (value === 'rename' && target) setRenaming(target)
     if (value === 'delete' && target) setRemoval(target)
   }
 
@@ -136,6 +139,7 @@ export function ChannelTree() {
           {target && (
             <>
               <MenuSeparator />
+              <MenuItem value="rename">{t('channels.menu.rename')}</MenuItem>
               <MenuItem value="delete" destructive>
                 {t(
                   target.kind === 'category'
@@ -161,6 +165,14 @@ export function ChannelTree() {
               ]),
             ])
           }
+        />
+      )}
+      {renaming && (
+        <RenameChannelDialog
+          id={renaming.id}
+          kind={renaming.kind}
+          name={renaming.label}
+          onClose={() => setRenaming(null)}
         />
       )}
       {removal && (
