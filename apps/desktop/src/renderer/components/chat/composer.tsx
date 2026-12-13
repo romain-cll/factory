@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useRef, useState, type FormEvent, type KeyboardEvent, type UIEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
@@ -15,7 +15,7 @@ import {
   TriggerMenuStatus,
 } from '@/components/ui/trigger-menu'
 import { api } from '@/lib/api'
-import { encodeMentions, type MentionName } from '@/lib/mentions'
+import { encodeMentions, type MentionName, splitDraftMentions } from '@/lib/mentions'
 
 type Props = {
   pending: boolean
@@ -29,6 +29,7 @@ export function Composer({ pending, onSend }: Props) {
   const [body, setBody] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const field = useRef<HTMLTextAreaElement | null>(null)
+  const overlay = useRef<HTMLDivElement | null>(null)
   const mentioned = useRef<Map<string, string>>(new Map())
 
   const searchAgents = async (
@@ -42,6 +43,13 @@ export function Composer({ pending, onSend }: Props) {
 
   const names = (): MentionName[] =>
     [...mentioned.current].map(([id, name]) => ({ id, name }))
+
+  const syncScroll = (event: UIEvent<HTMLTextAreaElement>) => {
+    const mirror = overlay.current
+    if (mirror) mirror.scrollTop = event.currentTarget.scrollTop
+  }
+
+  const draft = splitDraftMentions(body, names())
 
   const send = () => {
     const text = body.trim()
@@ -80,20 +88,38 @@ export function Composer({ pending, onSend }: Props) {
         onOpenChange={(open) => setMenuOpen(open)}
         triggers={[{ char: '@', items: searchAgents, maxVisible: MENTION_LIMIT }]}
       >
-        <TriggerMenuInput
-          render={
-            <Textarea
-              ref={field}
-              autoResize
-              value={body}
-              onValueChange={setBody}
-              onKeyDown={handleKeyDown}
-              placeholder={t('channels.placeholder')}
-              aria-label={t('channels.placeholder')}
-              className="max-h-40 min-h-(--control-h-xl)"
-            />
-          }
-        />
+        <div className="relative flex flex-col">
+          <div
+            ref={overlay}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden text-sm break-words whitespace-pre-wrap text-transparent"
+          >
+            {draft.map((chunk) =>
+              chunk.mention ? (
+                <span key={chunk.key} className="rounded-sm bg-foreground/10">
+                  {chunk.text}
+                </span>
+              ) : (
+                <span key={chunk.key}>{chunk.text}</span>
+              ),
+            )}
+          </div>
+          <TriggerMenuInput
+            render={
+              <Textarea
+                ref={field}
+                autoResize
+                value={body}
+                onValueChange={setBody}
+                onKeyDown={handleKeyDown}
+                onScroll={syncScroll}
+                placeholder={t('channels.placeholder')}
+                aria-label={t('channels.placeholder')}
+                className="relative max-h-40 min-h-(--control-h-xl)"
+              />
+            }
+          />
+        </div>
         <TriggerMenuStatus />
         <TriggerMenuContent side="top" align="start" sideOffset={6}>
           <TriggerMenuEmpty>{t('channels.mentions.empty')}</TriggerMenuEmpty>

@@ -44,3 +44,28 @@ export function encodeMentions(body: string, names: MentionName[]): string {
     body,
   )
 }
+
+export function splitDraftMentions(draft: string, names: MentionName[]): MentionChunk[] {
+  const handles = [...names]
+    .filter((entry) => entry.name !== '')
+    .sort((a, b) => b.name.length - a.name.length)
+    .map((entry) => `@${entry.name}`)
+  const chunks: MentionChunk[] = []
+  let index = 0
+  while (index < draft.length) {
+    const handle = handles.find((candidate) => draft.startsWith(candidate, index))
+    if (handle) {
+      chunks.push({ key: `mention-${index}`, text: handle, mention: true })
+      index += handle.length
+      continue
+    }
+    let next = draft.length
+    for (const candidate of handles) {
+      const found = draft.indexOf(candidate, index + 1)
+      if (found !== -1 && found < next) next = found
+    }
+    chunks.push({ key: `text-${index}`, text: draft.slice(index, next), mention: false })
+    index = next
+  }
+  return chunks
+}
