@@ -57,7 +57,7 @@ export function TriggerMenuItem({ className, ...props }: ClassNameProp<Component
 }
 
 export function TriggerMenuEmpty({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTriggerMenuEmpty>>) {
-  return <UiTriggerMenuEmpty className={cn(`p-(--inset-sm) text-sm text-faint-foreground`, className)} {...props} />
+  return <UiTriggerMenuEmpty className={cn(`p-(--inset-sm) text-sm text-faint-foreground empty:p-0`, className)} {...props} />
 }
 
 export function TriggerMenuStatus({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTriggerMenuStatus>>) {
