@@ -20,7 +20,10 @@ export function SettingsDialog({ open, onOpenChange, account }: SettingsDialogPr
       <DialogContent>
         <DialogTitle className="sr-only">{t('settings.title')}</DialogTitle>
         <Tabs orientation="vertical" defaultValue="account" className="flex min-h-0 flex-1">
-          <TabsList aria-label={t('settings.categories')} className="w-52 shrink-0 border-r border-border p-(--inset-md)">
+          <TabsList
+            aria-label={t('settings.categories')}
+            className="w-52 shrink-0 border-r border-border p-(--inset-lg)"
+          >
             <TabsTab value="account">{t('settings.account')}</TabsTab>
             <TabsTab value="keys">{t('settings.keys')}</TabsTab>
             <TabsTab value="model">{t('settings.model')}</TabsTab>
