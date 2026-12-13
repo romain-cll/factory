@@ -99,6 +99,14 @@ export class ApiClient {
     return data
   }
 
+  private async unwrapEmpty(p: Promise<Result<unknown>>): Promise<void> {
+    const { error, response } = await p
+    if (error !== undefined || !response.ok) {
+      const env = (error ?? {}) as { error?: { code?: string; detail?: string } }
+      throw new ApiError(env.error?.code ?? 'http', env.error?.detail ?? response.statusText)
+    }
+  }
+
   health() {
     return this.unwrap(this.client.GET('/api/v1/health'))
   }
@@ -144,6 +152,12 @@ export class ApiClient {
     return this.unwrap(this.client.POST('/api/v1/channels', { body }))
   }
 
+  deleteChannel(channelId: string) {
+    return this.unwrapEmpty(
+      this.client.DELETE('/api/v1/channels/{id}', { params: { path: { id: channelId } } }),
+    )
+  }
+
   listMessages(channelId: string) {
     return this.unwrap(this.client.GET('/api/v1/channels/{id}/messages', { params: { path: { id: channelId } } }))
   }
@@ -181,7 +195,7 @@ export class ApiClient {
   }
 
   deleteSecret(id: string) {
-    return this.unwrap(this.client.DELETE('/api/v1/secrets/{id}', { params: { path: { id } } }))
+    return this.unwrapEmpty(this.client.DELETE('/api/v1/secrets/{id}', { params: { path: { id } } }))
   }
 
   listProviders() {

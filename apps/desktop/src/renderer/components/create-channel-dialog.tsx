@@ -8,21 +8,25 @@ import { Input } from '@/components/ui/input'
 import { ApiError, api } from '@/lib/api'
 import { translateError } from '@/lib/errors'
 
+type Created = { id: string; kind: string; parent_id?: string | null }
+
 type CreateChannelDialogProps = {
-  categoryId: string
+  kind: 'category' | 'channel'
+  parentId: string | null
   onClose: () => void
+  onCreated?: (created: Created) => void
 }
 
-export function CreateChannelDialog({ categoryId, onClose }: CreateChannelDialogProps) {
+export function CreateChannelDialog({ kind, parentId, onClose, onCreated }: CreateChannelDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
   const [errorCode, setErrorCode] = useState<string | null>(null)
 
   const create = useMutation({
-    mutationFn: (channelName: string) =>
-      api.createChannel({ kind: 'channel', parent_id: categoryId, name: channelName }),
-    onSuccess: async () => {
+    mutationFn: (channelName: string) => api.createChannel({ kind, parent_id: parentId, name: channelName }),
+    onSuccess: async (created) => {
+      onCreated?.(created)
       await queryClient.invalidateQueries({ queryKey: ['channels'] })
       onClose()
     },
@@ -40,7 +44,7 @@ export function CreateChannelDialog({ categoryId, onClose }: CreateChannelDialog
       <DialogBackdrop />
       <DialogContent size="sm">
         <form className="flex flex-col gap-(--inset-lg) p-(--inset-lg)" onSubmit={onSubmit}>
-          <DialogTitle>{t('channels.new')}</DialogTitle>
+          <DialogTitle>{t(kind === 'category' ? 'channels.new.category' : 'channels.new')}</DialogTitle>
           <Field name="name" invalid={errorCode !== null || undefined}>
             <FieldLabel>{t('channels.name')}</FieldLabel>
             <Input

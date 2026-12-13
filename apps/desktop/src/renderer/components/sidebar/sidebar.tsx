@@ -29,7 +29,11 @@ export function SidebarHeader({ children, className }: PartProps) {
 }
 
 export function SidebarContent({ children, className }: PartProps) {
-  return <div className={cn(`min-h-0 flex-1 overflow-y-auto p-(--inset-md)`, className)}>{children}</div>
+  return (
+    <div className={cn(`flex min-h-0 flex-1 flex-col overflow-y-auto p-(--inset-md)`, className)}>
+      {children}
+    </div>
+  )
 }
 
 export function SidebarFooter({ children, className }: PartProps) {

@@ -2,7 +2,7 @@ import { type ComponentProps } from 'react'
 import { Button as UiButton } from '@ui-sdk/react/button'
 import { cn } from '@/lib/utils'
 
-type ButtonVariant = 'default' | 'ghost' | 'outline'
+type ButtonVariant = 'default' | 'destructive' | 'ghost' | 'outline'
 type ButtonSize = 'sm' | 'md'
 
 type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
@@ -15,6 +15,7 @@ const base = `flex shrink-0 items-center justify-center gap-1.5 text-sm font-med
 
 const variants: Record<ButtonVariant, string> = {
   default: `bg-primary text-primary-foreground hover:bg-primary/80 data-disabled:opacity-50`,
+  destructive: `bg-destructive text-destructive-foreground hover:bg-destructive/90 data-disabled:opacity-50`,
   ghost: `text-foreground hover:bg-foreground/10`,
   outline: `border border-primary bg-transparent text-foreground hover:bg-foreground/10`,
 }

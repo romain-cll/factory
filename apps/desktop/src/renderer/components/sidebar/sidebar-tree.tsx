@@ -18,7 +18,7 @@ export function SidebarCategory({
   const { t } = useTranslation()
   return (
     <TreeItem value={value}>
-      <TreeItemLabel variant="section">
+      <TreeItemLabel variant="section" data-channel-id={value} data-channel-kind="category">
         <span className="truncate">{label}</span>
         <TreeItemIndicator>
           <svg
@@ -65,7 +65,11 @@ export function SidebarCategory({
 export function SidebarChannel({ value, label }: { value: string; label: string }) {
   return (
     <TreeItem value={value}>
-      <TreeItemLabel render={<Link to="/channels/$channelId" params={{ channelId: value }} />}>
+      <TreeItemLabel
+        data-channel-id={value}
+        data-channel-kind="channel"
+        render={<Link to="/channels/$channelId" params={{ channelId: value }} />}
+      >
         <svg
           viewBox="0 0 24 24"
           fill="none"
