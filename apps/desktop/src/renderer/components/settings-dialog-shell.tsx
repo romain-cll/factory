@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Icon, type IconData } from '@/components/ui/icon'
@@ -22,13 +22,20 @@ type SettingsDialogShellProps = {
 export function SettingsDialogShell({ open, onOpenChange, title, categories, children }: SettingsDialogShellProps) {
   const { t } = useTranslation()
   const [first] = categories
+  const [value, setValue] = useState(first.value)
+  const current = categories.find((category) => category.value === value) ?? first
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop />
       <DialogContent>
         <DialogTitle className="sr-only">{title}</DialogTitle>
-        <Tabs orientation="vertical" defaultValue={first.value} className="flex min-h-0 flex-1">
+        <Tabs
+          orientation="vertical"
+          value={value}
+          onValueChange={(next) => next && setValue(next)}
+          className="flex min-h-0 flex-1"
+        >
           <TabsList aria-label={t('settings.categories')} className="w-52 shrink-0 border-r border-border p-(--inset-md)">
             {categories.map((category) => (
               <TabsTab key={category.value} value={category.value}>
@@ -37,11 +44,16 @@ export function SettingsDialogShell({ open, onOpenChange, title, categories, chi
               </TabsTab>
             ))}
           </TabsList>
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--inset-lg)">{children}</div>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center justify-between gap-(--inset-md) px-(--inset-lg) py-(--inset-md)">
+              <p className="min-w-0 truncate text-base font-semibold text-foreground">{current.label}</p>
+              <DialogClose aria-label={t('common.close')}>
+                <Icon icon={CloseIcon} />
+              </DialogClose>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--inset-lg)">{children}</div>
+          </div>
         </Tabs>
-        <DialogClose aria-label={t('common.close')} className="absolute right-3 top-3">
-          <Icon icon={CloseIcon} />
-        </DialogClose>
       </DialogContent>
     </Dialog>
   )

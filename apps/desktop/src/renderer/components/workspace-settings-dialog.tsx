@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { AiProviders } from '@/components/ai-providers'
 import { type SettingsCategory, SettingsDialogShell } from '@/components/settings-dialog-shell'
 import { AgentsIcon, AiProvidersIcon, RolesIcon } from '@/components/ui/icons'
 import { TabsPanel } from '@/components/ui/tabs'
@@ -23,11 +24,15 @@ export function WorkspaceSettingsDialog({ open, onOpenChange }: WorkspaceSetting
       title={t('workspace.settings.title')}
       categories={categories}
     >
-      {categories.map((category) => (
-        <TabsPanel key={category.value} value={category.value}>
-          <p className="text-muted-foreground">{t('settings.empty')}</p>
-        </TabsPanel>
-      ))}
+      <TabsPanel value="providers">
+        <AiProviders />
+      </TabsPanel>
+      <TabsPanel value="agents">
+        <p className="text-muted-foreground">{t('settings.empty')}</p>
+      </TabsPanel>
+      <TabsPanel value="roles">
+        <p className="text-muted-foreground">{t('settings.empty')}</p>
+      </TabsPanel>
     </SettingsDialogShell>
   )
 }

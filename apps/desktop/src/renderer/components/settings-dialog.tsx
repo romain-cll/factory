@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import type { components } from '@/api/schema'
 import { type SettingsCategory, SettingsDialogShell } from '@/components/settings-dialog-shell'
-import { AccountIcon, ModelIcon, SettingsIcon } from '@/components/ui/icons'
+import { AccountIcon, KeyIcon, ModelIcon } from '@/components/ui/icons'
 import { TabsPanel } from '@/components/ui/tabs'
 
 type AccountProfile = components['schemas']['AccountProfile']
@@ -16,7 +16,7 @@ export function SettingsDialog({ open, onOpenChange, account }: SettingsDialogPr
   const { t } = useTranslation()
   const categories: [SettingsCategory, ...SettingsCategory[]] = [
     { value: 'account', label: t('settings.account'), icon: AccountIcon },
-    { value: 'keys', label: t('settings.keys'), icon: SettingsIcon },
+    { value: 'keys', label: t('settings.keys'), icon: KeyIcon },
     { value: 'model', label: t('settings.model'), icon: ModelIcon },
   ]
 
