@@ -22,7 +22,7 @@ export function WorkspaceSwitcher() {
   })
   const current = workspaces?.find((workspace) => workspace.id === selectedId) ?? workspaces?.[0]
 
-  if (!current) return <div className="h-10 rounded-lg bg-neutral-100" />
+  if (!current) return <div className="h-10 rounded-lg bg-muted" />
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -37,7 +37,7 @@ export function WorkspaceSwitcher() {
           stroke="currentColor"
           strokeWidth="2"
           aria-hidden="true"
-          className="size-4 shrink-0 text-neutral-400"
+          className="size-4 shrink-0 text-faint-foreground"
         >
           <path d="m7 15 5 5 5-5" />
           <path d="m7 9 5-5 5 5" />

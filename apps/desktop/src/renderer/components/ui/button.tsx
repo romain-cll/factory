@@ -14,9 +14,9 @@ type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
 const base = `flex shrink-0 items-center justify-center gap-1.5 text-sm font-medium`
 
 const variants: Record<ButtonVariant, string> = {
-  default: `bg-neutral-900 text-white hover:bg-neutral-900/80 data-disabled:opacity-50`,
-  ghost: `text-neutral-900 hover:bg-neutral-900/10`,
-  outline: `border border-neutral-900 bg-transparent text-neutral-900 hover:bg-neutral-900/10`,
+  default: `bg-primary text-primary-foreground hover:bg-primary/80 data-disabled:opacity-50`,
+  ghost: `text-foreground hover:bg-foreground/10`,
+  outline: `border border-primary bg-transparent text-foreground hover:bg-foreground/10`,
 }
 
 const sizes: Record<ButtonSize, string> = {

@@ -21,12 +21,12 @@ export default function Login() {
   const authenticated = useSession((s) => s.authenticated)
   const valid = email !== '' && EMAIL_RE.test(email)
   const showError = touched && !focused && email !== '' && !valid
-  const border = showError ? 'border-red-500' : valid ? 'border-green-500' : 'border-neutral-300'
+  const border = showError ? 'border-destructive' : valid ? 'border-success' : 'border-input'
   const ring = showError
-    ? 'focus-visible:ring-red-500/30'
+    ? 'focus-visible:ring-destructive/30'
     : valid
-      ? 'focus-visible:ring-green-500/30'
-      : 'focus-visible:ring-neutral-400/40'
+      ? 'focus-visible:ring-success/30'
+      : 'focus-visible:ring-ring/40'
 
   const submit = async () => {
     try {

@@ -21,12 +21,12 @@ export function ThreadMessage({ body, author, createdAt }: Props) {
       </Avatar>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-medium text-neutral-900">{author}</span>
-          <time dateTime={createdAt} className="shrink-0 text-xs text-neutral-400">
+          <span className="truncate text-sm font-medium text-foreground">{author}</span>
+          <time dateTime={createdAt} className="shrink-0 text-xs text-faint-foreground">
             {when}
           </time>
         </div>
-        <p className="text-sm break-words whitespace-pre-wrap text-neutral-700">{body}</p>
+        <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">{body}</p>
       </div>
     </article>
   )

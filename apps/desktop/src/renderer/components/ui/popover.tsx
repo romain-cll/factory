@@ -18,7 +18,7 @@ export function PopoverTrigger({ className, ...props }: ClassNameProp<ComponentP
   return (
     <UiPopoverTrigger
       className={cn(
-        `flex w-full items-center gap-2 rounded-lg p-(--inset-md) text-left text-sm text-neutral-700 outline-none hover:bg-neutral-100 focus-visible:ring-2 focus-visible:ring-neutral-400/40 data-open:bg-neutral-100`,
+        `flex w-full items-center gap-2 rounded-lg p-(--inset-md) text-left text-sm text-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/40 data-open:bg-foreground/10`,
         className,
       )}
       {...props}
@@ -30,7 +30,7 @@ export function PopoverContent({ className, ...props }: ClassNameProp<ComponentP
   return (
     <UiPopoverContent
       className={cn(
-        `w-(--anchor-width) rounded-xl border border-neutral-200 bg-white p-(--inset-sm) shadow-lg outline-none`,
+        `w-(--anchor-width) rounded-xl border border-border bg-popover p-(--inset-sm) shadow-lg outline-none`,
         className,
       )}
       {...props}
@@ -46,7 +46,7 @@ export function PopoverClose({ className, ...props }: ClassNameProp<ComponentPro
   return (
     <UiPopoverClose
       className={cn(
-        `flex h-(--control-h-md) w-full items-center gap-2 rounded-md px-2 text-left text-sm text-neutral-700 hover:bg-neutral-100`,
+        `flex h-(--control-h-md) w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-foreground/10`,
         className,
       )}
       {...props}

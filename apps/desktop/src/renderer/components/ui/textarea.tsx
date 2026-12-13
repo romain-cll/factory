@@ -8,7 +8,7 @@ export function Textarea({ className, ...props }: ClassNameProp<ComponentProps<t
   return (
     <UiTextarea
       className={cn(
-        `w-full resize-none bg-transparent p-0 text-sm text-neutral-800 outline-none placeholder:text-neutral-400`,
+        `w-full resize-none bg-transparent p-0 text-sm text-foreground outline-none placeholder:text-faint-foreground`,
         className,
       )}
       {...props}

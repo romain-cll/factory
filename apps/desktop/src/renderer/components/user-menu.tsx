@@ -20,7 +20,7 @@ export function UserMenu() {
     gcTime: 0,
   })
 
-  if (!account) return <div className="h-10 rounded-lg bg-neutral-100" />
+  if (!account) return <div className="h-10 rounded-lg bg-muted" />
 
   return (
     <>
@@ -36,7 +36,7 @@ export function UserMenu() {
             stroke="currentColor"
             strokeWidth="2"
             aria-hidden="true"
-            className="size-4 shrink-0 text-neutral-400"
+            className="size-4 shrink-0 text-faint-foreground"
           >
             <path d="m6 9 6 6 6-6" />
           </svg>

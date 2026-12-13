@@ -20,7 +20,7 @@ export function SettingsDialog({ open, onOpenChange, account }: SettingsDialogPr
       <DialogContent>
         <DialogTitle className="sr-only">{t('settings.title')}</DialogTitle>
         <Tabs orientation="vertical" defaultValue="account" className="flex min-h-0 flex-1">
-          <TabsList aria-label={t('settings.categories')} className="w-52 shrink-0 border-r border-neutral-200 p-(--inset-md)">
+          <TabsList aria-label={t('settings.categories')} className="w-52 shrink-0 border-r border-border p-(--inset-md)">
             <TabsTab value="account">{t('settings.account')}</TabsTab>
             <TabsTab value="keys">{t('settings.keys')}</TabsTab>
             <TabsTab value="model">{t('settings.model')}</TabsTab>
@@ -29,20 +29,20 @@ export function SettingsDialog({ open, onOpenChange, account }: SettingsDialogPr
             <TabsPanel value="account">
               <dl className="flex flex-col gap-3">
                 <div className="flex flex-col gap-0.5">
-                  <dt className="text-xs text-neutral-500">{t('settings.account.email')}</dt>
+                  <dt className="text-xs text-muted-foreground">{t('settings.account.email')}</dt>
                   <dd>{account.email}</dd>
                 </div>
                 <div className="flex flex-col gap-0.5">
-                  <dt className="text-xs text-neutral-500">{t('settings.account.username')}</dt>
+                  <dt className="text-xs text-muted-foreground">{t('settings.account.username')}</dt>
                   <dd>@{account.unique_username}</dd>
                 </div>
               </dl>
             </TabsPanel>
             <TabsPanel value="keys">
-              <p className="text-neutral-500">{t('settings.empty')}</p>
+              <p className="text-muted-foreground">{t('settings.empty')}</p>
             </TabsPanel>
             <TabsPanel value="model">
-              <p className="text-neutral-500">{t('settings.empty')}</p>
+              <p className="text-muted-foreground">{t('settings.empty')}</p>
             </TabsPanel>
           </div>
         </Tabs>

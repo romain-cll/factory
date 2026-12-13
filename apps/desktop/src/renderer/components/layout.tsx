@@ -74,7 +74,7 @@ function Shell() {
           <Outlet />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-(--inset-md) top-(--inset-md) h-5 bg-gradient-to-b from-white to-transparent"
+            className="pointer-events-none absolute inset-x-(--inset-md) top-(--inset-md) h-5 bg-gradient-to-b from-background to-transparent"
           />
         </div>
       </main>

@@ -60,7 +60,7 @@ export function ChannelTree() {
 
   const groups = buildTree(channels)
   if (groups.length === 0)
-    return <p className="flex h-(--control-h-sm) items-center px-(--inset-md) text-sm text-neutral-400">{t('app.channels.empty')}</p>
+    return <p className="flex h-(--control-h-sm) items-center px-(--inset-md) text-sm text-faint-foreground">{t('app.channels.empty')}</p>
 
   return (
     <>

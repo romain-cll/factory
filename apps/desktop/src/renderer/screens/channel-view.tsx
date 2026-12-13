@@ -92,10 +92,10 @@ export default function ChannelView() {
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         {count === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
-            <p className="text-base font-medium text-neutral-900">
+            <p className="text-base font-medium text-foreground">
               {t('channels.welcome', { channel: channelName })}
             </p>
-            <p className="text-sm text-neutral-500">{t('channels.empty')}</p>
+            <p className="text-sm text-muted-foreground">{t('channels.empty')}</p>
           </div>
         ) : (
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pt-(--inset-lg) pb-(--inset-md)">

@@ -42,7 +42,7 @@ export function Composer({ pending, onSend }: Props) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mx-auto w-full max-w-3xl rounded-2xl border border-neutral-200 bg-white p-(--inset-xl) shadow-sm"
+      className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-popover p-(--inset-xl) shadow-sm"
     >
       <Textarea
         ref={field}

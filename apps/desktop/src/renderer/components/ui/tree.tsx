@@ -14,7 +14,7 @@ type LabelVariant = 'item' | 'section'
 type LabelSize = 'sm' | 'md'
 type GroupVariant = 'indent' | 'flat'
 
-const labelBase = `flex min-w-0 items-center select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-neutral-400/40`
+const labelBase = `flex min-w-0 items-center select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-ring/40`
 
 const labelSizes: Record<LabelSize, string> = {
   sm: `rounded-sm p-1`,
@@ -22,8 +22,8 @@ const labelSizes: Record<LabelSize, string> = {
 }
 
 const labelVariants: Record<LabelVariant, string> = {
-  item: `gap-1 text-sm text-neutral-600 hover:bg-neutral-900/10 hover:text-neutral-900 data-[current]:bg-neutral-900/15 data-[current]:font-medium data-[current]:text-neutral-900 data-[current]:hover:bg-neutral-900/20`,
-  section: `group/section gap-1 text-xs leading-4 text-neutral-400 hover:bg-neutral-900/10 hover:text-neutral-900`,
+  item: `gap-1 text-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground data-[current]:bg-foreground/15 data-[current]:font-medium data-[current]:text-foreground data-[current]:hover:bg-foreground/20`,
+  section: `group/section gap-1 text-xs leading-4 text-faint-foreground hover:bg-foreground/10 hover:text-foreground`,
 }
 
 const groupVariants: Record<GroupVariant, string> = {

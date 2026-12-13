@@ -47,7 +47,7 @@ export function CreateChannelDialog({ categoryId, onClose }: CreateChannelDialog
               autoFocus
               value={name}
               onValueChange={setName}
-              className="border-neutral-300 focus-visible:ring-neutral-400/40"
+              className="border-input focus-visible:ring-ring/40"
             />
             <FieldError>{errorCode ? translateError(errorCode) : ''}</FieldError>
           </Field>

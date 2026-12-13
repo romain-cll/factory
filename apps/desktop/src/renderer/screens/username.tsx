@@ -32,10 +32,10 @@ export default function Username() {
   const rejected = availability === 'taken' || availability === 'invalid' || tooShort
   const invalid = rejected || errorCode !== null
   const tone = invalid
-    ? 'border-red-500 has-[input:focus-visible]:ring-red-500/30'
+    ? 'border-destructive has-[input:focus-visible]:ring-destructive/30'
     : availability === 'available'
-      ? 'border-green-500 has-[input:focus-visible]:ring-green-500/30'
-      : 'border-neutral-300 has-[input:focus-visible]:ring-neutral-400/40'
+      ? 'border-success has-[input:focus-visible]:ring-success/30'
+      : 'border-input has-[input:focus-visible]:ring-ring/40'
 
   useEffect(() => {
     if (!USERNAME_RE.test(value)) {
@@ -102,7 +102,7 @@ export default function Username() {
         <Field name="username" invalid={invalid || undefined} className="items-center">
           <FieldLabel className="self-stretch text-left">{t('login.username.label')}</FieldLabel>
           <InputGroup className={tone}>
-            <span className="text-neutral-400">@</span>
+            <span className="text-faint-foreground">@</span>
             <Input
               variant="bare"
               autoFocus

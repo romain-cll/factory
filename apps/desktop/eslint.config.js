@@ -89,14 +89,56 @@ const local = {
         }
       },
     },
+    'color-tokens': {
+      create(context) {
+        const FAMILIES =
+          'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|black|white'
+        const PREFIXES =
+          '(?:bg|text|border|ring|ring-offset|divide|outline|fill|stroke|shadow|from|via|to|decoration|placeholder|caret)'
+        const PALETTE = new RegExp(`^${PREFIXES}(?:-[a-z]{1,2})?-(?:${FAMILIES})(?:-\\d{2,3})?$`)
+        const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl|oklch|lab|lch)\(/
+        const check = (node, raw) => {
+          for (const chunk of raw.split(/\s+/)) {
+            const utility = (chunk.split(':').pop() ?? '').replace(/\/[^/]*$/, '')
+            if (!utility) continue
+            if (PALETTE.test(utility)) {
+              context.report({
+                node,
+                message: `palette color "${chunk}": use a theme token (foreground, muted-foreground, faint-foreground, primary, border, sidebar-…)`,
+              })
+              continue
+            }
+            if (utility.includes('[') && LITERAL.test(utility)) {
+              context.report({ node, message: `hardcoded color in "${chunk}": use a theme token` })
+            }
+          }
+        }
+        return {
+          Literal(node) {
+            if (typeof node.value === 'string') check(node, node.value)
+          },
+          TemplateElement(node) {
+            check(node, node.value.cooked ?? '')
+          },
+        }
+      },
+    },
     'ui-strings': {
       create(context) {
         const isClassAttr = (node) =>
           node.parent?.type === 'JSXAttribute' &&
           (node.parent.name?.name === 'className' || node.parent.name?.name === 'class')
+        const UTILITY = /^[a-z0-9:\[\]().,/%#_-]+$/
+        const isClassList = (value) =>
+          /[0-9:[]/.test(value) && value.split(/\s+/).every((chunk) => UTILITY.test(chunk))
         return {
           Literal(node) {
-            if (typeof node.value === 'string' && /[A-Za-z] [A-Za-z]/.test(node.value) && !isClassAttr(node)) {
+            if (
+              typeof node.value === 'string' &&
+              /[A-Za-z] [A-Za-z]/.test(node.value) &&
+              !isClassAttr(node) &&
+              !isClassList(node.value)
+            ) {
               context.report({ node, message: 'user-facing string literal in a screen: use t() from i18n' })
             }
           },
@@ -133,6 +175,10 @@ export default defineConfig([
   {
     files: ['src/renderer/text/en.ts'],
     rules: { 'local/english-only': 'error' },
+  },
+  {
+    files: ['src/renderer/**/*.{ts,tsx}'],
+    rules: { 'local/color-tokens': 'error' },
   },
   {
     files: ['src/renderer/**/*.tsx'],

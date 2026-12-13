@@ -22,7 +22,7 @@ export function Dialog(props: ComponentProps<typeof UiDialog>) {
 }
 
 export function DialogBackdrop({ className, ...props }: ClassNameProp<ComponentProps<typeof UiDialogBackdrop>>) {
-  return <UiDialogBackdrop className={cn(`fixed inset-0 z-40 bg-black/25`, className)} {...props} />
+  return <UiDialogBackdrop className={cn(`fixed inset-0 z-40 bg-scrim/25`, className)} {...props} />
 }
 
 export function DialogContent({
@@ -33,7 +33,7 @@ export function DialogContent({
   return (
     <UiDialogContent
       className={cn(
-        `fixed inset-0 z-50 m-auto flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white p-0 text-sm shadow-xl outline-none`,
+        `fixed inset-0 z-50 m-auto flex flex-col overflow-hidden rounded-2xl border border-border bg-popover p-0 text-sm shadow-xl outline-none`,
         dialogSizes[size],
         className,
       )}
@@ -49,7 +49,7 @@ export function DialogTitle({ className, ...props }: ClassNameProp<ComponentProp
 export function DialogClose({ className, ...props }: ClassNameProp<ComponentProps<typeof UiDialogClose>>) {
   return (
     <UiDialogClose
-      className={cn(`flex size-(--control-h-sm) items-center justify-center rounded-sm text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900`, className)}
+      className={cn(`flex size-(--control-h-sm) items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground`, className)}
       {...props}
     />
   )
