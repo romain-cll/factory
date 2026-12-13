@@ -29,9 +29,22 @@ export function AlertDialogContent({
   return (
     <UiAlertDialogContent
       className={cn(
-        `fixed inset-0 z-50 m-auto flex h-fit w-[min(24rem,92vw)] flex-col gap-(--inset-lg) rounded-2xl border border-border bg-popover p-(--inset-lg) text-sm text-popover-foreground shadow-xl outline-none`,
+        `fixed inset-0 z-50 m-auto flex h-fit w-[min(24rem,92vw)] flex-col rounded-2xl border border-border bg-popover text-sm text-popover-foreground shadow-xl outline-none`,
         className,
       )}
+      {...props}
+    />
+  )
+}
+
+export function AlertDialogHeader({ className, ...props }: ClassNameProp<ComponentProps<'div'>>) {
+  return <div className={cn(`flex flex-col gap-(--inset-sm) p-(--inset-lg)`, className)} {...props} />
+}
+
+export function AlertDialogFooter({ className, ...props }: ClassNameProp<ComponentProps<'div'>>) {
+  return (
+    <div
+      className={cn(`flex justify-end gap-(--inset-md) px-(--inset-lg) pb-(--inset-lg)`, className)}
       {...props}
     />
   )

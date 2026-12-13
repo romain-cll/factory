@@ -7,6 +7,8 @@ import {
   AlertDialogClose,
   AlertDialogContent,
   AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
@@ -38,7 +40,7 @@ export function DeleteChannelDialog({ id, kind, name, onClose }: DeleteChannelDi
     <AlertDialog open onOpenChange={(next) => !next && !remove.isPending && onClose()}>
       <AlertDialogBackdrop />
       <AlertDialogContent>
-        <div className="flex flex-col gap-(--inset-sm)">
+        <AlertDialogHeader>
           <AlertDialogTitle>
             {t(kind === 'category' ? 'channels.delete.category.title' : 'channels.delete.channel.title', {
               name,
@@ -51,13 +53,13 @@ export function DeleteChannelDialog({ id, kind, name, onClose }: DeleteChannelDi
                 : 'channels.delete.channel.description',
             )}
           </AlertDialogDescription>
-        </div>
-        <div className="flex justify-end gap-(--inset-md)">
+        </AlertDialogHeader>
+        <AlertDialogFooter>
           <AlertDialogClose disabled={remove.isPending}>{t('channels.cancel')}</AlertDialogClose>
           <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
             {t('channels.delete.confirm')}
           </Button>
-        </div>
+        </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   )
