@@ -44,6 +44,8 @@ const frFR: typeof en = {
   'common.back': 'Retour',
   'common.close': 'Fermer',
   'app.nav.home': 'Accueil',
+  'app.nav.standard': 'Navigation',
+  'app.nav.logs': 'Logs',
   'app.nav.channels': 'Salons',
   'app.nav.agents': 'Agents',
   'app.nav.keys': 'Clés API',

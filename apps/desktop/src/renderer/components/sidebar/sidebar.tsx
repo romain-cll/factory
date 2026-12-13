@@ -30,7 +30,7 @@ export function SidebarHeader({ children, className }: PartProps) {
 
 export function SidebarContent({ children, className }: PartProps) {
   return (
-    <div className={cn(`flex min-h-0 flex-1 flex-col overflow-y-auto p-(--inset-md)`, className)}>
+    <div className={cn(`flex min-h-0 flex-1 flex-col gap-(--inset-lg) overflow-hidden`, className)}>
       {children}
     </div>
   )

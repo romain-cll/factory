@@ -43,6 +43,8 @@ const en = {
   'common.back': 'Back',
   'common.close': 'Close',
   'app.nav.home': 'Home',
+  'app.nav.standard': 'Navigation',
+  'app.nav.logs': 'Logs',
   'app.nav.channels': 'Channels',
   'app.nav.agents': 'Agents',
   'app.nav.keys': 'API keys',

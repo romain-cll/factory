@@ -98,8 +98,11 @@ export function ChannelTree() {
   return (
     <>
       <Menu onAction={onAction}>
-        <MenuContextTrigger className="-m-(--inset-md) flex flex-1 flex-col">
-          <div className="flex flex-1 flex-col p-(--inset-md)" onContextMenuCapture={onContextMenu}>
+        <MenuContextTrigger className="flex min-h-0 flex-1 flex-col">
+          <div
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--inset-md)"
+            onContextMenuCapture={onContextMenu}
+          >
             {rows.length === 0 ? (
               <p className="flex h-(--control-h-sm) items-center text-sm text-faint-foreground">
                 {t('app.channels.empty')}

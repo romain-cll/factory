@@ -5,11 +5,14 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
+  SidebarNav,
   SidebarProvider,
   useSidebar,
 } from '@/components/sidebar'
 import { ChannelTree } from '@/components/channel-tree'
 import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
+import { SidebarIcon } from '@/components/ui/icons'
 import { Separator } from '@/components/ui/separator'
 import { UserMenu } from '@/components/user-menu'
 import { WorkspaceSwitcher } from '@/components/workspace-switcher'
@@ -33,12 +36,13 @@ function Shell() {
   const { toggle } = useSidebar()
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex h-screen overflow-hidden">
       <Sidebar>
         <SidebarHeader>
           <WorkspaceSwitcher />
         </SidebarHeader>
         <SidebarContent>
+          <SidebarNav />
           <ChannelTree />
         </SidebarContent>
         <Separator />

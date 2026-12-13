@@ -5,6 +5,7 @@ import ChannelView from './screens/channel-view'
 import ChannelsIndex from './screens/channels'
 import Home from './screens/home'
 import Keys from './screens/keys'
+import Logs from './screens/logs'
 import Login from './screens/login'
 import Model from './screens/model'
 import Otp from './screens/otp'
@@ -39,6 +40,7 @@ const channelRoute = createRoute({
   component: ChannelView,
 })
 const agentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/agents', component: Agents })
+const logsRoute = createRoute({ getParentRoute: () => appRoute, path: '/logs', component: Logs })
 const keysRoute = createRoute({ getParentRoute: () => appRoute, path: '/keys', component: Keys })
 const modelRoute = createRoute({ getParentRoute: () => appRoute, path: '/model', component: Model })
 
@@ -46,7 +48,15 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   otpRoute,
   usernameRoute,
-  appRoute.addChildren([indexRoute, channelsRoute, channelRoute, agentsRoute, keysRoute, modelRoute]),
+  appRoute.addChildren([
+    indexRoute,
+    channelsRoute,
+    channelRoute,
+    agentsRoute,
+    logsRoute,
+    keysRoute,
+    modelRoute,
+  ]),
 ])
 const router = createRouter({ routeTree })
 
