@@ -1,9 +1,12 @@
 //! Channels and messages: Discord-style list, post with server-side mention
 //! extraction. A mention `<@agent_id>` wakes the agent (background run) and is
 //! broadcast on the channel's WebSocket room, like every new message.
+//! Deleting is a soft delete (`archived_at`): a channel keeps its messages, and
+//! the channels of an archived category are left in place as orphans.
 
 use axum::{
     extract::{Extension, Path, State},
+    http::StatusCode,
     Json,
 };
 use uuid::Uuid;
@@ -46,26 +49,8 @@ pub async fn create_channel(
     Json(payload): Json<CreateChannel>,
 ) -> AppResult<Json<Channel>> {
     payload.validate().map_err(|e| AppError::validation(&e))?;
-    if !matches!(payload.kind.as_str(), "category" | "channel" | "direct") {
-        return Err(AppError::coded(
-            ErrorCode::Validation,
-            422,
-            "kind must be category, channel or direct",
-        ));
-    }
-    if payload.kind == "category" && payload.parent_id.is_some() {
-        return Err(AppError::coded(
-            ErrorCode::Validation,
-            422,
-            "a category has no parent",
-        ));
-    }
-    if payload.kind == "channel" && payload.parent_id.is_none() {
-        return Err(AppError::coded(
-            ErrorCode::Validation,
-            422,
-            "a channel needs a parent category",
-        ));
+    if let Err(detail) = payload.validate_shape() {
+        return Err(AppError::coded(ErrorCode::Validation, 422, detail));
     }
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
@@ -84,6 +69,34 @@ pub async fn create_channel(
     .await
     .map_err(AppError::Database)?;
     Ok(Json(channel))
+}
+
+#[utoipa::path(delete, path = "/api/v1/channels/{id}", tag = "channels", params(("id" = uuid::Uuid, Path, description = "Channel id")), responses((status = 204, description = "Archived"), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
+pub async fn delete_channel(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Path(channel_id): Path<Uuid>,
+) -> AppResult<StatusCode> {
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+
+    let result = sqlx::query!(
+        r#"UPDATE channels SET archived_at = now()
+           WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL"#,
+        tenant_id,
+        channel_id
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    if result.rows_affected() == 0 {
+        return Err(AppError::coded(
+            ErrorCode::ChannelNotFound,
+            404,
+            format!("channel {channel_id} not found"),
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(get, path = "/api/v1/channels/{id}/messages", tag = "channels", params(("id" = uuid::Uuid, Path, description = "Channel id")), responses((status = 200, description = "Top-level messages", body = [shared::types::Message]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]

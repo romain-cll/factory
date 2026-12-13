@@ -254,7 +254,8 @@ pub struct Channel {
     pub created_at: DateTime<Utc>,
 }
 
-/// Channel creation: `kind = category` needs no parent, `channel` needs one.
+/// Channel creation: `kind = category` needs no parent, `channel` may sit under
+/// a category or be an orphan (`parent_id = None`), `direct` needs a name.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
 pub struct CreateChannel {
     #[validate(length(min = 1, max = 20))]
@@ -264,6 +265,27 @@ pub struct CreateChannel {
     #[validate(length(max = 100))]
     pub name: Option<String>,
     pub is_private: Option<bool>,
+}
+
+impl CreateChannel {
+    /// Shape rule of the `channels` table, checked before the insert.
+    ///
+    /// # Errors
+    ///
+    /// Returns the English `detail` of the 422 when the kind is unknown, when a
+    /// category carries a parent, or when a direct channel has no name.
+    pub fn validate_shape(&self) -> Result<(), &'static str> {
+        if !matches!(self.kind.as_str(), "category" | "channel" | "direct") {
+            return Err("kind must be category, channel or direct");
+        }
+        if self.kind == "category" && self.parent_id.is_some() {
+            return Err("a category has no parent");
+        }
+        if self.kind == "direct" && self.name.is_none() {
+            return Err("a direct channel needs a name");
+        }
+        Ok(())
+    }
 }
 
 /// Row of the `messages` table.
