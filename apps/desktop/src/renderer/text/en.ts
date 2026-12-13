@@ -101,6 +101,7 @@ const en = {
   'channels.placeholder': 'Write a message',
   'channels.attach': 'Add an attachment',
   'channels.send': 'Send',
+  'channels.mentions.empty': 'No agent found',
   'channels.reply': 'Reply',
   'channels.cancel': 'Cancel',
   'channels.member': 'Member',

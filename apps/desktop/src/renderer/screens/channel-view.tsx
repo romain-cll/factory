@@ -105,6 +105,7 @@ export default function ChannelView() {
                 body={message.body}
                 author={author(message)}
                 createdAt={message.created_at}
+                resolveMention={(id) => agents?.find((agent) => agent.id === id)?.name ?? null}
               />
             ))}
           </div>

@@ -174,8 +174,13 @@ export class ApiClient {
     )
   }
 
-  listAgents() {
-    return this.unwrap(this.client.GET('/api/v1/agents'))
+  listAgents(params?: { q?: string; limit?: number; signal?: AbortSignal }) {
+    return this.unwrap(
+      this.client.GET('/api/v1/agents', {
+        params: { query: { q: params?.q, limit: params?.limit } },
+        signal: params?.signal,
+      }),
+    )
   }
 
   createAgent(body: components['schemas']['CreateAgent']) {

@@ -4,21 +4,49 @@ import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
 import { AddIcon, SendIcon } from '@/components/ui/icons'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  type TriggerMenuDataItem,
+  TriggerMenu,
+  TriggerMenuContent,
+  TriggerMenuEmpty,
+  TriggerMenuInput,
+  TriggerMenuItem,
+  TriggerMenuList,
+  TriggerMenuStatus,
+} from '@/components/ui/trigger-menu'
+import { api } from '@/lib/api'
+import { encodeMentions, type MentionName } from '@/lib/mentions'
 
 type Props = {
   pending: boolean
   onSend: (body: string) => void
 }
 
+const MENTION_LIMIT = 5
+
 export function Composer({ pending, onSend }: Props) {
   const { t } = useTranslation()
   const [body, setBody] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
   const field = useRef<HTMLTextAreaElement | null>(null)
+  const mentioned = useRef<Map<string, string>>(new Map())
+
+  const searchAgents = async (
+    query: string,
+    { signal }: { signal: AbortSignal },
+  ): Promise<TriggerMenuDataItem[]> => {
+    const agents = await api.listAgents({ q: query, limit: MENTION_LIMIT, signal })
+    for (const agent of agents) mentioned.current.set(agent.id, agent.name)
+    return agents.map((agent) => ({ value: agent.id, label: agent.name }))
+  }
+
+  const names = (): MentionName[] =>
+    [...mentioned.current].map(([id, name]) => ({ id, name }))
 
   const send = () => {
     const text = body.trim()
     if (!text) return
-    onSend(text)
+    onSend(encodeMentions(text, names()))
     setBody('')
   }
 
@@ -29,6 +57,7 @@ export function Composer({ pending, onSend }: Props) {
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter') return
+    if (menuOpen) return
     event.preventDefault()
     if (event.metaKey || event.ctrlKey) {
       const element = field.current
@@ -46,16 +75,39 @@ export function Composer({ pending, onSend }: Props) {
       onSubmit={handleSubmit}
       className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-popover p-(--inset-xl) shadow-sm"
     >
-      <Textarea
-        ref={field}
-        autoResize
-        value={body}
-        onValueChange={setBody}
-        onKeyDown={handleKeyDown}
-        placeholder={t('channels.placeholder')}
-        aria-label={t('channels.placeholder')}
-        className="max-h-40 min-h-(--control-h-xl)"
-      />
+      <TriggerMenu
+        open={menuOpen}
+        onOpenChange={(open) => setMenuOpen(open)}
+        triggers={[{ char: '@', items: searchAgents, maxVisible: MENTION_LIMIT }]}
+      >
+        <TriggerMenuInput
+          render={
+            <Textarea
+              ref={field}
+              autoResize
+              value={body}
+              onValueChange={setBody}
+              onKeyDown={handleKeyDown}
+              placeholder={t('channels.placeholder')}
+              aria-label={t('channels.placeholder')}
+              className="max-h-40 min-h-(--control-h-xl)"
+            />
+          }
+        />
+        <TriggerMenuStatus />
+        <TriggerMenuContent side="top" align="start" sideOffset={6}>
+          <TriggerMenuEmpty>{t('channels.mentions.empty')}</TriggerMenuEmpty>
+          <TriggerMenuList>
+            {(state) =>
+              (state.items as TriggerMenuDataItem[]).map((item) => (
+                <TriggerMenuItem key={item.value} value={item.value} label={item.label}>
+                  {item.label}
+                </TriggerMenuItem>
+              ))
+            }
+          </TriggerMenuList>
+        </TriggerMenuContent>
+      </TriggerMenu>
       <div className="flex items-center justify-between">
         <Button type="button" variant="ghost" size="md" aria-label={t('channels.attach')}>
           <Icon icon={AddIcon} />

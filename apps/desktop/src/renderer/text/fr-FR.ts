@@ -102,6 +102,7 @@ const frFR: typeof en = {
   'channels.placeholder': 'Écrire un message',
   'channels.attach': 'Ajouter une pièce jointe',
   'channels.send': 'Envoyer',
+  'channels.mentions.empty': 'Aucun agent trouvé',
   'channels.reply': 'Répondre',
   'channels.cancel': 'Annuler',
   'channels.member': 'Membre',
