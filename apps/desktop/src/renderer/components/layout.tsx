@@ -61,14 +61,6 @@ function Shell() {
               <path d="M9 3v18" />
             </svg>
           </Button>
-          <Button size="sm">sm</Button>
-          <Button size="md">md</Button>
-          <Button variant="ghost" size="sm">
-            sm
-          </Button>
-          <Button variant="ghost" size="md">
-            md
-          </Button>
         </div>
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden p-(--inset-md)">
           <Outlet />
