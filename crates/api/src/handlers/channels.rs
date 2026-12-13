@@ -14,7 +14,7 @@ use validator::Validate;
 
 use shared::{
     error::{AppError, AppResult, ErrorCode},
-    types::{Channel, CreateChannel, CreateMessage, Message, WsEvent},
+    types::{Channel, CreateChannel, CreateMessage, Message, RenameChannel, WsEvent},
 };
 
 use crate::handlers::runs::spawn_agent_run;
@@ -69,6 +69,38 @@ pub async fn create_channel(
     .await
     .map_err(AppError::Database)?;
     Ok(Json(channel))
+}
+
+#[utoipa::path(patch, path = "/api/v1/channels/{id}", tag = "channels", params(("id" = uuid::Uuid, Path, description = "Channel id")), request_body = shared::types::RenameChannel, responses((status = 200, description = "Renamed channel", body = shared::types::Channel), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
+pub async fn rename_channel(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Path(channel_id): Path<Uuid>,
+    Json(payload): Json<RenameChannel>,
+) -> AppResult<Json<Channel>> {
+    payload.validate().map_err(|e| AppError::validation(&e))?;
+
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+    let channel = sqlx::query_as!(
+        Channel,
+        r#"UPDATE channels SET name = $3
+           WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL
+           RETURNING id, tenant_id, kind, parent_id, name, is_private, created_at"#,
+        tenant_id,
+        channel_id,
+        payload.name.trim()
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+
+    channel.map(Json).ok_or_else(|| {
+        AppError::coded(
+            ErrorCode::ChannelNotFound,
+            404,
+            format!("channel {channel_id} not found"),
+        )
+    })
 }
 
 #[utoipa::path(delete, path = "/api/v1/channels/{id}", tag = "channels", params(("id" = uuid::Uuid, Path, description = "Channel id")), responses((status = 204, description = "Archived"), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]

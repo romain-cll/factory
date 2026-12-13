@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::{
     middleware,
-    routing::{delete, get, post},
+    routing::{get, patch, post},
     Router,
 };
 use sqlx::PgPool;
@@ -42,6 +42,7 @@ use crate::{
         handlers::channels::list_channels,
         handlers::channels::create_channel,
         handlers::channels::delete_channel,
+        handlers::channels::rename_channel,
         handlers::channels::list_messages,
         handlers::channels::post_message,
         handlers::agents::list_agents,
@@ -142,7 +143,10 @@ pub fn router(
             "/channels",
             get(handlers::list_channels).post(handlers::create_channel),
         )
-        .route("/channels/{id}", delete(handlers::delete_channel))
+        .route(
+            "/channels/{id}",
+            patch(handlers::rename_channel).delete(handlers::delete_channel),
+        )
         .route(
             "/channels/{id}/messages",
             get(handlers::list_messages).post(handlers::post_message),

@@ -288,6 +288,13 @@ impl CreateChannel {
     }
 }
 
+/// Rename: only the display name changes, the kind and the parent stay.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
+pub struct RenameChannel {
+    #[validate(length(min = 1, max = 100))]
+    pub name: String,
+}
+
 /// Row of the `messages` table.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Message {
