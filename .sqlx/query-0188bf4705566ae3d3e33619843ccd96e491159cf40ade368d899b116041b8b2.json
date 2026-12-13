@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at\n           FROM agents WHERE id = $1 AND tenant_id = $2",
+  "query": "UPDATE agents\n           SET name = $3, mission = $4, model = $5, fallback_model = $6\n           WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL\n           RETURNING id, tenant_id, name, mission, model, fallback_model, status, created_at",
   "describe": {
     "columns": [
       {
@@ -47,7 +47,11 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
       ]
     },
     "nullable": [
@@ -61,5 +65,5 @@
       false
     ]
   },
-  "hash": "7192a92f41766aaee498fa7c3705828d88bf91804c421e8b3771f1fb80b60deb"
+  "hash": "0188bf4705566ae3d3e33619843ccd96e491159cf40ade368d899b116041b8b2"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at\n           FROM agents WHERE tenant_id = $1 ORDER BY created_at DESC",
+  "query": "SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at\n           FROM agents WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       false
     ]
   },
-  "hash": "08e986ebd2bfb84c437b43bdcf9b69a0eb38045db838d44b0b49b9977bbc4c47"
+  "hash": "a994a8d9634ba3e2bcec9ab6e123b1be165def5903c494c85b8758e025bd98c0"
 }

@@ -48,6 +48,8 @@ use crate::{
         handlers::agents::list_agents,
         handlers::agents::create_agent,
         handlers::agents::get_agent,
+        handlers::agents::update_agent,
+        handlers::agents::archive_agent,
         handlers::runs::create_run,
         handlers::runs::list_runs,
         handlers::runs::get_run,
@@ -62,6 +64,7 @@ use crate::{
         shared::types::CreateWorkspace,
         shared::types::Agent,
         shared::types::CreateAgent,
+        shared::types::UpdateAgent,
         shared::types::HealthResponse,
         shared::types::RequestCode,
         shared::types::RequestCodeResponse,
@@ -155,7 +158,12 @@ pub fn router(
             "/agents",
             get(handlers::list_agents).post(handlers::create_agent),
         )
-        .route("/agents/{id}", get(handlers::get_agent))
+        .route(
+            "/agents/{id}",
+            get(handlers::get_agent)
+                .patch(handlers::update_agent)
+                .delete(handlers::archive_agent),
+        )
         .route("/agents/{id}/runs", post(handlers::create_run))
         .route("/runs", get(handlers::list_runs))
         .route("/runs/{id}", get(handlers::get_run))
