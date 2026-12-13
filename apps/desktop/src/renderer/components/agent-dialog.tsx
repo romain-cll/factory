@@ -18,18 +18,21 @@ import { ApiError, api } from '@/lib/api'
 import { translateError } from '@/lib/errors'
 import { useSession } from '@/lib/session'
 
-type CreateAgentDialogProps = {
+type Agent = Awaited<ReturnType<typeof api.listAgents>>[number]
+
+type AgentDialogProps = {
+  agent: Agent | null
   onClose: () => void
 }
 
-export function CreateAgentDialog({ onClose }: CreateAgentDialogProps) {
+export function AgentDialog({ agent, onClose }: AgentDialogProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const authenticated = useSession((s) => s.authenticated)
-  const [name, setName] = useState('')
-  const [mission, setMission] = useState('')
-  const [model, setModel] = useState<string | null>(null)
-  const [fallbackModel, setFallbackModel] = useState<string | null>(null)
+  const [name, setName] = useState(agent?.name ?? '')
+  const [mission, setMission] = useState(agent?.mission ?? '')
+  const [model, setModel] = useState<string | null>(agent?.model ?? null)
+  const [fallbackModel, setFallbackModel] = useState<string | null>(agent?.fallback_model ?? null)
   const [errorCode, setErrorCode] = useState<string | null>(null)
   const { data: providers } = useQuery({
     queryKey: ['providers'],
@@ -42,9 +45,16 @@ export function CreateAgentDialog({ onClose }: CreateAgentDialogProps) {
     .sort()
     .map((id) => ({ value: id, label: id }))
   const label = name.trim()
-  const create = useMutation({
+  const save = useMutation({
     mutationFn: () =>
-      api.createAgent({ name: label, mission, model, fallback_model: fallbackModel }),
+      agent
+        ? api.updateAgent(agent.id, {
+            name: label,
+            mission,
+            model,
+            fallback_model: fallbackModel,
+          })
+        : api.createAgent({ name: label, mission, model, fallback_model: fallbackModel }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['agents'] })
       onClose()
@@ -54,7 +64,7 @@ export function CreateAgentDialog({ onClose }: CreateAgentDialogProps) {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (label !== '' && !create.isPending) create.mutate()
+    if (label !== '' && !save.isPending) save.mutate()
   }
 
   return (
@@ -62,7 +72,7 @@ export function CreateAgentDialog({ onClose }: CreateAgentDialogProps) {
       <DialogBackdrop />
       <DialogContent size="sm">
         <form className="flex flex-col gap-(--inset-lg) p-(--inset-lg)" onSubmit={onSubmit}>
-          <DialogTitle>{t('agents.new')}</DialogTitle>
+          <DialogTitle>{agent ? t('agents.edit') : t('agents.new')}</DialogTitle>
           <Field name="name" invalid={errorCode !== null || undefined}>
             <FieldLabel>{t('agents.name')}</FieldLabel>
             <Input
@@ -74,12 +84,7 @@ export function CreateAgentDialog({ onClose }: CreateAgentDialogProps) {
           </Field>
           <Field name="mission">
             <FieldLabel>{t('agents.mission')}</FieldLabel>
-            <Textarea
-              variant="default"
-              rows={4}
-              value={mission}
-              onValueChange={setMission}
-            />
+            <Textarea variant="default" rows={4} value={mission} onValueChange={setMission} />
           </Field>
           <Field name="model">
             <FieldLabel>{t('agents.model')}</FieldLabel>
@@ -128,8 +133,8 @@ export function CreateAgentDialog({ onClose }: CreateAgentDialogProps) {
             <Button type="button" variant="outline" onClick={onClose}>
               {t('channels.cancel')}
             </Button>
-            <Button type="submit" disabled={label === '' || create.isPending}>
-              {t('agents.create')}
+            <Button type="submit" disabled={label === '' || save.isPending}>
+              {agent ? t('agents.save') : t('agents.create')}
             </Button>
           </div>
         </form>

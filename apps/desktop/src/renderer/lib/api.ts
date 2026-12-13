@@ -182,6 +182,18 @@ export class ApiClient {
     return this.unwrap(this.client.POST('/api/v1/agents', { body }))
   }
 
+  updateAgent(agentId: string, body: components['schemas']['UpdateAgent']) {
+    return this.unwrap(
+      this.client.PATCH('/api/v1/agents/{id}', { params: { path: { id: agentId } }, body }),
+    )
+  }
+
+  archiveAgent(agentId: string) {
+    return this.unwrapEmpty(
+      this.client.DELETE('/api/v1/agents/{id}', { params: { path: { id: agentId } } }),
+    )
+  }
+
   createRun(agentId: string, body: components['schemas']['CreateRun']) {
     return this.unwrap(
       this.client.POST('/api/v1/agents/{id}/runs', { params: { path: { id: agentId } }, body }),

@@ -1,17 +1,21 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { CreateAgentDialog } from '@/components/create-agent-dialog'
+import { AgentDialog } from '@/components/agent-dialog'
+import { ArchiveAgentDialog } from '@/components/archive-agent-dialog'
 import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
-import { AddIcon, AgentsIcon } from '@/components/ui/icons'
+import { AddIcon, AgentsIcon, DeleteIcon, EditIcon } from '@/components/ui/icons'
 import { api } from '@/lib/api'
 import { useSession } from '@/lib/session'
+
+type Agent = Awaited<ReturnType<typeof api.listAgents>>[number]
 
 export default function Agents() {
   const { t, i18n } = useTranslation()
   const authenticated = useSession((s) => s.authenticated)
-  const [creating, setCreating] = useState(false)
+  const [editing, setEditing] = useState<Agent | 'new' | null>(null)
+  const [archiving, setArchiving] = useState<Agent | null>(null)
   const { data: agents } = useQuery({
     queryKey: ['agents'],
     queryFn: () => api.listAgents(),
@@ -26,7 +30,7 @@ export default function Agents() {
     <div className="flex min-h-0 flex-1 flex-col gap-(--inset-lg)">
       <div className="flex items-center justify-between gap-(--inset-md)">
         <h1 className="text-base font-semibold text-foreground">{t('agents.title')}</h1>
-        <Button size="sm" onClick={() => setCreating(true)}>
+        <Button size="sm" onClick={() => setEditing('new')}>
           <Icon icon={AddIcon} />
           {t('agents.create')}
         </Button>
@@ -49,6 +53,22 @@ export default function Agents() {
                 >
                   {createdAt(agent.created_at)}
                 </time>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('agents.edit')}
+                  onClick={() => setEditing(agent)}
+                >
+                  <Icon icon={EditIcon} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('agents.archive')}
+                  onClick={() => setArchiving(agent)}
+                >
+                  <Icon icon={DeleteIcon} />
+                </Button>
               </div>
               {agent.mission === '' ? null : (
                 <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
@@ -69,7 +89,16 @@ export default function Agents() {
           ))}
         </ul>
       )}
-      {creating && <CreateAgentDialog onClose={() => setCreating(false)} />}
+      {editing && (
+        <AgentDialog agent={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+      )}
+      {archiving && (
+        <ArchiveAgentDialog
+          id={archiving.id}
+          name={archiving.name}
+          onClose={() => setArchiving(null)}
+        />
+      )}
     </div>
   )
 }
