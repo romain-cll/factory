@@ -15,6 +15,7 @@ import { Icon } from '@/components/ui/icon'
 import { SidebarIcon } from '@/components/ui/icons'
 import { Separator } from '@/components/ui/separator'
 import { UserMenu } from '@/components/user-menu'
+import { WorkspaceSettings } from '@/components/workspace-settings'
 import { WorkspaceSwitcher } from '@/components/workspace-switcher'
 import { useSession } from '@/lib/session'
 
@@ -38,8 +39,11 @@ function Shell() {
   return (
     <div className="flex h-screen overflow-hidden">
       <Sidebar>
-        <SidebarHeader>
-          <WorkspaceSwitcher />
+        <SidebarHeader className="flex items-center gap-(--inset-sm)">
+          <div className="min-w-0 flex-1">
+            <WorkspaceSwitcher />
+          </div>
+          <WorkspaceSettings />
         </SidebarHeader>
         <SidebarContent>
           <SidebarNav />

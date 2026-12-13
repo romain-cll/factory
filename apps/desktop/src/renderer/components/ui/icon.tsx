@@ -3,6 +3,8 @@ import { cn } from '@/lib/utils'
 
 export type IconSize = 'xs' | 'sm' | 'md'
 
+export type IconData = HugeiconsIconProps['icon']
+
 const sizes: Record<IconSize, string> = {
   xs: `size-3`,
   sm: `size-4`,
