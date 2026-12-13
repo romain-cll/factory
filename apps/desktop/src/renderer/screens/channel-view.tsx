@@ -88,7 +88,7 @@ export default function ChannelView() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div className="relative flex min-h-0 flex-1 flex-col gap-2">
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         {count === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
@@ -111,6 +111,10 @@ export default function ChannelView() {
         )}
       </div>
       <Composer pending={isPending} onSend={(body) => post(body)} />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-background to-transparent"
+      />
     </div>
   )
 }

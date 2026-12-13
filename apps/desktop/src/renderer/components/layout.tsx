@@ -60,12 +60,8 @@ function Shell() {
             <Icon icon={SidebarIcon} />
           </Button>
         </div>
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden p-(--inset-md)">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-(--inset-md)">
           <Outlet />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-(--inset-md) top-(--inset-md) h-5 bg-gradient-to-b from-background to-transparent"
-          />
         </div>
       </main>
     </div>
