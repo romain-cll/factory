@@ -4,34 +4,59 @@
 //! messages, runs and channel memberships are kept.
 
 use axum::{
-    extract::{Extension, Path, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
     Json,
 };
+use serde::Deserialize;
 use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
     error::{AppError, AppResult, ErrorCode},
+    search::escape_like,
     types::{Agent, CreateAgent, UpdateAgent},
 };
 
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
 
-#[utoipa::path(get, path = "/api/v1/agents", tag = "agents", responses((status = 200, description = "Agents of the workspace", body = [shared::types::Agent]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
+const AGENT_LIMIT: i64 = 50;
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ListAgentsParams {
+    q: Option<String>,
+    limit: Option<i64>,
+}
+
+#[utoipa::path(get, path = "/api/v1/agents", tag = "agents", params(("q" = Option<String>, Query, description = "Name filter, matched anywhere, case-insensitively"), ("limit" = Option<i64>, Query, description = "Rows to return, 50 at most")), responses((status = 200, description = "Agents of the workspace", body = [shared::types::Agent]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn list_agents(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
+    Query(params): Query<ListAgentsParams>,
 ) -> AppResult<Json<Vec<Agent>>> {
     let account_id = auth.0;
     let tenant_id = resolve_tenant(&state.pool, account_id).await?;
+    let query = params
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(escape_like);
+    let limit = params.limit.unwrap_or(AGENT_LIMIT).clamp(1, AGENT_LIMIT);
 
     let agents = sqlx::query_as!(
         Agent,
         r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
-           FROM agents WHERE tenant_id = $1 AND archived_at IS NULL ORDER BY created_at DESC"#,
-        tenant_id
+           FROM agents
+           WHERE tenant_id = $1
+             AND archived_at IS NULL
+             AND ($2::text IS NULL OR name ILIKE '%' || $2 || '%')
+           ORDER BY created_at DESC
+           LIMIT $3"#,
+        tenant_id,
+        query,
+        limit
     )
     .fetch_all(&state.pool)
     .await

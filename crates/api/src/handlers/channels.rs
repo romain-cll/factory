@@ -322,3 +322,44 @@ fn extract_mentions(body: &str) -> Vec<Uuid> {
     }
     ids
 }
+
+#[cfg(test)]
+mod tests {
+    use super::extract_mentions;
+    use uuid::Uuid;
+
+    const FIRST: &str = "01a25f89-e729-77d3-80f6-a76828d5f961";
+    const SECOND: &str = "01a25f89-e723-7709-9885-cce0c39c0861";
+
+    #[test]
+    fn reads_a_single_mention() {
+        let body = format!("hello <@{FIRST}> how are you");
+        assert_eq!(
+            extract_mentions(&body),
+            vec![Uuid::parse_str(FIRST).unwrap()]
+        );
+    }
+
+    #[test]
+    fn reads_several_mentions_in_order() {
+        let body = format!("<@{FIRST}> and <@{SECOND}>");
+        assert_eq!(
+            extract_mentions(&body),
+            vec![
+                Uuid::parse_str(FIRST).unwrap(),
+                Uuid::parse_str(SECOND).unwrap()
+            ]
+        );
+    }
+
+    #[test]
+    fn ignores_a_handle_typed_by_hand() {
+        assert_eq!(extract_mentions("@poete hi"), Vec::<Uuid>::new());
+    }
+
+    #[test]
+    fn ignores_a_truncated_or_invalid_token() {
+        assert_eq!(extract_mentions(&format!("<@{FIRST}")), Vec::<Uuid>::new());
+        assert_eq!(extract_mentions("<@nobody>"), Vec::<Uuid>::new());
+    }
+}
