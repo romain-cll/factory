@@ -45,13 +45,13 @@ export function SettingsDialogShell({ open, onOpenChange, title, categories, chi
             ))}
           </TabsList>
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center justify-between gap-(--inset-md) px-(--inset-lg) py-(--inset-md)">
+            <div className="flex items-center justify-between gap-(--inset-md) px-(--inset-lg) pt-(--inset-lg) pb-(--inset-xl)">
               <p className="min-w-0 truncate text-base font-semibold text-foreground">{current.label}</p>
               <DialogClose aria-label={t('common.close')}>
                 <Icon icon={CloseIcon} />
               </DialogClose>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--inset-lg)">{children}</div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-(--inset-lg) pb-(--inset-lg)">{children}</div>
           </div>
         </Tabs>
       </DialogContent>

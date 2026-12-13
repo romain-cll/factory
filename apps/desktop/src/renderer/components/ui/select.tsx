@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react'
+import { type ComponentProps, type ReactNode } from 'react'
 import {
   Select as UiSelect,
   SelectContent as UiSelectContent,
@@ -8,6 +8,8 @@ import {
   SelectValue as UiSelectValue,
   type SelectProps,
 } from '@ui-sdk/react/select'
+import { Icon } from '@/components/ui/icon'
+import { CheckIcon, ChevronDownIcon } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 
 type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
@@ -16,7 +18,12 @@ export function Select(props: SelectProps) {
   return <UiSelect {...props} />
 }
 
-export function SelectTrigger({ className, ...props }: ClassNameProp<ComponentProps<typeof UiSelectTrigger>>) {
+type SelectTriggerProps = Omit<ComponentProps<typeof UiSelectTrigger>, 'className' | 'children'> & {
+  className?: string
+  children?: ReactNode
+}
+
+export function SelectTrigger({ className, children, ...props }: SelectTriggerProps) {
   return (
     <UiSelectTrigger
       className={cn(
@@ -24,7 +31,10 @@ export function SelectTrigger({ className, ...props }: ClassNameProp<ComponentPr
         className,
       )}
       {...props}
-    />
+    >
+      {children}
+      <Icon icon={ChevronDownIcon} className="text-faint-foreground" />
+    </UiSelectTrigger>
   )
 }
 
@@ -58,7 +68,12 @@ export function SelectItem({ className, ...props }: ClassNameProp<ComponentProps
 
 export function SelectItemIndicator({
   className,
+  children,
   ...props
 }: ClassNameProp<ComponentProps<typeof UiSelectItemIndicator>>) {
-  return <UiSelectItemIndicator className={cn(`ml-auto shrink-0 text-foreground`, className)} {...props} />
+  return (
+    <UiSelectItemIndicator className={cn(`ml-auto shrink-0 text-foreground`, className)} {...props}>
+      {children ?? <Icon icon={CheckIcon} />}
+    </UiSelectItemIndicator>
+  )
 }
