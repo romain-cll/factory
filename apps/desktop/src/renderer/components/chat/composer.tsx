@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
+import { AddIcon, SendIcon } from '@/components/ui/icons'
 import { Textarea } from '@/components/ui/textarea'
 
 type Props = {
@@ -56,30 +58,10 @@ export function Composer({ pending, onSend }: Props) {
       />
       <div className="flex items-center justify-between">
         <Button type="button" variant="ghost" size="md" aria-label={t('channels.attach')}>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-            className="size-4"
-          >
-            <path d="M12 5v14" />
-            <path d="M5 12h14" />
-          </svg>
+          <Icon icon={AddIcon} />
         </Button>
         <Button type="submit" size="md" disabled={!body.trim() || pending} aria-label={t('channels.send')}>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-            className="size-4"
-          >
-            <path d="M12 19V5" />
-            <path d="m5 12 7-7 7 7" />
-          </svg>
+          <Icon icon={SendIcon} />
         </Button>
       </div>
     </form>

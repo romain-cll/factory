@@ -3,6 +3,8 @@ import { Navigate, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Icon } from '@/components/ui/icon'
+import { BackIcon } from '@/components/ui/icons'
 import { OTPInput, OTPInputGroup, OTPInputSeparator, OTPInputSlot } from '@/components/ui/otp-input'
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
@@ -65,17 +67,7 @@ export default function Otp() {
             aria-label={t('common.back')}
             onClick={() => void navigate({ to: '/login' })}
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-              className="size-4"
-            >
-              <path d="M19 12H5" />
-              <path d="m12 19-7-7 7-7" />
-            </svg>
+            <Icon icon={BackIcon} />
             {t('common.back')}
           </Button>
         </div>

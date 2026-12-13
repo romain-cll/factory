@@ -2,6 +2,8 @@ import { type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
+import { AddIcon, ChevronRightIcon, HashIcon } from '@/components/ui/icons'
 import { TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from '@/components/ui/tree'
 
 export function SidebarCategory({
@@ -21,16 +23,7 @@ export function SidebarCategory({
       <TreeItemLabel variant="section" data-channel-id={value} data-channel-kind="category">
         <span className="truncate">{label}</span>
         <TreeItemIndicator>
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            aria-hidden="true"
-            className="size-3"
-          >
-            <path d="m9 18 6-6-6-6" />
-          </svg>
+          <Icon icon={ChevronRightIcon} size="xs" />
         </TreeItemIndicator>
         <Button
           variant="ghost"
@@ -44,17 +37,7 @@ export function SidebarCategory({
             onAddChannel()
           }}
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            aria-hidden="true"
-            className="size-3"
-          >
-            <path d="M12 5v14" />
-            <path d="M5 12h14" />
-          </svg>
+          <Icon icon={AddIcon} size="xs" />
         </Button>
       </TreeItemLabel>
       <TreeGroup variant="flat">{children}</TreeGroup>
@@ -70,19 +53,7 @@ export function SidebarChannel({ value, label }: { value: string; label: string 
         data-channel-kind="channel"
         render={<Link to="/channels/$channelId" params={{ channelId: value }} />}
       >
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          aria-hidden="true"
-          className="size-3 shrink-0 text-foreground"
-        >
-          <path d="M4 9h16" />
-          <path d="M4 15h16" />
-          <path d="M10 3 8 21" />
-          <path d="M16 3l-2 18" />
-        </svg>
+        <Icon icon={HashIcon} size="xs" className="text-foreground" />
         <span className="truncate">{label}</span>
       </TreeItemLabel>
     </TreeItem>

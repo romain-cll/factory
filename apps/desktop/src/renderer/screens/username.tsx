@@ -3,6 +3,8 @@ import { Navigate, useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Icon } from '@/components/ui/icon'
+import { CloseIcon } from '@/components/ui/icons'
 import { Input, InputClear, InputGroup } from '@/components/ui/input'
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
@@ -119,17 +121,7 @@ export default function Username() {
               }}
             />
             <InputClear aria-label={t('login.username.clear')}>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-                className="size-4"
-              >
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
+              <Icon icon={CloseIcon} />
             </InputClear>
           </InputGroup>
           <FieldError>{message}</FieldError>

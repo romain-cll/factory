@@ -1,0 +1,18 @@
+import { HugeiconsIcon, type HugeiconsIconProps } from '@hugeicons/react'
+import { cn } from '@/lib/utils'
+
+export type IconSize = 'xs' | 'sm' | 'md'
+
+const sizes: Record<IconSize, string> = {
+  xs: `size-3`,
+  sm: `size-4`,
+  md: `size-5`,
+}
+
+type IconProps = Omit<HugeiconsIconProps, 'size'> & { size?: IconSize }
+
+export function Icon({ size = 'sm', className, ...props }: IconProps) {
+  return (
+    <HugeiconsIcon aria-hidden="true" className={cn(sizes[size], `shrink-0`, className)} {...props} />
+  )
+}
