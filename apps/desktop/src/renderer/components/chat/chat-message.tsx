@@ -48,7 +48,7 @@ export function ChatMessage({
       : t('channels.thread.open')
 
   return (
-    <article className="group flex gap-2">
+    <article className="group flex gap-2 rounded-sm px-(--inset-md) py-(--inset-sm) hover:bg-foreground/10">
       <Avatar>
         <AvatarFallback>{author.trim().charAt(0).toUpperCase()}</AvatarFallback>
       </Avatar>

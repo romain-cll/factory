@@ -67,7 +67,7 @@ export function Composer({ pending, onSend, placeholder }: Props) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-popover p-(--inset-xl) shadow-sm"
+      className="mx-(--inset-md) rounded-2xl border border-border bg-popover p-(--inset-xl) shadow-sm"
     >
       <TokenInput
         value={draft}
