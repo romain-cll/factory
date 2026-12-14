@@ -42,5 +42,5 @@ export function TokenInputEditor({ className, ...props }: ClassNameProp<Componen
 }
 
 export function TokenInputToken({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTokenInputToken>>) {
-  return <UiTokenInputToken className={cn(`rounded-sm bg-foreground/10 px-1`, className)} {...props} />
+  return <UiTokenInputToken className={cn(`rounded-sm bg-foreground/10 px-(--inset-sm) font-medium`, className)} {...props} />
 }
