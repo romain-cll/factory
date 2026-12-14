@@ -39,7 +39,7 @@ Block 4 of the data model, already `validated` there. Done so far:
 - ✅ `channels`/`channel_members`/`messages`/`mentions` tables + REST endpoints (list/create channels, list/post messages)
 - ✅ WebSocket `/api/v1/ws?token=…`: one broadcast room per channel, `subscribe`/`unsubscribe` commands, `message_created` and `run_updated` events; mention `<@agent_id>` wakes the agent via a background run
 - ✅ Desktop "Channels" screen: channel list, live message thread (WS), composer
-- ✅ Threads: the channel lists root messages with their reply count, `GET /api/v1/threads/{id}` returns a thread and its replies, and the desktop opens it in a panel beside the channel - the same components on both sides, a mention inside a thread wakes the agent inside that thread
+- ✅ Threads: the channel lists root messages with their reply count, `GET /api/v1/threads/{id}` returns a thread and its replies, and the desktop opens it in a panel beside the channel - the same components on both sides. **An agent always answers inside a thread**: the thread of the message that woke it, or that message itself when it was posted at channel level; it will only write at channel level the day it opens a thread on its own
 - ✅ Provider streaming: `ModelProvider::chat_stream` (a stream that owns its client and key, with a non-streaming fallback), Mistral SSE behind it, coalesced `run_delta` frames in the channel room, ephemeral desktop bubble replaced by the posted message; the log gains `first_token_ms` and `streamed`
 
 Next in this block: agent tools (the "thinking / searching" statuses). Out of scope: `memories`, approvals/guardian decisions.

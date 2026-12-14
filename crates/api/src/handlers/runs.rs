@@ -17,7 +17,7 @@ use validator::Validate;
 use shared::{
     error::{AppError, AppResult, ErrorCode},
     model::{self, ChatEvent, ChatResponse, ChatStreamBuilder},
-    types::{Agent, CreateRun, Run, RunResponse, WsEvent},
+    types::{Agent, CreateRun, Message, Run, RunResponse, WsEvent},
 };
 
 use crate::handlers::channels::post_agent_message;
@@ -52,7 +52,7 @@ pub(crate) async fn spawn_agent_run(
     state: &AppState,
     tenant_id: Uuid,
     agent_id: Uuid,
-    source: &shared::types::Message,
+    source: &Message,
     key_id: Uuid,
 ) -> AppResult<Run> {
     let agent = load_agent(state, tenant_id, agent_id).await?;
@@ -61,7 +61,7 @@ pub(crate) async fn spawn_agent_run(
         tenant_id,
         agent.id,
         Some(source.channel_id),
-        source.thread_root_id,
+        Some(answer_thread(source)),
         Some(source.id),
     )
     .await?;
@@ -72,6 +72,14 @@ pub(crate) async fn spawn_agent_run(
         let _ = execute_run(&state, tenant_id, agent, run_bg, &input, key_id).await;
     });
     Ok(run)
+}
+
+/// Thread an agent answers in: the thread of the message that woke it, or that
+/// message itself when it was posted at channel level. An agent never writes in
+/// a channel — only a run without a source message (one it starts on its own,
+/// later) would, and it is not possible yet.
+fn answer_thread(source: &Message) -> Uuid {
+    source.thread_root_id.unwrap_or(source.id)
 }
 
 async fn load_agent(state: &AppState, tenant_id: Uuid, agent_id: Uuid) -> AppResult<Agent> {
@@ -426,4 +434,42 @@ async fn insert_run_event(
     .await
     .map_err(AppError::Database)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::answer_thread;
+    use chrono::Utc;
+    use shared::types::Message;
+    use uuid::Uuid;
+
+    fn message(id: Uuid, thread_root_id: Option<Uuid>) -> Message {
+        Message {
+            id,
+            tenant_id: Uuid::nil(),
+            channel_id: Uuid::nil(),
+            thread_root_id,
+            run_id: None,
+            actor_account_id: Some(Uuid::nil()),
+            actor_agent_id: None,
+            kind: "text".to_string(),
+            body: "hi".to_string(),
+            external_origin: false,
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn une_mention_dans_un_channel_repond_dans_un_fil() {
+        let root = Uuid::new_v4();
+        let mention = message(root, None);
+        assert_eq!(answer_thread(&mention), root);
+    }
+
+    #[test]
+    fn une_mention_dans_un_fil_repond_dans_le_meme_fil() {
+        let root = Uuid::new_v4();
+        let reply = message(Uuid::new_v4(), Some(root));
+        assert_eq!(answer_thread(&reply), root);
+    }
 }
