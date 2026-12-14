@@ -10,13 +10,16 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Instant;
 
+use futures_util::stream::{self, Stream};
+use futures_util::StreamExt;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use shared::crypto::{self, MasterKey};
 use shared::error::{AppError, AppResult, ErrorCode};
-use shared::model::{ChatMessage, ChatRequest, ChatResponse, DEFAULT_MAX_TOKENS};
+use shared::model::{ChatEvent, ChatMessage, ChatRequest, ChatResponse, DEFAULT_MAX_TOKENS};
 use shared::types::ProviderInfo;
 
 /// Capabilities of a provider. The trait method name carries the use case
@@ -37,8 +40,10 @@ impl Capability {
 }
 
 /// Contract of a model provider. DTOs are neutral (`shared::model`);
-/// each provider maps them to its own API format.
-pub trait ModelProvider: Send + Sync {
+/// each provider maps them to its own API format. Providers are process-wide
+/// singletons built at startup, hence `'static`: a streamed turn outlives the
+/// call that created it.
+pub trait ModelProvider: Send + Sync + 'static {
     /// Stable identifier, e.g. `mistral`. This is the value of `secrets.provider`.
     fn id(&self) -> &'static str;
     /// Display name.
@@ -53,6 +58,41 @@ pub trait ModelProvider: Send + Sync {
         api_key: &'a str,
         req: ChatRequest,
     ) -> Pin<Box<dyn Future<Output = AppResult<ChatResponse>> + Send + 'a>>;
+    /// Same turn, streamed: text deltas, then a single `Done` carrying the usage.
+    /// The default implementation falls back to [`ModelProvider::chat`], so a
+    /// provider without a streaming API still streams — as one chunk. The
+    /// returned stream owns the client and the key, hence `'static`: callers
+    /// keep a stream that outlives the call that created it.
+    fn chat_stream(
+        self: Arc<Self>,
+        http: reqwest::Client,
+        api_key: String,
+        req: ChatRequest,
+    ) -> Pin<Box<dyn Stream<Item = AppResult<ChatEvent>> + Send + 'static>> {
+        Box::pin(
+            stream::once(async move { self.chat(&http, &api_key, req).await }).flat_map(
+                |result: AppResult<ChatResponse>| {
+                    let events: Vec<AppResult<ChatEvent>> = match result {
+                        Ok(resp) => vec![
+                            Ok(ChatEvent::Delta {
+                                content: resp.content,
+                            }),
+                            Ok(ChatEvent::Done {
+                                model: resp.model,
+                                usage: shared::model::ChatUsage {
+                                    prompt_tokens: resp.prompt_tokens,
+                                    completion_tokens: resp.completion_tokens,
+                                    total_tokens: resp.total_tokens,
+                                },
+                            }),
+                        ],
+                        Err(e) => vec![Err(e)],
+                    };
+                    stream::iter(events)
+                },
+            ),
+        )
+    }
 }
 
 /// Result of a call via a stored key: the response + the provider actually
@@ -60,6 +100,28 @@ pub trait ModelProvider: Send + Sync {
 pub struct ResolvedCall {
     pub provider: String,
     pub response: ChatResponse,
+}
+
+/// Same as [`ResolvedCall`], for a streamed turn: the chunks plus the provider
+/// and the model, resolved once before the stream starts.
+pub struct ResolvedStream {
+    pub provider: String,
+    pub model: String,
+    pub stream: Pin<Box<dyn Stream<Item = AppResult<ChatEvent>> + Send + 'static>>,
+}
+
+/// A stored key resolved to the provider that owns it: the only place where a
+/// `secrets` row becomes a decryptable API key.
+struct ResolvedKey {
+    provider: Arc<dyn ModelProvider>,
+    provider_id: String,
+    api_key: String,
+    model: String,
+}
+
+/// Milliseconds elapsed since `started`, saturating instead of overflowing.
+pub(crate) fn elapsed_ms(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Provider registry + single entry point for LLM calls.
@@ -130,6 +192,58 @@ impl Gateway {
         model: Option<String>,
         messages: Vec<ChatMessage>,
     ) -> AppResult<ResolvedCall> {
+        let key = self
+            .resolve_key(pool, master_key, tenant_id, key_id, model)
+            .await?;
+        let req = ChatRequest {
+            model: key.model,
+            messages,
+            max_tokens: DEFAULT_MAX_TOKENS,
+        };
+        let response = key.provider.chat(&self.http, &key.api_key, req).await?;
+        Ok(ResolvedCall {
+            provider: key.provider_id,
+            response,
+        })
+    }
+
+    /// Same resolution as [`Gateway::chat_for_key`], streamed. The stream owns
+    /// the decrypted key, so the caller keeps it after this function returns.
+    pub async fn stream_for_key(
+        &self,
+        pool: &PgPool,
+        master_key: &MasterKey,
+        tenant_id: Uuid,
+        key_id: Uuid,
+        model: Option<String>,
+        messages: Vec<ChatMessage>,
+    ) -> AppResult<ResolvedStream> {
+        let key = self
+            .resolve_key(pool, master_key, tenant_id, key_id, model)
+            .await?;
+        let req = ChatRequest {
+            model: key.model.clone(),
+            messages,
+            max_tokens: DEFAULT_MAX_TOKENS,
+        };
+        let stream = key
+            .provider
+            .chat_stream(self.http.clone(), key.api_key, req);
+        Ok(ResolvedStream {
+            provider: key.provider_id,
+            model: key.model,
+            stream,
+        })
+    }
+
+    async fn resolve_key(
+        &self,
+        pool: &PgPool,
+        master_key: &MasterKey,
+        tenant_id: Uuid,
+        key_id: Uuid,
+        model: Option<String>,
+    ) -> AppResult<ResolvedKey> {
         let row = sqlx::query!(
             r#"SELECT provider, ciphertext FROM secrets
                WHERE tenant_id = $1 AND id = $2"#,
@@ -151,7 +265,7 @@ impl Gateway {
         let api_key = String::from_utf8(crypto::decrypt(&row.ciphertext, master_key)?)
             .map_err(|_| AppError::Crypto("the stored key is not valid UTF-8".into()))?;
 
-        let model_name = match model {
+        let model = match model {
             Some(m) => {
                 if provider.models().contains(&m.as_str()) {
                     m
@@ -166,15 +280,11 @@ impl Gateway {
             None => provider.models()[0].to_string(),
         };
 
-        let req = ChatRequest {
-            model: model_name,
-            messages,
-            max_tokens: DEFAULT_MAX_TOKENS,
-        };
-        let response = provider.chat(&self.http, &api_key, req).await?;
-        Ok(ResolvedCall {
-            provider: row.provider,
-            response,
+        Ok(ResolvedKey {
+            provider,
+            provider_id: row.provider,
+            api_key,
+            model,
         })
     }
 }
@@ -188,6 +298,7 @@ impl Default for Gateway {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
     use shared::model::ChatMessage;
 
     struct FakeProvider;
@@ -268,5 +379,31 @@ mod tests {
         let resp = provider.chat(&gw.http, "sk-test", req).await.unwrap();
         assert_eq!(resp.content, "ok");
         assert_eq!(resp.model, "fake-1");
+    }
+
+    #[tokio::test]
+    async fn un_provider_sans_stream_emet_un_seul_bloc() {
+        let provider: Arc<dyn ModelProvider> = Arc::new(FakeProvider);
+        let req = ChatRequest {
+            model: "fake-1".to_string(),
+            messages: vec![ChatMessage {
+                role: "user".to_string(),
+                content: "hello".to_string(),
+            }],
+            max_tokens: 16,
+        };
+        let events: Vec<AppResult<ChatEvent>> = provider
+            .chat_stream(reqwest::Client::new(), "sk-test".to_string(), req)
+            .collect()
+            .await;
+        assert_eq!(events.len(), 2);
+        match (&events[0], &events[1]) {
+            (Ok(ChatEvent::Delta { content }), Ok(ChatEvent::Done { model, usage })) => {
+                assert_eq!(content, "ok");
+                assert_eq!(model, "fake-1");
+                assert_eq!(usage.total_tokens, 2);
+            }
+            other => panic!("unexpected chunks: {other:?}"),
+        }
     }
 }

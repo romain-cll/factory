@@ -39,8 +39,9 @@ Block 4 of the data model, already `validated` there. Done so far:
 - ✅ `channels`/`channel_members`/`messages`/`mentions` tables + REST endpoints (list/create channels, list/post messages)
 - ✅ WebSocket `/api/v1/ws?token=…`: one broadcast room per channel, `subscribe`/`unsubscribe` commands, `message_created` and `run_updated` events; mention `<@agent_id>` wakes the agent via a background run
 - ✅ Desktop "Channels" screen: channel list, live message thread (WS), composer
+- ✅ Provider streaming: `ModelProvider::chat_stream` (a stream that owns its client and key, with a non-streaming fallback), Mistral SSE behind it, coalesced `run_delta` frames in the channel room, ephemeral desktop bubble replaced by the posted message; the log gains `first_token_ms` and `streamed`
 
-Next in this block: provider streaming (SSE behind the `ModelProvider` trait) pushed into the WS room, then agent tools (the "thinking / searching" statuses). Out of scope: `memories`, approvals/guardian decisions.
+Next in this block: agent tools (the "thinking / searching" statuses). Out of scope: `memories`, approvals/guardian decisions.
 
 ## Explicitly deferred (statuses in the data model)
 

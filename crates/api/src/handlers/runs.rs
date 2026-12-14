@@ -1,24 +1,34 @@
 //! `runs` table (state), logged in `events` (category `run` + `model`) with
 //! `run_id` and `actor_agent_id`. The details (prompt, response) stay out of the log.
-//! Every status change is broadcast on the run's channel WebSocket room.
+//! Every status change is broadcast on the run's channel WebSocket room, and so
+//! is the text while it is being written: the answer streams before it exists in
+//! `messages`.
+
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{Extension, Path, State},
     Json,
 };
+use futures_util::StreamExt;
 use uuid::Uuid;
 use validator::Validate;
 
 use shared::{
     error::{AppError, AppResult, ErrorCode},
-    model,
+    model::{self, ChatEvent, ChatResponse, ChatStreamBuilder},
     types::{Agent, CreateRun, Run, RunResponse, WsEvent},
 };
 
 use crate::handlers::channels::post_agent_message;
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
+use crate::models::elapsed_ms;
 use crate::routes::AppState;
 use crate::ws;
+
+/// How long streamed text is buffered before a room push, so a fast provider
+/// does not cost one WebSocket frame per token.
+const DELTA_FLUSH: Duration = Duration::from_millis(50);
 
 #[utoipa::path(post, path = "/api/v1/agents/{id}/runs", tag = "runs", params(("id" = uuid::Uuid, Path, description = "Agent id")), request_body = shared::types::CreateRun, responses((status = 200, description = "Run launched", body = shared::types::RunResponse), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
 pub async fn create_run(
@@ -127,24 +137,14 @@ async fn execute_run(
     input: &str,
     key_id: Uuid,
 ) -> AppResult<Json<RunResponse>> {
-    let messages = model::build_agent_messages(&agent.mission, input);
-    let model_override = agent.model.clone();
-    match state
-        .gateway
-        .chat_for_key(
-            &state.pool,
-            &state.master_key,
-            tenant_id,
-            key_id,
-            model_override,
-            messages,
-        )
-        .await
-    {
+    let started = Instant::now();
+    match stream_answer(state, tenant_id, &agent, &run, input, key_id, started).await {
         Ok(call) => {
             let mut data = model::model_call_event_data(&call.response);
             data["provider"] = serde_json::json!(call.provider);
             data["secret_id"] = serde_json::json!(key_id);
+            data["streamed"] = serde_json::json!(true);
+            data["first_token_ms"] = serde_json::json!(call.first_token_ms);
             sqlx::query!(
                 r#"INSERT INTO events (tenant_id, channel_id, run_id, trace_id, actor_agent_id, category, type, data)
                    VALUES ($1, $2, $3, $4, $5, 'model', 'call', $6)"#,
@@ -208,6 +208,119 @@ async fn execute_run(
             .await?;
             Err(e)
         }
+    }
+}
+
+/// Provider, answer and time to first token of a streamed turn.
+struct StreamedCall {
+    provider: String,
+    response: ChatResponse,
+    first_token_ms: Option<u64>,
+}
+
+/// Consumes the provider stream, pushing the text into the channel room as it
+/// arrives, and returns the assembled answer. Nothing is written to `messages`
+/// here: the streaming text is ephemeral, the message is posted once complete.
+async fn stream_answer(
+    state: &AppState,
+    tenant_id: Uuid,
+    agent: &Agent,
+    run: &Run,
+    input: &str,
+    key_id: Uuid,
+    started: Instant,
+) -> AppResult<StreamedCall> {
+    let messages = model::build_agent_messages(&agent.mission, input);
+    let call = state
+        .gateway
+        .stream_for_key(
+            &state.pool,
+            &state.master_key,
+            tenant_id,
+            key_id,
+            agent.model.clone(),
+            messages,
+        )
+        .await?;
+
+    let mut sink = DeltaSink {
+        state,
+        channel_id: run.channel_id,
+        thread_root_id: run.thread_root_id,
+        run_id: run.id,
+        agent_id: agent.id,
+        buffer: String::new(),
+    };
+    let mut builder = ChatStreamBuilder::new();
+    let mut first_token_ms = None;
+    let mut flush = tokio::time::interval(DELTA_FLUSH);
+    let mut stream = call.stream;
+
+    loop {
+        tokio::select! {
+            item = stream.next() => match item {
+                None => break,
+                Some(Err(e)) => {
+                    sink.flush();
+                    return Err(e);
+                }
+                Some(Ok(event)) => {
+                    if let ChatEvent::Delta { content } = &event {
+                        if first_token_ms.is_none() {
+                            first_token_ms = Some(elapsed_ms(started));
+                        }
+                        sink.push(content);
+                    }
+                    builder.push(&event);
+                }
+            },
+            _ = flush.tick() => sink.flush(),
+        }
+    }
+    sink.flush();
+
+    Ok(StreamedCall {
+        provider: call.provider,
+        response: builder.finish(&call.model, elapsed_ms(started)),
+        first_token_ms,
+    })
+}
+
+/// Buffers the text of a streaming answer and pushes it to the channel room in
+/// batches, so a fast provider does not cost one frame per token.
+struct DeltaSink<'a> {
+    state: &'a AppState,
+    channel_id: Option<Uuid>,
+    thread_root_id: Option<Uuid>,
+    run_id: Uuid,
+    agent_id: Uuid,
+    buffer: String,
+}
+
+impl DeltaSink<'_> {
+    fn push(&mut self, content: &str) {
+        self.buffer.push_str(content);
+    }
+
+    fn flush(&mut self) {
+        if self.buffer.is_empty() {
+            return;
+        }
+        let delta = std::mem::take(&mut self.buffer);
+        let Some(channel_id) = self.channel_id else {
+            return;
+        };
+        ws::push_event(
+            &self.state.ws_hub,
+            channel_id,
+            &WsEvent::RunDelta {
+                channel_id,
+                thread_root_id: self.thread_root_id,
+                run_id: self.run_id,
+                agent_id: self.agent_id,
+                delta,
+            },
+        );
     }
 }
 

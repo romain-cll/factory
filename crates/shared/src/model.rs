@@ -75,14 +75,16 @@ impl ChatStreamBuilder {
         match event {
             ChatEvent::Delta { content } => self.content.push_str(content),
             ChatEvent::Done { model, usage } => {
-                self.model = Some(model.clone());
+                if !model.is_empty() {
+                    self.model = Some(model.clone());
+                }
                 self.usage = *usage;
             }
         }
     }
 
     /// Response of a finished stream. The model falls back to the requested one
-    /// when the provider never reported it.
+    /// when the provider never reported it (no `Done`, or a `Done` without model).
     #[must_use]
     pub fn finish(self, requested_model: &str, latency_ms: u64) -> ChatResponse {
         let model = self.model.unwrap_or_else(|| requested_model.to_string());
@@ -263,6 +265,22 @@ mod tests {
         assert_eq!(resp.model, "self-hosted-llama");
         assert_eq!(resp.total_tokens, 0);
         assert_eq!(resp.cost_eur, None, "no usage and no catalog means no cost");
+    }
+
+    #[test]
+    fn stream_builder_ignore_un_modele_vide_dans_done() {
+        let mut builder = ChatStreamBuilder::new();
+        builder.push(&ChatEvent::Done {
+            model: String::new(),
+            usage: ChatUsage {
+                prompt_tokens: 1,
+                completion_tokens: 2,
+                total_tokens: 3,
+            },
+        });
+        let resp = builder.finish("mistral-large-latest", 1);
+        assert_eq!(resp.model, "mistral-large-latest");
+        assert_eq!(resp.total_tokens, 3, "the usage still counts");
     }
 
     #[test]
