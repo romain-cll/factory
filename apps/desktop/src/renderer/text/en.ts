@@ -110,6 +110,7 @@ const en = {
   'channels.thread.title': 'Thread',
   'channels.thread.open': 'Reply in thread',
   'channels.thread.openCount': 'Open the thread ({{count}})',
+  'channels.thread.writing': 'An agent is writing in this thread',
   'channels.thread.close': 'Close the thread',
   'channels.thread.empty': 'No reply yet',
   'channels.thread.placeholder': 'Reply in the thread',

@@ -109,6 +109,7 @@ const frFR: typeof en = {
   'channels.thread.title': 'Fil',
   'channels.thread.open': 'Répondre dans le fil',
   'channels.thread.openCount': 'Ouvrir le fil ({{count}})',
+  'channels.thread.writing': 'Un agent écrit dans ce fil',
   'channels.thread.close': 'Fermer le fil',
   'channels.thread.empty': 'Aucune réponse pour le moment',
   'channels.thread.placeholder': 'Répondre dans le fil',

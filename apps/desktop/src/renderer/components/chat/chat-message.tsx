@@ -12,6 +12,7 @@ export type ChatMessageData = {
   createdAt?: string
   streaming?: boolean
   thread?: number
+  writing?: boolean
 }
 
 type Props = ChatMessageData & {
@@ -26,6 +27,7 @@ export function ChatMessage({
   createdAt,
   streaming = false,
   thread = 0,
+  writing = false,
   resolveMention,
   onOpenThread,
 }: Props) {
@@ -38,6 +40,12 @@ export function ChatMessage({
     : null
   const chunks = splitMentions(body, resolveMention, t('channels.agent'))
   const replies = thread > 0
+  const visible = replies || writing
+  const threadLabel = writing
+    ? t('channels.thread.writing')
+    : replies
+      ? t('channels.thread.openCount', { count: thread })
+      : t('channels.thread.open')
 
   return (
     <article className="group flex gap-2">
@@ -57,18 +65,14 @@ export function ChatMessage({
               variant="ghost"
               size="sm"
               className={
-                replies
+                visible
                   ? 'ml-auto shrink-0'
                   : 'ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100'
               }
               onClick={() => onOpenThread(id)}
-              aria-label={
-                replies
-                  ? t('channels.thread.openCount', { count: thread })
-                  : t('channels.thread.open')
-              }
+              aria-label={threadLabel}
             >
-              <Icon icon={ThreadIcon} size="xs" />
+              <Icon icon={ThreadIcon} size="xs" className={writing ? 'animate-pulse' : ''} />
               {replies && <span className="text-xs tabular-nums">{thread}</span>}
             </Button>
           )}

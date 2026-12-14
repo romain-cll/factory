@@ -185,8 +185,16 @@ export default function ChannelView() {
       }))
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
+  const writing = new Set(
+    Object.values(streams)
+      .map((stream) => stream.threadRootId)
+      .filter((rootId) => rootId !== null),
+  )
   const channelItems = [
-    ...(threads ?? []).map((item) => toData(item.message, item.reply_count)),
+    ...(threads ?? []).map((item) => ({
+      ...toData(item.message, item.reply_count),
+      writing: writing.has(item.message.id),
+    })),
     ...streaming(null),
   ]
   const threadItems = [
