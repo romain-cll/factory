@@ -1,3 +1,104 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { AgentDialog } from '@/components/agent-dialog'
+import { ArchiveAgentDialog } from '@/components/archive-agent-dialog'
+import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
+import { AddIcon, AgentsIcon, DeleteIcon, EditIcon } from '@/components/ui/icons'
+import { api } from '@/lib/api'
+import { useSession } from '@/lib/session'
+
+type Agent = Awaited<ReturnType<typeof api.listAgents>>[number]
+
 export default function Agents() {
-  return null
+  const { t, i18n } = useTranslation()
+  const authenticated = useSession((s) => s.authenticated)
+  const [editing, setEditing] = useState<Agent | 'new' | null>(null)
+  const [archiving, setArchiving] = useState<Agent | null>(null)
+  const { data: agents } = useQuery({
+    queryKey: ['agents'],
+    queryFn: () => api.listAgents(),
+    enabled: authenticated,
+    gcTime: 0,
+  })
+
+  const createdAt = (date: string) =>
+    new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short' }).format(new Date(date))
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-(--inset-lg)">
+      <div className="flex items-center justify-between gap-(--inset-md)">
+        <h1 className="text-base font-semibold text-foreground">{t('agents.title')}</h1>
+        <Button size="sm" onClick={() => setEditing('new')}>
+          <Icon icon={AddIcon} />
+          {t('agents.create')}
+        </Button>
+      </div>
+      {!agents || agents.length === 0 ? (
+        <p className="text-sm text-faint-foreground">{t('agents.empty')}</p>
+      ) : (
+        <ul className="flex min-h-0 flex-1 flex-col gap-(--inset-sm) overflow-y-auto">
+          {agents.map((agent) => (
+            <li
+              key={agent.id}
+              className="flex flex-col gap-(--inset-sm) rounded-lg border border-border p-(--inset-md)"
+            >
+              <div className="flex items-center gap-(--inset-sm)">
+                <Icon icon={AgentsIcon} className="text-faint-foreground" />
+                <span className="truncate text-sm font-medium text-foreground">{agent.name}</span>
+                <time
+                  dateTime={agent.created_at}
+                  className="ml-auto shrink-0 text-xs text-faint-foreground"
+                >
+                  {createdAt(agent.created_at)}
+                </time>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('agents.edit')}
+                  onClick={() => setEditing(agent)}
+                >
+                  <Icon icon={EditIcon} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('agents.archive')}
+                  onClick={() => setArchiving(agent)}
+                >
+                  <Icon icon={DeleteIcon} />
+                </Button>
+              </div>
+              {agent.mission === '' ? null : (
+                <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+                  {agent.mission}
+                </p>
+              )}
+              <dl className="flex flex-wrap gap-(--inset-md) text-xs text-faint-foreground">
+                <div className="flex gap-1">
+                  <dt>{t('agents.model')}</dt>
+                  <dd className="text-foreground">{agent.model ?? t('agents.model.auto')}</dd>
+                </div>
+                <div className="flex gap-1">
+                  <dt>{t('agents.fallback')}</dt>
+                  <dd className="text-foreground">{agent.fallback_model ?? t('agents.model.auto')}</dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing && (
+        <AgentDialog agent={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+      )}
+      {archiving && (
+        <ArchiveAgentDialog
+          id={archiving.id}
+          name={archiving.name}
+          onClose={() => setArchiving(null)}
+        />
+      )}
+    </div>
+  )
 }

@@ -99,6 +99,14 @@ export class ApiClient {
     return data
   }
 
+  private async unwrapEmpty(p: Promise<Result<unknown>>): Promise<void> {
+    const { error, response } = await p
+    if (error !== undefined || !response.ok) {
+      const env = (error ?? {}) as { error?: { code?: string; detail?: string } }
+      throw new ApiError(env.error?.code ?? 'http', env.error?.detail ?? response.statusText)
+    }
+  }
+
   health() {
     return this.unwrap(this.client.GET('/api/v1/health'))
   }
@@ -144,6 +152,18 @@ export class ApiClient {
     return this.unwrap(this.client.POST('/api/v1/channels', { body }))
   }
 
+  renameChannel(channelId: string, body: components['schemas']['RenameChannel']) {
+    return this.unwrap(
+      this.client.PATCH('/api/v1/channels/{id}', { params: { path: { id: channelId } }, body }),
+    )
+  }
+
+  deleteChannel(channelId: string) {
+    return this.unwrapEmpty(
+      this.client.DELETE('/api/v1/channels/{id}', { params: { path: { id: channelId } } }),
+    )
+  }
+
   listMessages(channelId: string) {
     return this.unwrap(this.client.GET('/api/v1/channels/{id}/messages', { params: { path: { id: channelId } } }))
   }
@@ -154,12 +174,29 @@ export class ApiClient {
     )
   }
 
-  listAgents() {
-    return this.unwrap(this.client.GET('/api/v1/agents'))
+  listAgents(params?: { q?: string; limit?: number; signal?: AbortSignal }) {
+    return this.unwrap(
+      this.client.GET('/api/v1/agents', {
+        params: { query: { q: params?.q, limit: params?.limit } },
+        signal: params?.signal,
+      }),
+    )
   }
 
   createAgent(body: components['schemas']['CreateAgent']) {
     return this.unwrap(this.client.POST('/api/v1/agents', { body }))
+  }
+
+  updateAgent(agentId: string, body: components['schemas']['UpdateAgent']) {
+    return this.unwrap(
+      this.client.PATCH('/api/v1/agents/{id}', { params: { path: { id: agentId } }, body }),
+    )
+  }
+
+  archiveAgent(agentId: string) {
+    return this.unwrapEmpty(
+      this.client.DELETE('/api/v1/agents/{id}', { params: { path: { id: agentId } } }),
+    )
   }
 
   createRun(agentId: string, body: components['schemas']['CreateRun']) {
@@ -181,7 +218,7 @@ export class ApiClient {
   }
 
   deleteSecret(id: string) {
-    return this.unwrap(this.client.DELETE('/api/v1/secrets/{id}', { params: { path: { id } } }))
+    return this.unwrapEmpty(this.client.DELETE('/api/v1/secrets/{id}', { params: { path: { id } } }))
   }
 
   listProviders() {

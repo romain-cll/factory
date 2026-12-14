@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::{
     middleware,
-    routing::{get, post},
+    routing::{get, patch, post},
     Router,
 };
 use sqlx::PgPool;
@@ -41,11 +41,15 @@ use crate::{
         handlers::workspaces::list_workspaces,
         handlers::channels::list_channels,
         handlers::channels::create_channel,
+        handlers::channels::delete_channel,
+        handlers::channels::rename_channel,
         handlers::channels::list_messages,
         handlers::channels::post_message,
         handlers::agents::list_agents,
         handlers::agents::create_agent,
         handlers::agents::get_agent,
+        handlers::agents::update_agent,
+        handlers::agents::archive_agent,
         handlers::runs::create_run,
         handlers::runs::list_runs,
         handlers::runs::get_run,
@@ -60,6 +64,7 @@ use crate::{
         shared::types::CreateWorkspace,
         shared::types::Agent,
         shared::types::CreateAgent,
+        shared::types::UpdateAgent,
         shared::types::HealthResponse,
         shared::types::RequestCode,
         shared::types::RequestCodeResponse,
@@ -142,6 +147,10 @@ pub fn router(
             get(handlers::list_channels).post(handlers::create_channel),
         )
         .route(
+            "/channels/{id}",
+            patch(handlers::rename_channel).delete(handlers::delete_channel),
+        )
+        .route(
             "/channels/{id}/messages",
             get(handlers::list_messages).post(handlers::post_message),
         )
@@ -149,7 +158,12 @@ pub fn router(
             "/agents",
             get(handlers::list_agents).post(handlers::create_agent),
         )
-        .route("/agents/{id}", get(handlers::get_agent))
+        .route(
+            "/agents/{id}",
+            get(handlers::get_agent)
+                .patch(handlers::update_agent)
+                .delete(handlers::archive_agent),
+        )
         .route("/agents/{id}/runs", post(handlers::create_run))
         .route("/runs", get(handlers::list_runs))
         .route("/runs/{id}", get(handlers::get_run))
@@ -204,6 +218,7 @@ mod tests {
         "/api/v1/auth/username-available",
         "/api/v1/workspaces",
         "/api/v1/channels",
+        "/api/v1/channels/{id}",
         "/api/v1/channels/{id}/messages",
         "/api/v1/agents",
         "/api/v1/agents/{id}",

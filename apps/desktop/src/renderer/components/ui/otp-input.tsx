@@ -24,14 +24,14 @@ export function OTPInputSeparator({
   className,
   ...props
 }: ClassNameProp<ComponentProps<typeof UiOTPInputSeparator>>) {
-  return <UiOTPInputSeparator className={cn(`text-neutral-400`, className)} {...props} />
+  return <UiOTPInputSeparator className={cn(`text-faint-foreground`, className)} {...props} />
 }
 
 export function OTPInputSlot({ className, ...props }: ClassNameProp<ComponentProps<typeof UiOTPInputSlot>>) {
   return (
     <UiOTPInputSlot
       className={cn(
-        `flex h-11 w-9 items-center justify-center rounded-lg border border-neutral-300 bg-white text-center text-sm data-filled:border-neutral-500 data-active:border-neutral-900 data-[invalid]:border-red-500`,
+        `flex h-(--control-h-xl) w-9 items-center justify-center rounded-lg border border-input bg-background text-center text-sm data-filled:border-muted-foreground data-active:border-foreground data-[invalid]:border-destructive`,
         className,
       )}
       {...props}

@@ -7,11 +7,116 @@
   --spacing: 0.25rem;
   --font-sans: 'Public Sans Variable', sans-serif;
   --font-heading: 'Inter Variable', sans-serif;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+
+  --text-2xs: 0.6875rem;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-faint-foreground: var(--faint-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-scrim: var(--scrim);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted-foreground: var(--sidebar-muted-foreground);
+  --color-sidebar-faint-foreground: var(--sidebar-faint-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --control-h-xs: 1.5rem;
+  --control-h-sm: 1.75rem;
+  --control-h-md: 2rem;
+  --control-h-xl: 2.75rem;
+
+  --inset-sm: 0.25rem;
+  --inset-md: 0.5rem;
+  --inset-lg: 1.5rem;
+  --inset-xl: 1rem;
+
+  --tree-indent: 1.375rem;
+
+  --background: oklch(100% 0 0);
+  --foreground: oklch(20.5% 0 0);
+  --popover: oklch(100% 0 0);
+  --popover-foreground: oklch(20.5% 0 0);
+  --muted: oklch(97% 0 0);
+  --muted-foreground: oklch(43.9% 0 0);
+  --faint-foreground: oklch(55.6% 0 0);
+  --border: oklch(92.2% 0 0);
+  --input: oklch(87% 0 0);
+  --ring: oklch(70.8% 0 0);
+  --scrim: oklch(0% 0 0);
+
+  --primary: oklch(20.5% 0 0);
+  --primary-foreground: oklch(98.5% 0 0);
+  --secondary: oklch(97% 0 0);
+  --secondary-foreground: oklch(20.5% 0 0);
+  --accent: oklch(97% 0 0);
+  --accent-foreground: oklch(20.5% 0 0);
+  --destructive: oklch(57.7% 0.245 27.325);
+  --destructive-foreground: oklch(100% 0 0);
+  --success: oklch(72.3% 0.219 149.579);
+  --success-foreground: oklch(100% 0 0);
+
+  --sidebar: oklch(100% 0 0);
+  --sidebar-foreground: oklch(20.5% 0 0);
+  --sidebar-muted-foreground: oklch(43.9% 0 0);
+  --sidebar-faint-foreground: oklch(55.6% 0 0);
+  --sidebar-primary: oklch(20.5% 0 0);
+  --sidebar-primary-foreground: oklch(98.5% 0 0);
+  --sidebar-border: oklch(92.2% 0 0);
+  --sidebar-ring: oklch(70.8% 0 0);
+}
+
+[data-slot='sidebar'] {
+  --background: var(--sidebar);
+  --foreground: var(--sidebar-foreground);
+  --muted-foreground: var(--sidebar-muted-foreground);
+  --faint-foreground: var(--sidebar-faint-foreground);
+  --primary: var(--sidebar-primary);
+  --primary-foreground: var(--sidebar-primary-foreground);
+  --border: var(--sidebar-border);
+  --ring: var(--sidebar-ring);
 }
 
 @layer base {
   html {
     @apply font-sans;
     font-size: 16px;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
   }
 }

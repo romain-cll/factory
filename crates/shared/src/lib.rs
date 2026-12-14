@@ -7,6 +7,7 @@ pub mod identity;
 pub mod jwt;
 pub mod license;
 pub mod model;
+pub mod search;
 pub mod types;
 
 pub use error::AppError;

@@ -3,6 +3,8 @@ import { Navigate, useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Icon } from '@/components/ui/icon'
+import { CloseIcon } from '@/components/ui/icons'
 import { Input, InputClear, InputGroup } from '@/components/ui/input'
 import { ApiError, api } from '../lib/api'
 import { translateError } from '../lib/errors'
@@ -32,10 +34,10 @@ export default function Username() {
   const rejected = availability === 'taken' || availability === 'invalid' || tooShort
   const invalid = rejected || errorCode !== null
   const tone = invalid
-    ? 'border-red-500 has-[input:focus-visible]:ring-red-500/30'
+    ? 'border-destructive has-[input:focus-visible]:ring-destructive/30'
     : availability === 'available'
-      ? 'border-green-500 has-[input:focus-visible]:ring-green-500/30'
-      : 'border-neutral-300 has-[input:focus-visible]:ring-neutral-400/40'
+      ? 'border-success has-[input:focus-visible]:ring-success/30'
+      : 'border-input has-[input:focus-visible]:ring-ring/40'
 
   useEffect(() => {
     if (!USERNAME_RE.test(value)) {
@@ -96,13 +98,13 @@ export default function Username() {
       : ''
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-(--inset-lg) text-center">
       <form className="flex flex-col gap-4" onSubmit={onSubmit}>
         <h1 className="text-xl font-semibold">{t('login.username.title')}</h1>
         <Field name="username" invalid={invalid || undefined} className="items-center">
           <FieldLabel className="self-stretch text-left">{t('login.username.label')}</FieldLabel>
           <InputGroup className={tone}>
-            <span className="text-neutral-400">@</span>
+            <span className="text-faint-foreground">@</span>
             <Input
               variant="bare"
               autoFocus
@@ -119,22 +121,12 @@ export default function Username() {
               }}
             />
             <InputClear aria-label={t('login.username.clear')}>
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-                className="size-4"
-              >
-                <path d="M18 6 6 18" />
-                <path d="m6 6 12 12" />
-              </svg>
+              <Icon icon={CloseIcon} />
             </InputClear>
           </InputGroup>
           <FieldError>{message}</FieldError>
         </Field>
-        <Button type="submit" disabled={availability !== 'available'}>
+        <Button type="submit" className="w-full" disabled={availability !== 'available'}>
           {t('login.submit.username')}
         </Button>
       </form>

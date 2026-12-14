@@ -21,12 +21,12 @@ export default function Login() {
   const authenticated = useSession((s) => s.authenticated)
   const valid = email !== '' && EMAIL_RE.test(email)
   const showError = touched && !focused && email !== '' && !valid
-  const border = showError ? 'border-red-500' : valid ? 'border-green-500' : 'border-neutral-300'
+  const border = showError ? 'border-destructive' : valid ? 'border-success' : 'border-input'
   const ring = showError
-    ? 'focus-visible:ring-red-500/30'
+    ? 'focus-visible:ring-destructive/30'
     : valid
-      ? 'focus-visible:ring-green-500/30'
-      : 'focus-visible:ring-neutral-400/40'
+      ? 'focus-visible:ring-success/30'
+      : 'focus-visible:ring-ring/40'
 
   const submit = async () => {
     try {
@@ -45,7 +45,7 @@ export default function Login() {
   if (ready && authenticated) return <Navigate to="/" />
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-6 text-center">
+    <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-4 p-(--inset-lg) text-center">
       <form className="flex flex-col gap-4" onSubmit={onSubmit}>
         <h1 className="text-xl font-semibold">{t('login.title')}</h1>
         <Field
@@ -71,7 +71,7 @@ export default function Login() {
             {showError ? t('login.email.invalid') : errorCode ? translateError(errorCode) : ''}
           </FieldError>
         </Field>
-        <Button type="submit" disabled={!valid}>
+        <Button type="submit" className="w-full" disabled={!valid}>
           {t('login.submit.code')}
         </Button>
       </form>

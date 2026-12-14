@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Icon } from '@/components/ui/icon'
+import { CheckIcon, UnfoldIcon } from '@/components/ui/icons'
 import { Listbox, ListboxItem, ListboxItemIndicator } from '@/components/ui/listbox'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { api } from '@/lib/api'
@@ -22,7 +24,7 @@ export function WorkspaceSwitcher() {
   })
   const current = workspaces?.find((workspace) => workspace.id === selectedId) ?? workspaces?.[0]
 
-  if (!current) return <div className="h-10 rounded-lg bg-neutral-100" />
+  if (!current) return <div className="h-10 rounded-lg bg-muted" />
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -31,17 +33,7 @@ export function WorkspaceSwitcher() {
           <AvatarFallback>{initial(current.name)}</AvatarFallback>
         </Avatar>
         <span className="min-w-0 flex-1 truncate font-medium">{current.name}</span>
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          aria-hidden="true"
-          className="size-4 shrink-0 text-neutral-400"
-        >
-          <path d="m7 15 5 5 5-5" />
-          <path d="m7 9 5-5 5 5" />
-        </svg>
+        <Icon icon={UnfoldIcon} className="text-faint-foreground" />
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" alignOffset={0} sideOffset={6}>
         <PopoverTitle className="sr-only">{t('app.workspaces')}</PopoverTitle>
@@ -61,16 +53,7 @@ export function WorkspaceSwitcher() {
               </Avatar>
               <span className="truncate">{workspace.name}</span>
               <ListboxItemIndicator>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  aria-hidden="true"
-                  className="size-4"
-                >
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
+                <Icon icon={CheckIcon} />
               </ListboxItemIndicator>
             </ListboxItem>
           ))}

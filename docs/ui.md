@@ -4,10 +4,10 @@ The desktop app lives in `apps/desktop` (Electron + electron-vite, React 19, pnp
 Migration history: see the dated entries in `docs/priorisation.md`.
 
 Stack: TanStack Router + TanStack Query (server state), Zustand (UI state),
-i18next (typed keys), Base UI (`@base-ui/react`, Vercel) primitives with styled
-components vendored in `src/renderer/components/ui/`.
-Spacing / radius / sizing tokens come from the theme CSS (`src/renderer/index.css`);
-colors are provisional (neutral palette) and will be reworked separately.
+i18next (typed keys), ui-sdk (`@ui-sdk/react`) behaviors with styled components
+vendored in `src/renderer/components/ui/`.
+Spacing / radius / sizing tokens come from the theme CSS (`src/renderer/index.css`,
+see Design tokens below), as do the colors: no component states one of its own.
 
 ## Rules
 
@@ -43,3 +43,84 @@ edited, actions, decision info, and the empty / loading / error states.
 screen opened, and visually verified with a screenshot and the accessibility tree: layout,
 focus ring, overlay open/close states, empty and loading states. The verified items must
 be reported in the final message.
+
+**R9 — Theme colors only.** A class list names a theme token (`bg-primary`,
+`text-muted-foreground`, `border-border`), never a palette color (`text-neutral-400`,
+`bg-white`, `border-red-500`) and never a raw literal (`bg-[#fff]`). An opacity modifier on
+a token is expected (`bg-foreground/10`, `ring-ring/40`). Enforced by ESLint
+`local/color-tokens` everywhere in `src/renderer/`, vendored components included.
+
+## Design tokens
+
+Declared once in `src/renderer/index.css`; components never restate the value.
+
+| Token | Value | Used by |
+| --- | --- | --- |
+| `rounded-sm` | 6 px | `xs` and `sm` controls: buttons, sidebar tree rows, avatars, dialog close |
+| `rounded-md` | 8 px | `md` controls: buttons, inputs, tabs, list and popover items |
+| `rounded-lg` | 10 px | surfaces that own their padding: popover triggers, skeletons, OTP slots |
+| `rounded-xl` | 12 px | popover panels |
+| `rounded-2xl` | 16 px | dialogs, the composer card |
+| `h-(--control-h-xs)` | 24 px | avatars |
+| `h-(--control-h-sm)` | 28 px | small inputs |
+| `h-(--control-h-md)` | 32 px | inputs, tabs, popover items |
+| `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
+| `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
+| `text-2xs` | 11 px | avatar initials |
+
+Radius follows the control height, never its role: a control and the surface that
+contains it never disagree. A control nested in a padded surface takes the radius that
+keeps the curves concentric (inner = outer − inset, so a `md` item inside an `xl` panel
+with a 4 px inset). The composer card is the one exception: it keeps `rounded-2xl`
+whatever it contains, because it is a large input surface rather than a control.
+
+A `Button` is sized by its padding (`sm` is `p-1`, `md` is `p-1.5` and the default), not
+by a height, so the gap around a nested control is the same on all four sides the way a
+tinted hover stacks on any surface: an icon button comes out square, a text button taller
+than an icon button of the same size. Sidebar tree rows use the same two sizes, so a row
+and the button nested in it share one inset. Inputs, tabs and popover items take a height
+token instead, so a form keeps a predictable row height.
+
+Enforced by ESLint `local/design-tokens`: a file that authors control geometry
+(`src/renderer/components/ui/`) may write numeric padding, because its size matrices are
+the only place padding is decided, but not numeric heights or radii; every other file may
+write neither padding nor radius and composes those components instead. Only `0`, `px`,
+fluid sizes (`full`, `auto`, `screen`) and arbitrary `(...)` or `[...]` values are exempt.
+
+## Color tokens
+
+Declared in the same file, on the same principle: the raw values live in `:root` and are
+mapped to Tailwind utilities in the `@theme inline` block, so a dark theme becomes one
+block of overrides instead of a sweep through the components.
+
+| Token | Value | Used by |
+| --- | --- | --- |
+| `background` | white | the content surface |
+| `foreground` | neutral-900 | default ink, titles, and the ink of every tint |
+| `muted-foreground` | neutral-600 | secondary text: message bodies, row labels, tabs |
+| `faint-foreground` | neutral-500 | tertiary text: category labels, timestamps, placeholders |
+| `popover` / `popover-foreground` | white / foreground | floating surfaces: popover, dialog, composer card |
+| `muted` | neutral-100 | skeleton blocks |
+| `border` | neutral-200 | dividers, separators, panel edges |
+| `input` | neutral-300 | control edges: inputs, OTP slots |
+| `ring` | neutral-400 | focus ring, consumed at `/40` |
+| `scrim` | black | dialog backdrop, consumed at `/25` |
+| `primary` / `primary-foreground` | neutral-900 / neutral-50 | filled button, avatar |
+| `secondary`, `accent` (+ `-foreground`) | neutral-100 / neutral-900 | reserved for a filled secondary control and a filled highlight |
+| `destructive` (+ `-foreground`) | red-600 | field errors, invalid input state |
+| `success` (+ `-foreground`) | green-500 | valid input state |
+
+The sidebar repeats those names behind a `sidebar` prefix: `sidebar`, `sidebar-foreground`,
+`sidebar-muted-foreground`, `sidebar-faint-foreground`, `sidebar-primary`,
+`sidebar-primary-foreground`, `sidebar-border`, `sidebar-ring`. The
+`<aside data-slot="sidebar">` re-points the unprefixed variables to them, so a component
+dropped in the sidebar picks up the sidebar palette with no prop and no second class
+matrix, and a panel portalled out of the sidebar falls back to the content palette.
+
+Two shades collapse into one token: neutral 400 to 700 is three levels here (500, 600,
+900), which is what a text ramp needs (tertiary, secondary, foreground) and what the 4.5:1
+contrast minimum allows.
+
+Tints stay alpha on the ink (`hover:bg-foreground/10`, `data-[current]:bg-foreground/15`,
+`hover:bg-primary/80`), never a filled `muted` or `accent`, so a control keeps its hover
+visible on any surface and stacking two of them never hides the second.

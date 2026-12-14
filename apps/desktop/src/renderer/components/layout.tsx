@@ -5,12 +5,17 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
+  SidebarNav,
   SidebarProvider,
   useSidebar,
 } from '@/components/sidebar'
+import { ChannelTree } from '@/components/channel-tree'
 import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
+import { SidebarIcon } from '@/components/ui/icons'
 import { Separator } from '@/components/ui/separator'
 import { UserMenu } from '@/components/user-menu'
+import { WorkspaceSettings } from '@/components/workspace-settings'
 import { WorkspaceSwitcher } from '@/components/workspace-switcher'
 import { useSession } from '@/lib/session'
 
@@ -32,34 +37,30 @@ function Shell() {
   const { toggle } = useSidebar()
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex h-screen overflow-hidden">
       <Sidebar>
-        <SidebarHeader>
-          <WorkspaceSwitcher />
+        <SidebarHeader className="flex items-center gap-(--inset-sm)">
+          <div className="min-w-0 flex-1">
+            <WorkspaceSwitcher />
+          </div>
+          <WorkspaceSettings />
         </SidebarHeader>
-        <SidebarContent />
+        <SidebarContent>
+          <SidebarNav />
+          <ChannelTree />
+        </SidebarContent>
         <Separator />
         <SidebarFooter>
           <UserMenu />
         </SidebarFooter>
       </Sidebar>
-      <main className="flex min-h-screen flex-1 flex-col">
-        <div className="flex justify-start p-4">
-          <Button variant="ghost" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-              className="size-4"
-            >
-              <rect x="3" y="3" width="18" height="18" rx="2" />
-              <path d="M9 3v18" />
-            </svg>
+      <main className="flex h-screen flex-1 flex-col">
+        <div className="flex items-center gap-2 p-(--inset-md)">
+          <Button variant="ghost" size="md" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
+            <Icon icon={SidebarIcon} />
           </Button>
         </div>
-        <div className="flex-1">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-(--inset-md)">
           <Outlet />
         </div>
       </main>

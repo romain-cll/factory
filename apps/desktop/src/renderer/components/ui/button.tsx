@@ -2,16 +2,29 @@ import { type ComponentProps } from 'react'
 import { Button as UiButton } from '@ui-sdk/react/button'
 import { cn } from '@/lib/utils'
 
+type ButtonVariant = 'default' | 'destructive' | 'ghost' | 'outline'
+type ButtonSize = 'sm' | 'md'
+
 type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   className?: string
-  variant?: 'default' | 'ghost'
+  variant?: ButtonVariant
+  size?: ButtonSize
 }
 
-const variants = {
-  default: `w-full rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 data-disabled:opacity-50`,
-  ghost: `inline-flex w-auto items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-neutral-600 hover:bg-neutral-100`,
+const base = `flex shrink-0 items-center justify-center gap-1.5 text-sm font-medium`
+
+const variants: Record<ButtonVariant, string> = {
+  default: `bg-primary text-primary-foreground hover:bg-primary/80 data-disabled:opacity-50`,
+  destructive: `bg-destructive text-destructive-foreground hover:bg-destructive/90 data-disabled:opacity-50`,
+  ghost: `text-foreground hover:bg-foreground/10`,
+  outline: `border border-primary bg-transparent text-foreground hover:bg-foreground/10`,
 }
 
-export function Button({ className, variant = 'default', ...props }: ButtonProps) {
-  return <UiButton className={cn(variants[variant], className)} {...props} />
+const sizes: Record<ButtonSize, string> = {
+  sm: `rounded-sm p-1`,
+  md: `rounded-sm p-1.5`,
+}
+
+export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {
+  return <UiButton className={cn(base, variants[variant], sizes[size], className)} {...props} />
 }

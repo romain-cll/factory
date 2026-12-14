@@ -8,8 +8,10 @@ pub mod runs;
 pub mod secrets;
 pub mod workspaces;
 
-pub use agents::{create_agent, get_agent, list_agents};
-pub use channels::{create_channel, list_channels, list_messages, post_message};
+pub use agents::{archive_agent, create_agent, get_agent, list_agents, update_agent};
+pub use channels::{
+    create_channel, delete_channel, list_channels, list_messages, post_message, rename_channel,
+};
 pub use health::health;
 pub use model::{call_model, list_providers};
 pub use runs::{create_run, get_run, list_runs};

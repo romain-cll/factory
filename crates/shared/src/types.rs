@@ -68,6 +68,18 @@ pub struct CreateAgent {
     pub fallback_model: Option<String>,
 }
 
+/// Mutable state of an agent: a `PATCH` replaces all of it, so a client always
+/// sends the whole form. An empty or missing model means "the provider default".
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
+pub struct UpdateAgent {
+    #[validate(length(min = 1, max = 200))]
+    pub name: String,
+    #[validate(length(max = 5000))]
+    pub mission: String,
+    pub model: Option<String>,
+    pub fallback_model: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct HealthResponse {
     pub status: String,
@@ -254,7 +266,8 @@ pub struct Channel {
     pub created_at: DateTime<Utc>,
 }
 
-/// Channel creation: `kind = category` needs no parent, `channel` needs one.
+/// Channel creation: `kind = category` needs no parent, `channel` may sit under
+/// a category or be an orphan (`parent_id = None`), `direct` needs a name.
 #[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
 pub struct CreateChannel {
     #[validate(length(min = 1, max = 20))]
@@ -264,6 +277,34 @@ pub struct CreateChannel {
     #[validate(length(max = 100))]
     pub name: Option<String>,
     pub is_private: Option<bool>,
+}
+
+impl CreateChannel {
+    /// Shape rule of the `channels` table, checked before the insert.
+    ///
+    /// # Errors
+    ///
+    /// Returns the English `detail` of the 422 when the kind is unknown, when a
+    /// category carries a parent, or when a direct channel has no name.
+    pub fn validate_shape(&self) -> Result<(), &'static str> {
+        if !matches!(self.kind.as_str(), "category" | "channel" | "direct") {
+            return Err("kind must be category, channel or direct");
+        }
+        if self.kind == "category" && self.parent_id.is_some() {
+            return Err("a category has no parent");
+        }
+        if self.kind == "direct" && self.name.is_none() {
+            return Err("a direct channel needs a name");
+        }
+        Ok(())
+    }
+}
+
+/// Rename: only the display name changes, the kind and the parent stay.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
+pub struct RenameChannel {
+    #[validate(length(min = 1, max = 100))]
+    pub name: String,
 }
 
 /// Row of the `messages` table.
@@ -327,4 +368,40 @@ pub enum WsCommand {
         #[schema(value_type = uuid::Uuid)]
         channel_id: ChannelId,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UpdateAgent;
+    use validator::Validate;
+
+    fn agent(name: &str) -> UpdateAgent {
+        UpdateAgent {
+            name: name.to_string(),
+            mission: String::new(),
+            model: None,
+            fallback_model: None,
+        }
+    }
+
+    #[test]
+    fn update_agent_requires_a_name() {
+        assert!(agent("").validate().is_err());
+        assert!(agent("bot").validate().is_ok());
+    }
+
+    #[test]
+    fn update_agent_reads_a_null_model_as_no_model() {
+        let parsed: UpdateAgent =
+            serde_json::from_str(r#"{"name":"bot","mission":"watch","model":null}"#)
+                .expect("payload");
+        assert!(parsed.model.is_none());
+        assert!(parsed.fallback_model.is_none());
+        assert_eq!(parsed.mission, "watch");
+    }
+
+    #[test]
+    fn update_agent_rejects_an_over_long_name() {
+        assert!(agent(&"x".repeat(201)).validate().is_err());
+    }
 }
