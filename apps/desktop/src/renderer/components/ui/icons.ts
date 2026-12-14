@@ -20,4 +20,5 @@ export { default as SettingsIcon } from '@hugeicons/core-free-icons/Settings02Ic
 export { default as SidebarIcon } from '@hugeicons/core-free-icons/SidebarLeftIcon'
 export { default as SortAscIcon } from '@hugeicons/core-free-icons/ArrowUp01Icon'
 export { default as SortDescIcon } from '@hugeicons/core-free-icons/ArrowDown01Icon'
+export { default as ThreadIcon } from '@hugeicons/core-free-icons/MessageCircleReplyIcon'
 export { default as UnfoldIcon } from '@hugeicons/core-free-icons/UnfoldMoreIcon'

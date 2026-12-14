@@ -24,6 +24,7 @@ import { api } from '@/lib/api'
 type Props = {
   pending: boolean
   onSend: (body: string) => void
+  placeholder?: string
 }
 
 const MENTION_LIMIT = 5
@@ -31,8 +32,9 @@ const MENTION_LIMIT = 5
 const toBody = (value: TokenInputValue): string =>
   value.map((part) => (typeof part === 'string' ? part : `<@${part.value}>`)).join('')
 
-export function Composer({ pending, onSend }: Props) {
+export function Composer({ pending, onSend, placeholder }: Props) {
   const { t } = useTranslation()
+  const hint = placeholder ?? t('channels.placeholder')
   const [draft, setDraft] = useState<TokenInputValue>([])
   const [controller] = useState(createTokenInputController)
   const body = toBody(draft).trim()
@@ -75,8 +77,8 @@ export function Composer({ pending, onSend }: Props) {
         renderToken={(token) => <TokenInputToken>@{token.label}</TokenInputToken>}
       >
         <TokenInputEditor
-          placeholder={t('channels.placeholder')}
-          aria-label={t('channels.placeholder')}
+          placeholder={hint}
+          aria-label={hint}
           onKeyDown={handleKeyDown}
         />
         <TriggerMenu triggers={[{ char: '@', items: searchAgents, maxVisible: MENTION_LIMIT }]}>
