@@ -3,7 +3,13 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
 import { AddIcon, SendIcon } from '@/components/ui/icons'
-import { createTokenInputController, TokenInput, TokenInputEditor, type TokenInputValue } from '@/components/ui/token-input'
+import {
+  createTokenInputController,
+  TokenInput,
+  TokenInputEditor,
+  TokenInputToken,
+  type TokenInputValue,
+} from '@/components/ui/token-input'
 import {
   type TriggerMenuDataItem,
   TriggerMenu,
@@ -61,7 +67,13 @@ export function Composer({ pending, onSend }: Props) {
       onSubmit={handleSubmit}
       className="mx-auto w-full max-w-3xl rounded-2xl border border-border bg-popover p-(--inset-xl) shadow-sm"
     >
-      <TokenInput value={draft} onValueChange={setDraft} onSubmit={send} controller={controller}>
+      <TokenInput
+        value={draft}
+        onValueChange={setDraft}
+        onSubmit={send}
+        controller={controller}
+        renderToken={(token) => <TokenInputToken>@{token.label}</TokenInputToken>}
+      >
         <TokenInputEditor
           placeholder={t('channels.placeholder')}
           aria-label={t('channels.placeholder')}
