@@ -340,6 +340,33 @@ pub struct CreateMessage {
     pub thread_root_id: Option<Uuid>,
 }
 
+/// Row of the `events` table: the workspace log, one row per business fact
+/// (model call, run, message, secret). `data` is free-form, scoped to the
+/// category, and never holds a prompt, a response or a secret.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct Event {
+    #[schema(value_type = uuid::Uuid)]
+    pub id: Uuid,
+    #[schema(value_type = uuid::Uuid)]
+    pub tenant_id: TenantId,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub channel_id: Option<ChannelId>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub trace_id: Option<Uuid>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub run_id: Option<RunId>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub actor_account_id: Option<AccountId>,
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub actor_agent_id: Option<AgentId>,
+    pub category: String,
+    /// Type inside the category: `call`, `run`, `message`, …
+    #[serde(rename = "type")]
+    pub event_type: String,
+    pub data: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+}
+
 /// WebSocket event pushed to channel subscribers.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]

@@ -209,6 +209,16 @@ export class ApiClient {
     return this.unwrap(this.client.GET('/api/v1/runs'))
   }
 
+  listEvents(params?: { category?: string; limit?: number; offset?: number }) {
+    return this.unwrap(
+      this.client.GET('/api/v1/events', {
+        params: {
+          query: { category: params?.category, limit: params?.limit, offset: params?.offset },
+        },
+      }),
+    )
+  }
+
   listSecrets() {
     return this.unwrap(this.client.GET('/api/v1/secrets'))
   }

@@ -51,6 +51,7 @@ use crate::{
         handlers::agents::update_agent,
         handlers::agents::archive_agent,
         handlers::runs::create_run,
+        handlers::events::list_events,
         handlers::runs::list_runs,
         handlers::runs::get_run,
         handlers::secrets::list_secrets,
@@ -78,6 +79,7 @@ use crate::{
         shared::types::ProviderInfo,
         shared::types::CreateRun,
         shared::types::Run,
+        shared::types::Event,
         shared::types::RunResponse,
         shared::types::Channel,
         shared::types::CreateChannel,
@@ -165,6 +167,7 @@ pub fn router(
                 .delete(handlers::archive_agent),
         )
         .route("/agents/{id}/runs", post(handlers::create_run))
+        .route("/events", get(handlers::list_events))
         .route("/runs", get(handlers::list_runs))
         .route("/runs/{id}", get(handlers::get_run))
         .route(
