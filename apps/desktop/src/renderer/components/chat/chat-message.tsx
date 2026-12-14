@@ -77,7 +77,7 @@ export function ChatMessage({
             </Button>
           )}
         </div>
-        <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+        <p className="text-sm break-words whitespace-pre-wrap text-foreground">
           {chunks.map((chunk) =>
             chunk.mention ? (
               <span

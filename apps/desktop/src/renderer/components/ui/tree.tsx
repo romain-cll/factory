@@ -22,8 +22,8 @@ const labelSizes: Record<LabelSize, string> = {
 }
 
 const labelVariants: Record<LabelVariant, string> = {
-  item: `gap-1 text-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground data-[current]:bg-foreground/20 data-[current]:font-medium data-[current]:text-foreground data-[current]:hover:bg-foreground/30`,
-  section: `group/section gap-1 text-xs leading-4 text-faint-foreground hover:bg-foreground/10 hover:text-foreground`,
+  item: `gap-1 text-sm text-foreground hover:bg-foreground/10 data-[current]:bg-foreground/20 data-[current]:font-medium data-[current]:hover:bg-foreground/30`,
+  section: `group/section gap-1 text-xs leading-4 text-foreground hover:bg-foreground/10`,
 }
 
 const groupVariants: Record<GroupVariant, string> = {
