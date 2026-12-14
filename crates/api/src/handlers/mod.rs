@@ -2,6 +2,7 @@
 
 pub mod agents;
 pub mod channels;
+pub mod events;
 pub mod health;
 pub mod model;
 pub mod runs;
@@ -12,6 +13,7 @@ pub use agents::{archive_agent, create_agent, get_agent, list_agents, update_age
 pub use channels::{
     create_channel, delete_channel, list_channels, list_messages, post_message, rename_channel,
 };
+pub use events::list_events;
 pub use health::health;
 pub use model::{call_model, list_providers};
 pub use runs::{create_run, get_run, list_runs};
