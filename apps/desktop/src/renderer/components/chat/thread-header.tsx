@@ -11,7 +11,7 @@ export function ThreadHeader({ onClose }: Props) {
   const { t } = useTranslation()
 
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 py-(--inset-sm)">
+    <div className="flex shrink-0 items-center justify-between gap-2 px-(--inset-md) py-(--inset-sm)">
       <span className="truncate text-sm font-medium text-foreground">
         {t('channels.thread.title')}
       </span>

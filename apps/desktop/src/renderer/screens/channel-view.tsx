@@ -209,7 +209,7 @@ export default function ChannelView() {
     navigate({ to: '/channels/$channelId', params: { channelId }, search: {} })
 
   return (
-    <div className="flex min-h-0 flex-1 gap-(--inset-md)">
+    <div className="flex min-h-0 flex-1">
       <ChatView
         items={channelItems}
         empty={
