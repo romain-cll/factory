@@ -6,6 +6,7 @@ import type { ChatMessageData } from '@/components/chat/chat-message'
 import { ChatView } from '@/components/chat/chat-view'
 import { Composer } from '@/components/chat/composer'
 import { ThreadPanel } from '@/components/chat/thread-panel'
+import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { WsClient } from '@/lib/ws'
@@ -208,37 +209,38 @@ export default function ChannelView() {
     navigate({ to: '/channels/$channelId', params: { channelId }, search: {} })
 
   return (
-    <div className="flex min-h-0 flex-1 gap-2">
-      <div className="flex min-h-0 flex-1 flex-col gap-2">
-        <ChatView
-          items={channelItems}
-          empty={
-            <>
-              <p className="text-base font-medium text-foreground">
-                {t('channels.welcome', { channel: channelName })}
-              </p>
-              <p className="text-sm text-muted-foreground">{t('channels.empty')}</p>
-            </>
-          }
-          composer={<Composer pending={posting} onSend={(body) => post(body)} />}
-          resolveMention={mentionName}
-          onOpenThread={openThread}
-        />
-      </div>
+    <div className="flex min-h-0 flex-1 gap-(--inset-md)">
+      <ChatView
+        items={channelItems}
+        empty={
+          <>
+            <p className="text-base font-medium text-foreground">
+              {t('channels.welcome', { channel: channelName })}
+            </p>
+            <p className="text-sm text-muted-foreground">{t('channels.empty')}</p>
+          </>
+        }
+        composer={<Composer pending={posting} onSend={(body) => post(body)} />}
+        resolveMention={mentionName}
+        onOpenThread={openThread}
+      />
       {threadId && thread && (
-        <ThreadPanel
-          root={toData(thread.thread.message, thread.thread.reply_count)}
-          items={threadItems}
-          composer={
-            <Composer
-              pending={replying}
-              onSend={(body) => reply(body)}
-              placeholder={t('channels.thread.placeholder')}
-            />
-          }
-          resolveMention={mentionName}
-          onClose={closeThread}
-        />
+        <>
+          <Separator orientation="vertical" />
+          <ThreadPanel
+            root={toData(thread.thread.message, thread.thread.reply_count)}
+            items={threadItems}
+            composer={
+              <Composer
+                pending={replying}
+                onSend={(body) => reply(body)}
+                placeholder={t('channels.thread.placeholder')}
+              />
+            }
+            resolveMention={mentionName}
+            onClose={closeThread}
+          />
+        </>
       )}
     </div>
   )
