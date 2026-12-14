@@ -39,6 +39,71 @@ pub struct ChatRequest {
     pub max_tokens: u32,
 }
 
+/// Usage of a streamed turn, known when the provider closes the stream.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, ToSchema)]
+pub struct ChatUsage {
+    pub prompt_tokens: u32,
+    pub completion_tokens: u32,
+    pub total_tokens: u32,
+}
+
+/// One chunk of a streamed chat turn: text deltas, then a single `Done`.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChatEvent {
+    Delta { content: String },
+    Done { model: String, usage: ChatUsage },
+}
+
+/// Assembles the chunks of a streamed turn into the same `ChatResponse` a
+/// blocking call returns, so the log, the cost and the posted message stay
+/// identical whichever transport the provider uses.
+#[derive(Debug, Default)]
+pub struct ChatStreamBuilder {
+    content: String,
+    model: Option<String>,
+    usage: ChatUsage,
+}
+
+impl ChatStreamBuilder {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, event: &ChatEvent) {
+        match event {
+            ChatEvent::Delta { content } => self.content.push_str(content),
+            ChatEvent::Done { model, usage } => {
+                if !model.is_empty() {
+                    self.model = Some(model.clone());
+                }
+                self.usage = *usage;
+            }
+        }
+    }
+
+    /// Response of a finished stream. The model falls back to the requested one
+    /// when the provider never reported it (no `Done`, or a `Done` without model).
+    #[must_use]
+    pub fn finish(self, requested_model: &str, latency_ms: u64) -> ChatResponse {
+        let model = self.model.unwrap_or_else(|| requested_model.to_string());
+        ChatResponse {
+            cost_eur: cost_eur(
+                &model,
+                self.usage.prompt_tokens,
+                self.usage.completion_tokens,
+            ),
+            model,
+            content: self.content,
+            prompt_tokens: self.usage.prompt_tokens,
+            completion_tokens: self.usage.completion_tokens,
+            total_tokens: self.usage.total_tokens,
+            latency_ms,
+        }
+    }
+}
+
 /// Neutral response from a chat provider. `cost_eur` is never displayed in the `UI`
 /// (indicative pricing): it is used only for the `events` log and for future
 /// per-key circuit breakers.
@@ -156,6 +221,81 @@ mod tests {
         let messages = build_agent_messages("   ", "hi");
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].role, "user");
+    }
+
+    #[test]
+    fn stream_builder_concatene_les_deltas_et_garde_l_usage_final() {
+        let mut builder = ChatStreamBuilder::new();
+        builder.push(&ChatEvent::Delta {
+            content: "bon".to_string(),
+        });
+        builder.push(&ChatEvent::Delta {
+            content: "jour".to_string(),
+        });
+        builder.push(&ChatEvent::Delta {
+            content: " toi".to_string(),
+        });
+        builder.push(&ChatEvent::Done {
+            model: "mistral-small-latest".to_string(),
+            usage: ChatUsage {
+                prompt_tokens: 10,
+                completion_tokens: 3,
+                total_tokens: 13,
+            },
+        });
+        let resp = builder.finish("mistral-large-latest", 120);
+        assert_eq!(resp.content, "bonjour toi");
+        assert_eq!(resp.model, "mistral-small-latest");
+        assert_eq!(resp.total_tokens, 13);
+        assert_eq!(resp.latency_ms, 120);
+        assert_eq!(
+            resp.cost_eur,
+            cost_eur("mistral-small-latest", 10, 3),
+            "the cost follows the model reported by the provider"
+        );
+    }
+
+    #[test]
+    fn stream_builder_retombe_sur_le_modele_demande() {
+        let mut builder = ChatStreamBuilder::new();
+        builder.push(&ChatEvent::Delta {
+            content: "hi".to_string(),
+        });
+        let resp = builder.finish("self-hosted-llama", 5);
+        assert_eq!(resp.model, "self-hosted-llama");
+        assert_eq!(resp.total_tokens, 0);
+        assert_eq!(resp.cost_eur, None, "no usage and no catalog means no cost");
+    }
+
+    #[test]
+    fn stream_builder_ignore_un_modele_vide_dans_done() {
+        let mut builder = ChatStreamBuilder::new();
+        builder.push(&ChatEvent::Done {
+            model: String::new(),
+            usage: ChatUsage {
+                prompt_tokens: 1,
+                completion_tokens: 2,
+                total_tokens: 3,
+            },
+        });
+        let resp = builder.finish("mistral-large-latest", 1);
+        assert_eq!(resp.model, "mistral-large-latest");
+        assert_eq!(resp.total_tokens, 3, "the usage still counts");
+    }
+
+    #[test]
+    fn chat_event_serialise_en_tag_snake_case() {
+        let delta = serde_json::to_string(&ChatEvent::Delta {
+            content: "a".to_string(),
+        })
+        .unwrap();
+        assert_eq!(delta, r#"{"type":"delta","content":"a"}"#);
+        let done = serde_json::to_string(&ChatEvent::Done {
+            model: "m".to_string(),
+            usage: ChatUsage::default(),
+        })
+        .unwrap();
+        assert!(done.starts_with(r#"{"type":"done","model":"m""#));
     }
 
     #[test]

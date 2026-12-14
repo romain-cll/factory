@@ -381,6 +381,19 @@ pub enum WsEvent {
         channel_id: ChannelId,
         run: Run,
     },
+    /// Text an agent is writing right now. Ephemeral: the finished answer only
+    /// ever reaches the client as a `MessageCreated` on the same `run_id`.
+    RunDelta {
+        #[schema(value_type = uuid::Uuid)]
+        channel_id: ChannelId,
+        #[schema(value_type = Option<uuid::Uuid>)]
+        thread_root_id: Option<Uuid>,
+        #[schema(value_type = uuid::Uuid)]
+        run_id: RunId,
+        #[schema(value_type = uuid::Uuid)]
+        agent_id: AgentId,
+        delta: String,
+    },
 }
 
 /// WebSocket client -> server frame.

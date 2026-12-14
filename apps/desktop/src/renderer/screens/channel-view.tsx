@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +9,7 @@ import { useSession } from '@/lib/session'
 import { WsClient } from '@/lib/ws'
 
 type Message = Awaited<ReturnType<typeof api.listMessages>>[number]
+type Stream = { agentId: string; text: string }
 
 export default function ChannelView() {
   const { t } = useTranslation()
@@ -17,6 +18,7 @@ export default function ChannelView() {
   const queryClient = useQueryClient()
   const scroller = useRef<HTMLDivElement | null>(null)
   const queryKey = ['messages', channelId]
+  const [streams, setStreams] = useState<Record<string, Stream>>({})
 
   const { data: channels } = useQuery({
     queryKey: ['channels'],
@@ -54,12 +56,37 @@ export default function ChannelView() {
 
   useEffect(() => {
     if (!authenticated) return
+    setStreams({})
+    const drop = (runId: string) =>
+      setStreams((current) => {
+        if (!(runId in current)) return current
+        const next = { ...current }
+        delete next[runId]
+        return next
+      })
     const client = new WsClient(
       () => api.wsUrl(),
       (event) => {
+        if (event.type === 'run_delta') {
+          if (event.channel_id !== channelId || event.thread_root_id !== null) return
+          setStreams((current) => ({
+            ...current,
+            [event.run_id]: {
+              agentId: event.agent_id,
+              text: (current[event.run_id]?.text ?? '') + event.delta,
+            },
+          }))
+          return
+        }
+        if (event.type === 'run_updated') {
+          if (event.channel_id !== channelId) return
+          if (event.run.status === 'failed' || event.run.status === 'cancelled') drop(event.run.id)
+          return
+        }
         if (event.type !== 'message_created' || event.channel_id !== channelId) return
         const incoming = event.message
         if (incoming.thread_root_id !== null) return
+        if (incoming.run_id) drop(incoming.run_id)
         queryClient.setQueryData<Message[]>(queryKey, (current) =>
           current ? [...current.filter((item) => item.id !== incoming.id), incoming] : [incoming],
         )
@@ -72,17 +99,19 @@ export default function ChannelView() {
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
   const count = messages?.length ?? 0
+  const ongoing = Object.entries(streams)
+  const streamed = ongoing.reduce((total, [, stream]) => total + stream.text.length, 0)
 
   useEffect(() => {
     const element = scroller.current
     if (element) element.scrollTop = element.scrollHeight
-  }, [count])
+  }, [count, streamed])
+
+  const agentName = (id: string) => agents?.find((agent) => agent.id === id)?.name ?? t('channels.agent')
+  const mentionName = (id: string) => agents?.find((agent) => agent.id === id)?.name ?? null
 
   const author = (message: Message) => {
-    if (message.actor_agent_id) {
-      const agent = agents?.find((item) => item.id === message.actor_agent_id)
-      return agent?.name ?? t('channels.agent')
-    }
+    if (message.actor_agent_id) return agentName(message.actor_agent_id)
     if (message.actor_account_id && message.actor_account_id === account?.id) return t('channels.human')
     return t('channels.member')
   }
@@ -105,7 +134,16 @@ export default function ChannelView() {
                 body={message.body}
                 author={author(message)}
                 createdAt={message.created_at}
-                resolveMention={(id) => agents?.find((agent) => agent.id === id)?.name ?? null}
+                resolveMention={mentionName}
+              />
+            ))}
+            {ongoing.map(([runId, stream]) => (
+              <ThreadMessage
+                key={runId}
+                body={stream.text}
+                author={agentName(stream.agentId)}
+                streaming
+                resolveMention={mentionName}
               />
             ))}
           </div>
