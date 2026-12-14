@@ -340,6 +340,23 @@ pub struct CreateMessage {
     pub thread_root_id: Option<Uuid>,
 }
 
+/// What a channel shows: a root message and the number of replies in its
+/// thread. The replies themselves live in [`ThreadDetail`], they never reach
+/// the channel list.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ThreadRoot {
+    pub message: Message,
+    pub reply_count: i64,
+}
+
+/// One thread: its root message and the flat list of its replies (threads are
+/// flat, a reply is never a root).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ThreadDetail {
+    pub thread: ThreadRoot,
+    pub replies: Vec<Message>,
+}
+
 /// Row of the `events` table: the workspace log, one row per business fact
 /// (model call, run, message, secret). `data` is free-form, scoped to the
 /// category, and never holds a prompt, a response or a secret.
