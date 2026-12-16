@@ -132,11 +132,6 @@ export default function ChannelView() {
     onSuccess: upsertSession,
   })
 
-  const { mutate: removeInput } = useMutation({
-    mutationFn: (inputId: string) => api.deleteSessionInput(sessionId ?? '', inputId),
-    onSuccess: upsertSession,
-  })
-
   useEffect(() => {
     if (!authenticated) return
     setStreams({})
@@ -315,7 +310,6 @@ export default function ChannelView() {
             onSend={(text) => note(text)}
             onAnswer={(text) => answer(text)}
             onStop={() => stop()}
-            onRemoveInput={(inputId) => removeInput(inputId)}
             onClose={closeSession}
           />
         </>

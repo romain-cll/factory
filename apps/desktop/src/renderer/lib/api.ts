@@ -219,14 +219,6 @@ export class ApiClient {
     )
   }
 
-  deleteSessionInput(sessionId: string, inputId: string) {
-    return this.unwrap(
-      this.client.DELETE('/api/v1/sessions/{id}/inputs/{input_id}', {
-        params: { path: { id: sessionId, input_id: inputId } },
-      }),
-    )
-  }
-
   postSessionAnswer(sessionId: string, body: components['schemas']['CreateSessionInput']) {
     return this.unwrap(
       this.client.POST('/api/v1/sessions/{id}/answers', { params: { path: { id: sessionId } }, body }),

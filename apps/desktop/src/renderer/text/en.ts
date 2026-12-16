@@ -137,7 +137,6 @@ const en = {
   'session.question.placeholder': 'Your answer',
   'session.question.answer': 'Answer',
   'session.queue.title': 'Waiting to be read',
-  'session.queue.remove': 'Take this message back',
   'agents.title': 'Agents',
   'agents.name': 'Name',
   'agents.mission': 'Mission',

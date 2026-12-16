@@ -30,7 +30,6 @@ type Props = {
   onSend: (text: string) => void
   onAnswer: (text: string) => void
   onStop: () => void
-  onRemoveInput: (id: string) => void
   onClose: () => void
 }
 
@@ -44,7 +43,6 @@ export function SessionPanel({
   onSend,
   onAnswer,
   onStop,
-  onRemoveInput,
   onClose,
 }: Props) {
   const { t } = useTranslation()
@@ -131,7 +129,7 @@ export function SessionPanel({
           {question && <QuestionCard call={question} pending={answering} onAnswer={onAnswer} />}
         </div>
       </div>
-      <PendingInputs entries={session.pending_inputs.entries} onRemove={onRemoveInput} />
+      <PendingInputs entries={session.pending_inputs.entries} />
       <Composer pending={sending} onSend={onSend} placeholder={t('session.placeholder')} />
     </section>
   )

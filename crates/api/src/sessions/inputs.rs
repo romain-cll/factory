@@ -1,6 +1,7 @@
-//! Taking one queued input back out. A person writes in the session while it
-//! works, and a message sent by mistake must be removable until it has been
-//! read: the same row lock the drain takes decides which of the two wins.
+//! Taking one queued input back out. No button removes a message: editing one
+//! written in the session removes it here, then posts the new text, so the
+//! session only ever reads the version the person settled on. The same row lock
+//! the drain takes decides which of the two wins - the edit or the turn.
 
 use sqlx::types::Json;
 use uuid::Uuid;

@@ -136,7 +136,6 @@ const frFR: typeof en = {
   'session.question.placeholder': 'Votre réponse',
   'session.question.answer': 'Répondre',
   'session.queue.title': 'En attente de lecture',
-  'session.queue.remove': 'Retirer ce message',
   'channels.agent': 'Agent',
   'channels.human': 'Vous',
   'agents.title': 'Agents',
