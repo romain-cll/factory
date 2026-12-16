@@ -1,16 +1,36 @@
 import { useTranslation } from 'react-i18next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
+import { ThreadIcon } from '@/components/ui/icons'
 import { splitMentions } from '@/lib/mentions'
 
-type Props = {
+export type ChatMessageData = {
+  id: string
   body: string
   author: string
   createdAt?: string
   streaming?: boolean
-  resolveMention: (id: string) => string | null
+  thread?: number
+  writing?: boolean
 }
 
-export function ThreadMessage({ body, author, createdAt, streaming = false, resolveMention }: Props) {
+type Props = ChatMessageData & {
+  resolveMention: (id: string) => string | null
+  onOpenThread?: (id: string) => void
+}
+
+export function ChatMessage({
+  id,
+  body,
+  author,
+  createdAt,
+  streaming = false,
+  thread = 0,
+  writing = false,
+  resolveMention,
+  onOpenThread,
+}: Props) {
   const { t, i18n } = useTranslation()
   const when = createdAt
     ? new Intl.DateTimeFormat(i18n.language, {
@@ -19,9 +39,16 @@ export function ThreadMessage({ body, author, createdAt, streaming = false, reso
       }).format(new Date(createdAt))
     : null
   const chunks = splitMentions(body, resolveMention, t('channels.agent'))
+  const replies = thread > 0
+  const visible = replies || writing
+  const threadLabel = writing
+    ? t('channels.thread.writing')
+    : replies
+      ? t('channels.thread.openCount', { count: thread })
+      : t('channels.thread.open')
 
   return (
-    <article className="flex gap-2">
+    <article className="group flex gap-2 p-(--inset-md) hover:bg-foreground/10">
       <Avatar>
         <AvatarFallback>{author.trim().charAt(0).toUpperCase()}</AvatarFallback>
       </Avatar>
@@ -33,8 +60,24 @@ export function ThreadMessage({ body, author, createdAt, streaming = false, reso
               {when}
             </time>
           )}
+          {onOpenThread && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={
+                visible
+                  ? 'ml-auto shrink-0'
+                  : 'ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100'
+              }
+              onClick={() => onOpenThread(id)}
+              aria-label={threadLabel}
+            >
+              <Icon icon={ThreadIcon} size="xs" className={writing ? 'animate-pulse' : ''} />
+              {replies && <span className="text-xs tabular-nums">{thread}</span>}
+            </Button>
+          )}
         </div>
-        <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+        <p className="text-sm break-words whitespace-pre-wrap text-foreground">
           {chunks.map((chunk) =>
             chunk.mention ? (
               <span

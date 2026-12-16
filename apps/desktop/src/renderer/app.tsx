@@ -37,6 +37,9 @@ const channelsRoute = createRoute({
 const channelRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '/channels/$channelId',
+  validateSearch: (search: Record<string, unknown>): { thread?: string } => ({
+    thread: typeof search.thread === 'string' ? search.thread : undefined,
+  }),
   component: ChannelView,
 })
 const agentsRoute = createRoute({ getParentRoute: () => appRoute, path: '/agents', component: Agents })

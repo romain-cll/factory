@@ -11,7 +11,8 @@ pub mod workspaces;
 
 pub use agents::{archive_agent, create_agent, get_agent, list_agents, update_agent};
 pub use channels::{
-    create_channel, delete_channel, list_channels, list_messages, post_message, rename_channel,
+    create_channel, delete_channel, get_thread, list_channels, list_messages, post_message,
+    rename_channel,
 };
 pub use events::list_events;
 pub use health::health;

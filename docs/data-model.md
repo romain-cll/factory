@@ -4,11 +4,13 @@ Beta data model, built block by block with Romain. Postgres, `tenant_id` on ever
 
 Legend: **validated** · *in discussion* · after beta
 
+Vocabulary, to keep discussions unambiguous: a **thread** is a flat timeline of messages inside a channel; a **session** is one agent's working context in that thread, and it is what the provider reads; an **execution** is one wake-up of a session, and it has no row of its own.
+
 ## Progress
 
 1. **Foundation**: accounts, workspaces, categories and channels done
 2. **Agents, workflows, steps** done
-3. **Triggers and runs** done
+3. **Triggers and sessions** done (the `runs` table became `agent_sessions` on December 14th)
 4. **Messaging (channels, threads, mentions), published state, memory** done
 5. **Cascading settings, circuit breakers, approvals** done
 6. **Providers, models, secrets** done
@@ -23,9 +25,38 @@ Discord-style model, validated by Romain. This redesign replaces everything abou
 - validated Database integrity: `parent_id` only points to a `category` (composite foreign key on `(tenant_id, parent_id, 'category')`); a category has no parent (CHECK); it never has messages. Later, other kinds are added by widening the CHECK on `kind` (e.g. `voice`).
 - validated **Agents are created at workspace level**, outside categories, like a bot. Each has a direct conversation with you. You add it to the channels you want, including across several categories. End of "one agent = one group".
 - validated **Access goes through the channel** (`channel_members`). A public channel inherits its category's members plus its own; a private channel (`is_private`) accepts only its listed members. An agent reads only the channels it is a member of, its direct conversations, and its memory.
-- validated **Removed**: `group_id` everywhere, group-based RLS, `visibility`, `group_access_grants`, `permissions.accepted_senders` and the "strict rules between groups". Content tables carry `channel_id` when they have one (`messages`, `mentions`, `runs`, `memories`, `events`).
+- validated **Removed**: `group_id` everywhere, group-based RLS, `visibility`, `group_access_grants`, `permissions.accepted_senders` and the "strict rules between groups". Content tables carry `channel_id` when they have one (`messages`, `mentions`, `agent_sessions`, `memories`, `events`).
 - validated **Action security lives in the tools.** An agent can only do what its tools allow; calling another agent is a tool, and that is where controls will be added (e.g. a "sensitive" flag on a channel, after beta). We keep quarantine, the guardian, provenance and invisible secrets. DB safety net: the Postgres role of agents has no right to write to `settings` or `secrets`.
 - accepted risk An agent that is a member of both a private and a public channel can pass info from one to the other (like Slack, Discord, OpenBot). If that becomes a problem: "sensitive" flag later.
+
+## December 14th redesign · thread cockpit, agent sessions, tools
+
+Validated by Romain on December 14th. Replaces the old idea that a thread itself is the provider conversation, and the old approval-as-a-message.
+
+- validated **A thread is a cockpit, never a provider conversation.** Humans and agents publish in the same flat timeline (`messages`), and that timeline is sent to no model. What goes to the provider is the agent's session.
+- validated **One session per agent per thread** (`agent_sessions`, `UNIQUE (tenant_id, thread_root_id, agent_id)` while active): the schema makes a second one impossible. A session outlives its executions — every wake-up in that thread appends to the same one, so the agent keeps its reasoning, its tool results and its questions.
+- validated **Sub-sessions go one level deep**: a session may carry a `parent_session_id`, a sub-session may not. Enforced where a session is created, plus a test — a CHECK cannot see a grandparent. Deeper work means a new session in the thread, not a deeper tree.
+- validated **`agent_sessions.channel_id` is kept even though the thread already carries it**: RLS filters a row without a join, and the per-channel listing is the hot query. A composite foreign key on `(tenant_id, channel_id, thread_root_id)` makes the duplication impossible to drift.
+- validated **The session transcript is the provider conversation**, one append-only `jsonb` document (`agent_sessions.transcript`) in a provider-neutral shape, projected per provider at call time. Entries are frozen once written: never updated, never reordered. The same transcript at every turn is what keeps the provider's prefix cache valid.
+- validated **The thread feeds the session; the session only writes the thread to answer.** A message that mentions the agent appends to its session; if an execution is in flight it is queued and delivered after the current tool result, so piloting never interrupts a tool call half applied. Only the final answer of an execution is published back in the thread.
+- validated **An agent reads the thread through a tool** (`read_thread()`, capped in characters), never as implicit context: a thread is long, multiuser and noisy, and the session decides what it needs.
+- validated **The user can open and pilot a session** from the thread, like a Claude Code session: read its tool calls and its reasoning, write into it to correct or add information.
+- validated **Tool calls, results and reasoning live in the session, not in `messages`.** A tool result is a provider input, not a conversation contribution, and it is not displayed to the channel by default. We store it whole and send it whole: capping belongs to the tool, never to the projection. One global setting caps every tool (`limits.tool_output_chars`), per-tool overrides later; a tool that must return more pages it. Claude Code truncates its Bash output at 30k characters, middle-truncated (head and tail kept) and raiseable to 150k.
+- validated **Statuses are the ones a human acts on**, not the machine ones: `running` (working, a tool included), `waiting_user` (it needs an answer), `failed`, `done`. Without a read state there is nothing else to show. A session waiting on a tool stays `running`; a client tool nobody answers times out into `failed`.
+- validated **An approval is a pending tool call**, not a message: `messages.kind` loses `approval_request` and `approval_response`. Answering resolves the call, exactly like a question or a command result.
+- validated **Tools are declared in code, and the list is not frozen by the backend**: a registry (location `server` or `client`, JSON schema, risk flags) that also takes at runtime the tools an MCP server exposes, flattened as `mcp__<server>__<tool>` like Claude Code.
+- validated **The guardian judges the call, not the tool**: `ls` and `rm -rf` are the same tool, so the decision reads the arguments; the static flags (irreversible, paid, outbound, speaks in your name) are a first filter, not the decision.
+- validated **A tool error is a result**, handed back to the model so it can adapt; only an infrastructure failure kills the execution.
+- validated **Nothing is dropped on the way to the provider.** A session lives as long as its thread, so it can outgrow a context window; the answer is a tool that returns less, then an automatic compaction of the session (like the auto-compact of the coding agents), not a silent truncation of what the model gets. When we cannot fit, the provider errors and we surface `context_exceeded`.
+- validated **No read state on sessions.** An agent always publishes the conclusion of its session in the thread, so the session itself is never something you have to read: the thread is where you see that there is something new, and the session is opened on demand for the detail. "Unread" belongs where it is read, at the channel and thread level, and comes later.
+- validated **One door in, one door out.** Everything a session receives — a mention in the thread, a note written in the session — is appended to `agent_sessions.pending_inputs`, and nothing else ever writes `transcript`: the drain is its only writer. At the drain the session appends the tool results, moves the whole queue into the transcript in one transaction, and sends a single provider request. Three queued inputs cost one turn, not three.
+- validated **The drain happens at the tool-call boundary**, which is the only legal place for a user entry in a provider transcript (it refuses a message between a call and its result). That is why the message is a *steer*: the model sees it before its next decision. Claude Code and Cursor drain at the same point; Codex calls it steer (Enter) as opposed to queue (Tab, next turn). We take steer as the default and a per-message queue later.
+- validated **The queue is visible and editable**, per the three tools we compared: whoever reads the thread sees what is waiting, and an author can withdraw or edit an input before the drain. A note in the queue must be visible to the thread's other members, not only to its author.
+- validated **Two writes, one transaction**: appending a mention to `pending_inputs` happens in the same transaction as its `messages` insert, so a message can never exist in the thread without the session knowing, and never the reverse. The wake is idempotent (`UPDATE … WHERE status = 'done' RETURNING`): three mentions on an idle session fill the queue once and start one execution.
+- validated **The session row lock is never held across a provider call** — only for the drain — so a mention arriving while the agent streams never blocks the composer.
+- validated **Stopping is cooperative.** The session stops after the current call returns, because a client tool can be half applied on someone's machine (a `command()`); a hard cancel is a separate, explicit action. Esc-to-kill has no equivalent here, unlike in a CLI that owns its process.
+- validated **The composer is never disabled** while an agent works: sending writes to the queue, not to the model.
+- validated **A turn with N tool calls is still one exchange.** The assistant answers once with N calls, we wait for all of them, then send one request carrying all N results (Anthropic: N `tool_use` blocks, answered by N `tool_result` blocks in the next user turn; OpenAI and Mistral: N `tool_calls`, then N `tool` messages, all in the same request). Running them one at a time in beta costs latency, never a format change.
 
 ## Diagram
 
@@ -50,26 +81,26 @@ erDiagram
   AGENTS |o--o{ CONNECTIONS : "own account"
   CONNECTIONS |o--o{ TRIGGERS : "listens to"
   CONNECTIONS ||--o{ EXTERNAL_ITEMS : "receives"
-  RUNS |o--o{ EXTERNAL_ITEMS : "quarantine"
-  TRIGGERS |o--o{ RUNS : "started"
-  AGENTS ||--o{ RUNS : "wake-up"
-  RUNS |o--o{ RUNS : "parent"
-  RUNS ||--o{ RUN_STEPS : "steps"
-  RUNS ||--o{ BUDGET_RESERVATIONS : "reserves"
+  AGENT_SESSIONS |o--o{ EXTERNAL_ITEMS : "quarantine"
+  TRIGGERS |o--o{ AGENT_SESSIONS : "awakened"
+  AGENTS ||--o{ AGENT_SESSIONS : "works in"
+  CHANNELS ||--o{ AGENT_SESSIONS : "lives in"
+  AGENT_SESSIONS |o--o{ AGENT_SESSIONS : "parent session (sub-agent)"
+  AGENT_SESSIONS ||--o{ BUDGET_RESERVATIONS : "reserves"
   WORKSPACES ||--o{ CHANNELS : "contains"
   CHANNELS |o--o{ CHANNELS : "parent category"
-  CHANNELS |o--o{ RUNS : "started from"
   CHANNELS ||--o{ CHANNEL_MEMBERS : "members"
   CHANNELS ||--o{ MESSAGES : "contains"
   MESSAGES |o--o{ MESSAGES : "flat thread (thread_root_id)"
-  RUNS ||--o{ MESSAGES : "answer posted by"
+  MESSAGES |o--o{ AGENT_SESSIONS : "its thread (thread_root_id)"
+  AGENT_SESSIONS ||--o{ MESSAGES : "answer published by"
   ACCOUNTS |o--o{ MESSAGES : "writes"
   AGENTS |o--o{ MESSAGES : "writes"
   ACCOUNTS |o--o{ CHANNEL_MEMBERS : "member"
   AGENTS |o--o{ CHANNEL_MEMBERS : "member"
   CHANNELS |o--o{ MEMORIES : "channel memory"
   AGENTS |o--o{ MEMORIES : "agent memory"
-  RUNS ||--o{ EVENTS : "log"
+  AGENT_SESSIONS ||--o{ EVENTS : "log"
   WORKSPACES ||--o{ EVENTS : "log"
   ACCOUNTS |o--o{ MEMORIES : "personal memory"
 
@@ -157,43 +188,29 @@ erDiagram
     text external_ref "id at the source"
     text raw "raw content, quarantine only"
     jsonb extracted "typed extract, validated"
-    uuid run_id FK "quarantine run"
+    uuid session_id FK "quarantine session"
   }
-  RUNS {
+  AGENT_SESSIONS {
     uuid tenant_id FK
-    uuid channel_id FK "output channel, the answer is posted here"
-    uuid thread_root_id FK "thread of the run, empty = channel level"
     uuid id PK
+    uuid channel_id FK
+    uuid thread_root_id FK "the thread this agent works in"
+    uuid agent_id FK "one session per agent per thread"
+    uuid parent_session_id FK "sub-agent session, empty otherwise"
     uuid trace_id
-    uuid parent_run_id FK
-    text kind "agent, workflow, sub_agent, quarantine"
-    uuid agent_id FK
-    uuid workflow_id FK "empty = improvised"
-    uuid config_snapshot_id FK
-    uuid trigger_id FK
-    uuid source_message_id FK "mention"
-    text status
-    text error_code
+    text kind "agent, quarantine"
+    text status "queued, running, waiting_user, done, failed, cancelled"
+    text error_code "last failure, the attempts are in events"
     text error_message
-    bool resumable
-    bool external_origin
-    timestamptz started_at
-    timestamptz ended_at
-  }
-  RUN_STEPS {
-    uuid tenant_id FK
-    uuid id PK
-    uuid run_id FK
-    text step_key
-    text status
-    text action_state "pending, done, unknown"
-    bool critical
-    timestamptz started_at
-    timestamptz ended_at
+    jsonb pending_inputs "document: the queue, mentions and session notes, FIFO"
+    jsonb transcript "document: append-only, frozen, provider-neutral, drain only"
+    timestamptz last_activity_at "so listing sessions never parses the transcript"
+    timestamptz created_at
+    timestamptz archived_at
   }
   BUDGET_RESERVATIONS {
     uuid tenant_id FK
-    uuid run_id FK
+    uuid session_id FK
     numeric max_cost "estimate before the call"
     timestamptz created_at
   }
@@ -217,12 +234,12 @@ erDiagram
     uuid id PK
     uuid channel_id FK
     uuid thread_root_id FK "empty = root message (starts a thread)"
-    uuid run_id FK "producing run, empty = human"
+    uuid session_id FK "producing session, empty = human"
     uuid actor_account_id FK
     uuid actor_agent_id FK
-    text kind "text, approval_request, approval_response"
+    text kind "text today; a new kind widens the CHECK"
     text body
-    jsonb payload "action, target, fingerprint"
+    jsonb payload "kind-specific, free; no longer carries approvals"
     bool external_origin
     timestamptz created_at
   }
@@ -250,10 +267,10 @@ erDiagram
     uuid id PK
     timestamptz created_at "partitioned by month"
     uuid trace_id
-    uuid run_id FK
+    uuid session_id FK
     uuid actor_account_id FK
     uuid actor_agent_id FK
-    text category "model, tool, guard, message..."
+    text category "model, tool, guard, message, session..."
     text type "call, decision, changed..."
     jsonb data "detail, never a secret"
   }
@@ -290,9 +307,51 @@ erDiagram
 - validated All technical naming (tables, columns, values) is in English, snake_case, tables plural. Displayed texts remain in French.
 - validated Archiving exceptions, deleted for real: `settings` and `secrets` are removed (the log keeps the trace), `budget_reservations` (living table). Everything else is archived.
 - validated Rows without a channel: the UI sees everything; an agent reads the workspace settings and memory, yours and its own, never the workspace events.
-- validated Starter indexes, to adjust with usage: `(tenant_id, channel_id)` on content tables, `channel_members (agent_id)`, `messages (channel_id, thread_root_id, created_at)`, active `runs` (partial index on status), full text (GIN) on `memories` and `messages`.
+- validated Starter indexes, to adjust with usage: `(tenant_id, channel_id)` on content tables, `channel_members (agent_id)`, `messages (channel_id, thread_root_id, created_at)`, active `agent_sessions` (partial index on status), full text (GIN) on `memories` and `messages`.
 - validated We keep the name `tenant_id` (usual RLS vocabulary); it points to `workspaces.id`. We repeat it on every row because RLS filters row by row without a join. For the rest, we only duplicate when useful.
 - validated Identifiers are `uuid` v7 (sortable by date), and `created_at` on every table, omitted from the diagram.
+
+## Session transcript · document format
+
+validated December 14th. Two columns of `agent_sessions` hold it: `transcript` (what the provider read) and `pending_inputs` (what the session was told but has not integrated yet). Both use the same envelope, so one function appends to both.
+
+```text
+Document = { version: 1, entries: Entry[] }
+
+Entry =
+  { id, at, role: "user",      text }
+  { id, at, role: "assistant", text?, calls?: ToolCall[] }
+  { id, at, role: "tool",      call_id, name, content, is_error }
+
+ToolCall = { id, name, args }
+```
+
+- validated **`id` is the message id** for an entry that came from the thread: provenance and deduplication in one field, no `source` column. A session note gets a fresh uuid, so nothing collides, and "already integrated?" is an id comparison.
+- validated **`args` is structured, not a JSON string.** Providers want a string and we serialize at projection time; storing the string would mean parsing it again to render a question form.
+- validated **`content` is the string the model reads.** No display field and no structured field: the UI formats and truncates generically, and a tool that deserves better formatting fixes its own output.
+- validated **No `system` entry.** The system prompt is assembled at every turn from the agent's mission, which `configs` and `config_snapshots` already version, so editing a mission applies to an existing session instead of freezing inside its transcript.
+
+Invariants, all testable:
+
+1. An `assistant` entry with calls is immediately followed by one `tool` entry per call, in the same order.
+2. No entry is ever edited or removed. The assistant enters only once its turn is complete: the text being written stays ephemeral, in the WebSocket frames.
+3. `pending_inputs` never goes to the provider. At the drain: the `tool` entries first, then the queued ones, in one transaction.
+4. A session that restarts with unanswered calls closes them with error results, which restores invariant 1.
+5. `pending_inputs` only holds `user` entries in practice, but shares the same type: one drain path.
+
+Projection, where the neutrality is paid for:
+
+| | Mistral and OpenAI | Anthropic |
+| --- | --- | --- |
+| an `assistant` entry with two calls | `{role: "assistant", content: null, tool_calls: [...]}` | `{role: "assistant", content: [{type: "tool_use", ...}]}` |
+| two `tool` entries | two messages `{role: "tool", tool_call_id, content}` | one user message with two `tool_result` blocks |
+| system prompt | first message, `{role: "system"}` | the `system` parameter, outside the messages |
+
+Anthropic groups the results into a single message and takes the system prompt out of the array: storing one provider's format would turn each of those into a migration. Because it is neutral, a session can also change provider between turns, which makes the agent's `fallback_model` real, since call ids are only opaque strings paired inside the transcript.
+
+Deliberately absent: usage, cost and model (they live in `events`, `category = model`), the tool catalogue (the registry provides it per request), and the text of a turn in progress.
+
+Later, and where each one lands: images as a `user` entry with ordered parts; reasoning as a `reasoning` field of the `assistant` entry, not a new role, because Anthropic treats it as a block of the same message; compaction as the only operation allowed to break immutability, inserting a summary at the head and archiving the prefix. `version` exists for that, and for re-projecting old documents after a format change.
 
 ## Block 1 · Foundation
 
@@ -366,7 +425,7 @@ Result: the "summarize" step runs on Haiku, the rest of the Dev category on Opus
 - validated Settings and secrets in two separate tables, built on the same principle, treated the same at all levels.
 - validated An agent never modifies a setting or a secret. The agents' connection has no right to write to these tables. Only the UI, used by a person, writes. The builder can only propose.
 - validated Explicit level columns (not a generic `target_type` + `target_id`), so the database checks that the target exists and belongs to the same workspace.
-- validated The workspace level = a row without `channel_id` nor `agent_id`. modified Dec 7th A row targets either a category or a channel (`channel_id`), or an agent and below (`agent_id`, `workflow_id`, `step_key`), never both (CHECK). For a run, the origin channel counts before the category, and the agent before the channel.
+- validated The workspace level = a row without `channel_id` nor `agent_id`. modified Dec 7th A row targets either a category or a channel (`channel_id`), or an agent and below (`agent_id`, `workflow_id`, `step_key`), never both (CHECK). For a session, the origin channel counts before the category, and the agent before the channel.
 - validated The list of possible keys and their format are defined in code (Zod), not in the database.
 - validated No history table: the row is modified in place, and the global log records who changed what, the old and the new value. For a secret, the log notes only that it changed, never its value. A removed setting is deleted (nothing points to it), the log keeps the trace.
 - after beta Discord-style roles for permissions (what one is allowed to do), for agents then humans: `roles`, `role_permissions`, `role_assignments`.
@@ -408,9 +467,9 @@ Same level columns. The value is encrypted with the master key, stored outside t
 - validated We distinguish the **config** (the reusable model, in the format of a Claude agent .md, stored in the database) and the **instance** (the real agent, in the workspace). An agent config "Dev" can give 15 agents: 15 separate entities, same starting config. Same principle for workflows.
 - validated A workflow (instance) belongs to a single agent; we duplicate it if needed.
 - validated **Changed on December 3rd: the database is the source of truth.** Configs keep the standard formats (agents in `.md` with YAML header, workflows in JSON), but they are stored in the `configs` table and edited from the UI. Import and export `.md` / JSON on demand, without losing anything. No more folders nor `config_path`.
-- validated `configs` carries the working version. When applied to an agent or a workflow, the server creates a frozen **snapshot** (`config_snapshots`). An agent stays on its snapshot until you apply. Each run knows exactly which version ran.
+- validated `configs` carries the working version. When applied to an agent or a workflow, the server creates a frozen **snapshot** (`config_snapshots`). An agent stays on its snapshot until you apply. Each session knows exactly which version ran.
 - validated To build in the UI: "This config has changed. Apply it to this agent?", with a button, agent by agent. It appears when the config's fingerprint no longer matches the agent's snapshot.
-- validated Steps live in the workflow's JSON, each with a stable key (`step_key`, e.g. `summarize`). Settings, secrets and runs target this key.
+- validated Steps live in the workflow's JSON, each with a stable key (`step_key`, e.g. `summarize`). Settings, secrets and sessions target this key.
 - validated Editing the config changes nothing until applied: the instance runs on its snapshot. On apply, the server validates the JSON, flags removed steps whose settings become orphaned, then creates the new snapshot. The log records who applied it, the old and the new fingerprint. What changed is read by comparing the two snapshots.
 - validated Skills: no snapshot nor version (Claude Code and others do not version them). The log records each skill read (name + fingerprint) and each edit (`skill_edit`).
 - validated Agent drafts: the agent goes through a server tool that creates a `configs` row with `status = draft`. Only you promote it to `active`. No more `drafts/` folder.
@@ -470,23 +529,26 @@ validated
 
 Same principle as `agents`: a JSON config in the database that is the source of truth, an applied snapshot, and the instance attached to a single agent.
 
-## Block 3 · Triggers and runs
+## Block 3 · Triggers and sessions
 
 Taken from the validated functional architecture (app map, section 8).
 
-- validated Dec 8th **`trace_id` is a correlation label, not a foreign key**: one uuid generated at the root run, copied as-is into every child run (`parent_run_id`) and every `events` row. "Everything that happened for this matter" = `WHERE trace_id = $1`.
-- validated Dec 8th **A run belongs to a thread** (`runs.thread_root_id`, taken from the source message; empty = channel level). Triggers carry **no output config**: they are pure input events. The output channel is chosen by the workflow/mission (the channel where the request was made, or the agent's default channel as fallback). Every run ends by posting an output message in its channel — even a bare "workflow X done" — in the same transaction as `status = 'done'`. `runs.channel_id` becomes NOT NULL once every run has an output channel.
-- validated `triggers` only contains **configured** triggers: schedule, webhook, connector event. A mention in a message, the end of a child workflow or a manual retry start a run directly: the run keeps its source (`trigger_id`, `source_message_id` or `parent_run_id`).
+- validated Dec 8th **`trace_id` is a correlation label, not a foreign key**: one uuid generated at the root session, copied as-is into every child session (`parent_session_id`) and every `events` row. "Everything that happened for this matter" = `WHERE trace_id = $1`.
+- validated Dec 14th **Time comes from `created_at`, never from an identifier.** The timestamp inside a uuid v7 exists to avoid collisions, not to order rows. And `now()` is the transaction start, so rows appended in the same transaction share it: the transcript's order is its array position, and a thread listing tie-breaks on the id only for determinism, never as a date.
+- validated Dec 8th **A session is anchored on a thread** (`agent_sessions.thread_root_id`, taken from the source message): a mention opens it, and every later wake-up in the same thread appends to it. Nothing runs without a conversation until cron triggers exist, so the column is NOT NULL in beta. Triggers carry **no output config**: they are pure input events. The output channel is chosen by the workflow/mission (the channel where the request was made, or the agent's default channel as fallback). Every execution ends by publishing an answer in its thread — even a bare "workflow X done" — in the same transaction as `status = 'done'`.
+- validated `triggers` only contains **configured** triggers: schedule, webhook, connector event. A mention in a message, the end of a child workflow or a manual retry wake an agent directly: the trigger appends to the session's `pending_inputs` like any other input, so the *source* lives on the queued entry rather than on the session (December 14th: no `source_message_id` nor `trigger_id` column).
 - validated **Open connectors.** A connector (Gmail, Google Calendar, LinkedIn, X, an MCP server…) is a code module that declares its *events* (inputs) and its *actions* (outputs). The catalog is in code, not in the database: adding a connector = zero migrations.
 - validated `connections`: a connected account (your Google Calendar), connected once, usable as input **and** output. A trigger listens to an event of the connection (`event_key`); an agent calls an action of the same connection as a tool (`action_key`, logged). Nothing is duplicated. Attached to the workspace or to an agent (modified Dec 7th).
-- validated `runs`: one row per wake-up. Child workflows, sub-agents and quarantine are runs attached to the parent, under the same `trace_id`. Empty `workflow_id` = improvised workflow.
-- validated Run statuses: `queued`, `running`, `waiting_validation`, `done`, `failed`, `cancelled`. A failure is not a separate status: `failed` + `error_code` (e.g. `provider_down`, `budget_exceeded`), `error_message` (human-readable label) and `resumable` (the UI shows "Retry", resuming at the step).
-- validated `run_steps`: each completed step is marked, to resume at the step after a failure. An action carries its state (`pending`, `done`, `unknown`) and its criticality.
-- validated **`runs` is a state, not a log.** One row per wake-up, updated as it goes (queued, running, waiting for validation, done…). The engine uses it to resume, pause, and show what is running. It contains no detail: the detail is in the log, whose every event points to its `run_id`. Like a ticket (its current status) and its activity history.
+- validated Dec 14th **The `runs` table is gone: the session is the execution unit.** One row carrying a status, an error and a trace, per agent per thread, instead of a state row per wake-up. It holds because the invariant is hard: **one execution at a time per session**, so a second row would carry nothing the session does not already carry. Letta keeps `runs` because an agent there can run several executions concurrently; we queue instead. Concurrency inside one execution (several tool calls in a single turn) belongs to the session. When workflows land, a workflow execution is a session too, and the deferred `workflow_id` / `config_snapshot_id` land there.
+- validated Session statuses: `queued`, `running`, `waiting_user`, `done`, `failed`, `cancelled` (`waiting_validation` renamed Dec 14th: what waits is not a validation, it is a human). They are machine states, the same for every member of the thread, and there is no "idle": nothing tracks reading, since an agent always publishes its conclusion in the thread. A turn that ends is `done`, even when the agent ends it with a question in prose. A failure is not a separate status: `failed` + `error_code` (e.g. `provider_down`, `budget_exceeded`) and `error_message`; the UI's "Retry" starts a new execution on the same session.
+- validated Dec 14th **A session keeps its transcript across wake-ups**, so its status describes the *current* execution and the per-attempt trace lives in `events` (`session.started`, `session.failed`, `model.call`, `tool.call`). A session waiting on a tool stays `running`; `waiting_user` is only for a call that needs a human.
+- validated Dec 14th **No fencing token**: a session never starts an execution while a call is in flight, so a stale result cannot exist. The rule is *wait for the in-flight result, then append the queued message*. A result whose call is not pending in the transcript is rejected, and a session that restarts with a pending call closes it with an error result before its next turn — the provider refuses a call without a result.
+- validated `run_steps` is removed with `runs`: it only existed to resume a failed run at its step, and an interrupted session is `failed`, not resumed.
+- validated **A session is a state, not a log.** It contains no detail: the detail is in its transcript (what the provider read) and in `events` (what it cost and what was decided). Like a ticket (its current status) and its activity history.
 - validated **No separate counter: we sum the log** (like Nod, Romain's idea). Each model call is a log event with its cost. The circuit breaker sums the current month for the relevant key (`connection_id` noted in `data`) on the partial index of model calls (see block 7), and the monthly partitioning limits the read to the current month. A single source, nothing to keep in sync. We will only add counters (LiteLLM-style) if a measurement shows it is too slow.
-- validated **Reservation before the call** (Nod and LiteLLM): `budget_reservations`, small living table. Before a call, the engine reserves the maximum estimated cost; the circuit breaker counts log + ongoing reservations; the row is deleted as soon as the real cost is in the log. Two parallel runs cannot exceed the cap together.
+- validated **Reservation before the call** (Nod and LiteLLM): `budget_reservations`, small living table. Before a call, the engine reserves the maximum estimated cost; the circuit breaker counts log + ongoing reservations; the row is deleted as soon as the real cost is in the log. Two parallel sessions cannot exceed the cap together.
 - review Romain will do a global review of the model once all blocks are laid out.
-- validated pg-boss keeps its own queue in its own schema. `runs` is our business table, readable by the UI and the RLS.
+- validated pg-boss keeps its own queue in its own schema. `agent_sessions` is our business table, readable by the UI and the RLS.
 
 ## Block 4 · Messaging, published state, memory
 
@@ -496,13 +558,13 @@ Taken from the validated architecture: Slack-like channels, threads, a mention w
 - validated modified Dec 7th **No gateway to manage.** Two agents talk to each other in a common channel or in a direct conversation. No more strict rules between groups: an agent calling another agent goes through a tool, where a control will live if needed.
 - validated modified Dec 7th `channel_members`: accounts and agents (one of the two per row). On a category, they are the default members of its public channels. RLS: you see a channel you are a member of, directly or via its category if it is public.
 - validated Dec 8th **Threads are flat**: `messages.thread_root_id` self-references the root message; any root message (human or agent, e.g. a daily cron summary) can start a mission, and replies carry `thread_root_id`. A `parent_id` (reply-to-a-specific-message tree) is deferred until the need appears.
-- validated Dec 8th **`messages.kind` is extensible**: `text`, `approval_request`, `approval_response` today; a voice note or any future kind adds a variant here, no migration.
-- validated Dec 8th **LLM content lives only in `messages`**: each agent message carries `run_id` (the producing run; one run can post several messages). `runs` holds state only, `events` audit only (usage, cost, decisions — never content). Messages are content, not the log: the log only notes that a message was posted, with its id.
-- validated Dec 8th **No `mentions` table**: the text keeps the mention (`<@agent_id>`, like Slack and Discord) and the server parses it on write to wake the agent (`runs.source_message_id` records the waking message) and on read to highlight "my mentions". If the load ever needs a materialized mentions index, it is added later as an additive migration and backfilled by parsing `messages.body` — the table is a reconstructible index, never a source of truth.
-- validated `external_items`: raw content received from a connection (mail, page, webhook), readable only by `quarantine` runs. Quarantine writes the typed extract into `extracted` (jsonb, imposed format, validated by the server); only that extract goes to other agents.
+- validated Dec 8th **`messages.kind` is extensible**: `text` today; a voice note or any future kind adds a variant here, no migration. December 14th: `approval_request` and `approval_response` are gone, an approval is a pending tool call inside the agent's session.
+- validated Dec 8th **An agent message carries `session_id`** (the producing session; one session can publish several messages). A session holds state only, `events` audit only (usage, cost, decisions — never content). Messages are content, not the log: the log only notes that a message was posted, with its id. December 14th: `messages` is what the thread publishes, the agent's session is what the provider read (see the December 14th redesign).
+- validated Dec 8th **No `mentions` table**: the text keeps the mention (`<@agent_id>`, like Slack and Discord) and the server parses it on write to wake the agent (the waking entry, with its `message_id`, lands in `agent_sessions.pending_inputs`) and on read to highlight "my mentions". If the load ever needs a materialized mentions index, it is added later as an additive migration and backfilled by parsing `messages.body` — the table is a reconstructible index, never a source of truth.
+- validated `external_items`: raw content received from a connection (mail, page, webhook), readable only by `quarantine` sessions. Quarantine writes the typed extract into `extracted` (jsonb, imposed format, validated by the server); only that extract goes to other agents.
 - removed Dec 7th ~~`permissions.accepted_senders`~~: no more boundary between groups, so no more sender allowlist.
 - later `devices` (account, platform, push token) when we do mobile notifications.
-- validated **The guardian judges actions, not messages.** Sending a message (`send_message`) is one action among others (`pay`, `send_email`, `create_ticket`…). The guardian looks at its nature and its target: a message in a channel it is a member of goes through, a payment asks for your approval. Its decisions go to the log, attached to the run.
+- validated **The guardian judges actions, not messages.** Sending a message (`send_message`) is one action among others (`pay`, `send_email`, `create_ticket`…). The guardian looks at its nature and its target: a message in a channel it is a member of goes through, a payment asks for your approval. Its decisions go to the log, attached to the session.
 - validated **Memory: `memories` table, one row per note** (Grok Bot style, but on your server; neither a single file like Nod, nor SQLite like OpenBot). Four levels: workspace, channel (modified Dec 7th, replaces group), agent, and you (`account_id`: name, timezone, preferences, readable by all your agents).
 - validated Metadata inspired by Claude Code (`name`, `description`, type) and Nod (origin, sources, quote, expiration, archive reason). `origin`: `stated` (said by you), `inferred` (deduced by an agent), `external`. A note you edited (`edited_by_human_at`) can no longer be overwritten by an agent.
 - validated An agent writes freely in its own memory and in that of a channel it is a member of, always via the server tool (controlled membership, secrets stripped, logged). At workspace and your levels, it proposes and you approve.
@@ -510,14 +572,15 @@ Taken from the validated architecture: Slack-like channels, threads, a mention w
 
 ## Block 5 · Circuit breakers and approvals
 
-- validated **No approvals table.** A request is a thread message (`kind = approval_request`) with the exact action, its target and a fingerprint in `payload`; the run goes to `waiting_validation`. The response is an `approval_response` message that targets this request. If the action changes, the fingerprint no longer matches and it is rejected. "To process" = requests without a response.
-- validated Who can respond is a server rule, not a database constraint: the response carries its author (account or agent). In beta, only a human responds; we can open it to an orchestrator later without a migration.
+- validated **No approvals table.** A request is a pending tool call inside the agent's session, with the exact action, its target and a fingerprint; the session goes to `waiting_user`. The decision resolves that call (allow once, always allow, deny) and is bound to the fingerprint: if the call changes, the fingerprint no longer matches and the answer is rejected. "To process" = a call without a decision.
+- validated Who can respond is a server rule, not a database constraint: the decision carries its author (account or agent). In beta, only a human responds; we can open it to an orchestrator later without a migration.
 - validated **Permission rules in `settings`** (key `permissions.rules`, list of action + resource + `allow` / `deny` / `ask`), so with the cascade and without an extra table. Inspired by opencode. An agent can never write them.
 - validated **Guardian mode (December 3rd)**: setting `permissions.guard_mode`, set at workspace level and inherited by category, channel then agent via the cascade. `safe`: it always asks. `auto`: the app filters, and "Always allow X" adds X to the allowlist, which is simply an `allow` rule in `permissions.rules` (no extra table). `bypass`: everything goes through, except critical irreversible actions, always forced by the code flags.
 - validated No fine-grained tool choice at agent creation in beta: the guardian mode decides.
 - validated Approval buttons: **Allow once**, **Always allow**, **Deny**. Only "always" writes a rule (`allow`). The rest goes through the guardian, which denies or asks. If it proves unreliable in practice, we will add `ask` / `deny` (a simple value in the jsonb, no migration).
 - validated **Serious cases are forced by code, not by the guardian's judgment.** Each action declared by a connector carries its flags (like MCP tool annotations): irreversible, paid, speaks in your name, outbound. A third-party tool action without flags is treated as dangerous: always requires approval.
-- validated **Circuit breakers without a table.** Caps are settings (delegations, sub-agent depth, replies between agents). The engine checks before each action: spend from the log, counters from `runs` and `messages`. modified 2026-12-03 The budget is a monthly cap **per API key**, optional column `connections.monthly_budget_cap` (empty by default), not a setting: it belongs to the key, not to a channel nor to an agent. Budgets per workflow or per run: after beta. When a circuit breaker trips: run in `failed` + `error_code` (`budget_exceeded`, `too_many_replies`…) + notification.
+- validated Dec 14th **The guardian reads the call, not only the tool**: a static flag cannot tell `ls` from `rm -rf`, so the decision takes the arguments into account; the flags remain a first filter, not the decision.
+- validated **Circuit breakers without a table.** Caps are settings (delegations, sub-agent depth, replies between agents). The engine checks before each action: spend from the log, counters from `agent_sessions` and `messages`. modified 2026-12-03 The budget is a monthly cap **per API key**, optional column `connections.monthly_budget_cap` (empty by default), not a setting: it belongs to the key, not to a channel nor to an agent. Budgets per workflow or per run: after beta. When a circuit breaker trips: run in `failed` + `error_code` (`budget_exceeded`, `too_many_replies`…) + notification.
 - validated **Setting families by key prefix**: `models.*` (default model, fallback), `limits.*` (circuit breakers), `permissions.*` (rules), etc. The catalog in code (Zod) gives each key its family, type, default value and merge behavior: most take the most specific value, `permissions.rules` sums the rules of all levels.
 
 ## Block 6 · Providers and models
@@ -529,7 +592,7 @@ Taken from the validated architecture: Slack-like channels, threads, a mention w
 
 ## Block 7 · Global log
 
-- validated `events` table, append-only, without secrets: `tenant_id` (the workspace), `channel_id`, author (`actor_account_id` or `actor_agent_id`), `trace_id`, `run_id`, `category`, `type`, `data` (jsonb), `created_at`.
+- validated `events` table, append-only, without secrets: `tenant_id` (the workspace), `channel_id`, author (`actor_account_id` or `actor_agent_id`), `trace_id`, `session_id`, `category`, `type`, `data` (jsonb), `created_at`.
 - validated Native Postgres partitioning by month on `created_at` (no extra column, transparent to the code). A query for the month only reads that month; archiving an old month = detaching its partition.
 - validated `category` + `type` without repetition (`model` + `call`). The `model.call` format exists only in the API and the code.
 - validated Tokens, cost and model stay in `data`. Partial index (workspace, date) limited to `category = model` for the circuit breakers. If it is ever slow: generated column from the jsonb, or a dedicated table filled from the log, without losing anything.
@@ -546,13 +609,14 @@ Romain's answers of December 1st reported on each row. Review closed on December
 | R2 | The "No separate counter" point talks about an index that contains the cost, while block 7 keeps the cost in `data` with a partial index. | Align with block 7. applied |
 | R3 | The setting key examples (`default_model`, `monthly_budget`) do not follow the validated prefixes (`models.default`, `limits.monthly_budget`). | Rename the examples. applied |
 | R4 | Block 2 still talks about "transmission" between groups, dropped in favor of direct messages. | Replace with "direct messages". applied |
+| R19 | Block 4 said "LLM content lives only in `messages`" and block 5 carried approvals as `messages` kinds, while an agent now works in its own session and the thread is never sent to a provider. | Rewritten by the December 14th redesign: `messages` publishes, the session is what the provider reads, an approval is a pending call. applied |
 
 ### Gaps: what is missing from the model
 
 | No. | Finding | Proposal |
 | --- | --- | --- |
 | R5 | The accepted-sender list ("the recipient accepts the sender" between groups) is stored nowhere. | Proposed: a `permissions.accepted_senders` setting at group or agent level, no table. applied, then removed by the Dec 7th redesign (no more group boundary) |
-| R6 | Raw external content (mail, page, webhook), readable only by quarantine, and the typed extract it produces are not modeled. | Proposed: an `external_items` table (raw, source, connection) readable only by `quarantine` runs; the typed extract in a jsonb column of the same row, validated by the server. applied |
+| R6 | Raw external content (mail, page, webhook), readable only by quarantine, and the typed extract it produces are not modeled. | Proposed: an `external_items` table (raw, source, connection) readable only by `quarantine` sessions; the typed extract in a jsonb column of the same row, validated by the server. applied |
 | R7 | The push notification tokens of your devices (mobile) are stored nowhere. | Proposed: a small `devices` table (account, platform, push token). noted, later |
 | R8 | Workflow drafts created by an agent (validated in the architecture): config folders are out of agents' reach, so where does the draft go? | Proposed: the agent goes through a server tool that writes into a `drafts/` folder; only you promote it to a real file. Since December 3rd: a config in `draft`. applied (local disk in beta) |
 | R9 | Which version of a skill ran? Agents and workflows have their snapshot, not the skills read during a run. | Log the fingerprint of each skill read, and `skill_edit`; `skill` removed from snapshots. applied |
@@ -564,10 +628,12 @@ Romain's answers of December 1st reported on each row. Review closed on December
 | R10 | Setting uniqueness: with empty level columns, Postgres considers two empties as different, and would allow duplicates. | Use `UNIQUE NULLS NOT DISTINCT` (Postgres 15+). applied |
 | R11 | Rows without a group (workspace events, connections, global settings, personal memory): who can read them? | Proposed: the UI (you) sees everything; an agent reads the workspace settings and memory and yours, but not the workspace events. applied |
 | R12 | `mentions` had no `group_id`, unlike the convention. | Add `channel_id` (the message's). applied; the Dec 7th redesign turns it into `channel_id` instead of `group_id` |
-| R13 | `run_steps` had neither primary key nor dates. | Add `id`, `started_at`, `ended_at`. applied |
+| R13 | `run_steps` had neither primary key nor dates. | Add `id`, `started_at`, `ended_at`. applied; the table itself is removed on December 14th (no resume) |
 | R14 | Exceptions to "we archive, we never delete": `settings`, `secrets` (removed), `budget_reservations` (living). | List them explicitly; everything else is archived. applied |
 | R18 | Diagram: under `messages`, two relations seemed to go nowhere (reported by Romain). The "thread" loop links a message to its root message, in the same table. The links to the author (account or agent) and to the mentioned agent were missing. | Fixed: author and mentioned-agent links added. To re-check. applied |
-| R15 | Base indexes: `(tenant_id, channel_id)` everywhere, `messages (channel_id, thread_root_id, created_at)`, active `runs` (partial index on status), full-text search (GIN) on `memories` and `messages`. | Validate the list. applied, to adjust with usage; updated Dec 7th: `group_id` became `channel_id` |
+| R15 | Base indexes: `(tenant_id, channel_id)` everywhere, `messages (channel_id, thread_root_id, created_at)`, active `agent_sessions` (partial index on status), full-text search (GIN) on `memories` and `messages`. | Validate the list. applied, to adjust with usage; updated Dec 7th: `group_id` became `channel_id` |
+| R20 | Two writers can append to the same session: the run loop and a human piloting from the thread. A lost append is a lost message. | Append under `SELECT … FOR UPDATE` on the session row, never across a provider call; while a run is active the human's message queues and lands after the current tool result. applied (rule) |
+| R21 | A session lives as long as its thread, so its context grows forever and every turn pays for it. | Not solved by trimming what the model gets: a tool returns less (Claude Code caps its Bash output at 30k characters, middle-truncated), then session compaction after beta; when it cannot fit, the provider errors and we surface `context_exceeded`. applied (rule) |
 
 ### Spotted duplicates
 
@@ -581,7 +647,10 @@ Romain's answers of December 1st reported on each row. Review closed on December
 
 | No. | Finding | Proposal |
 | --- | --- | --- |
-| R16 | Author in two columns (`actor_account_id` / `actor_agent_id`, only one filled); composite foreign keys `(tenant_id, id)`; uuid v7 identifiers and `created_at` everywhere; key catalog in Zod; applying a workflow JSON (validation, orphaned settings flagged); `runs` and `run_steps`; pg-boss in its own schema. | Validate in block or in part. validated |
+| R16 | Author in two columns (`actor_account_id` / `actor_agent_id`, only one filled); composite foreign keys `(tenant_id, id)`; uuid v7 identifiers and `created_at` everywhere; key catalog in Zod; applying a workflow JSON (validation, orphaned settings flagged); `runs` and `run_steps` (both replaced by `agent_sessions` on December 14th); pg-boss in its own schema. | Validate in block or in part. validated |
+| R22 | "Idle" (the answer is already read) looked like a per-account state no column carried. | `session_reads` was considered and dropped on December 14th: an agent always publishes its conclusion in the thread, so the session is never "to read". removed |
+| R23 | This page says there is no `mentions` table, but migration 1005 creates one, it points at `runs`, and nothing writes it: `wake_mentioned_agents` parses the body and inserts nothing (its doc comment claims otherwise). | Drop the table in the December 14th migration and parse on read; it is reconstructible from `messages.body` if a materialized index is ever needed. applied (decision) |
+| R24 | How does a message typed while the agent is working reach it, without disabling the composer? | `pending_inputs`, drained at the tool-call boundary as a steer, in the same transaction as the tool results — the behaviour of Claude Code and Cursor; a per-message queue (Codex's Tab) later. applied |
 
 ### Pushed after beta, to confirm
 

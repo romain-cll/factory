@@ -174,6 +174,10 @@ export class ApiClient {
     )
   }
 
+  getThread(rootId: string) {
+    return this.unwrap(this.client.GET('/api/v1/threads/{id}', { params: { path: { id: rootId } } }))
+  }
+
   listAgents(params?: { q?: string; limit?: number; signal?: AbortSignal }) {
     return this.unwrap(
       this.client.GET('/api/v1/agents', {

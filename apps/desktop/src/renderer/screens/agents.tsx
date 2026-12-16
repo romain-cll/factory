@@ -27,7 +27,7 @@ export default function Agents() {
     new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short' }).format(new Date(date))
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-(--inset-lg)">
+    <div className="flex min-h-0 flex-1 flex-col gap-(--inset-lg) px-(--inset-md) pt-(--inset-md)">
       <div className="flex items-center justify-between gap-(--inset-md)">
         <h1 className="text-base font-semibold text-foreground">{t('agents.title')}</h1>
         <Button size="sm" onClick={() => setEditing('new')}>

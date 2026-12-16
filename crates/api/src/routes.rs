@@ -59,6 +59,7 @@ use crate::{
         handlers::secrets::delete_secret,
         handlers::model::call_model,
         handlers::model::list_providers,
+        handlers::channels::get_thread,
     ),
     components(schemas(
         shared::types::Workspace,
@@ -85,6 +86,8 @@ use crate::{
         shared::types::CreateChannel,
         shared::types::Message,
         shared::types::CreateMessage,
+        shared::types::ThreadRoot,
+        shared::types::ThreadDetail,
         shared::types::WsEvent,
         shared::types::WsCommand,
         shared::model::ModelCallRequest,
@@ -156,6 +159,7 @@ pub fn router(
             "/channels/{id}/messages",
             get(handlers::list_messages).post(handlers::post_message),
         )
+        .route("/threads/{id}", get(handlers::get_thread))
         .route(
             "/agents",
             get(handlers::list_agents).post(handlers::create_agent),
@@ -223,6 +227,7 @@ mod tests {
         "/api/v1/channels",
         "/api/v1/channels/{id}",
         "/api/v1/channels/{id}/messages",
+        "/api/v1/threads/{id}",
         "/api/v1/agents",
         "/api/v1/agents/{id}",
         "/api/v1/agents/{id}/runs",
