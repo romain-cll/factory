@@ -59,6 +59,20 @@ pub async fn post_session_input(
     ))
 }
 
+#[utoipa::path(post, path = "/api/v1/sessions/{id}/answers", tag = "sessions", params(("id" = uuid::Uuid, Path, description = "Session id")), request_body = shared::types::CreateSessionInput, responses((status = 200, description = "Session resumed with the answer", body = shared::types::Session), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse), (status = 409, description = "The session is not waiting for an answer", body = shared::error::ErrorResponse)))]
+pub async fn post_session_answer(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<CreateSessionInput>,
+) -> AppResult<Json<Session>> {
+    payload.validate().map_err(|e| AppError::validation(&e))?;
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+    Ok(Json(
+        sessions::answer(&state, tenant_id, id, payload.text).await?,
+    ))
+}
+
 #[utoipa::path(post, path = "/api/v1/sessions/{id}/stop", tag = "sessions", params(("id" = uuid::Uuid, Path, description = "Session id")), responses((status = 200, description = "Session stopped", body = shared::types::Session), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
 pub async fn stop_session(
     State(state): State<AppState>,

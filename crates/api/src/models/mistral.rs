@@ -613,12 +613,12 @@ mod tests {
             calls: vec![
                 shared::transcript::ToolCall {
                     id: "call_a".to_string(),
-                    name: "read_thread".to_string(),
+                    name: "lookup".to_string(),
                     args: json!({ "path": "docs" }),
                 },
                 shared::transcript::ToolCall {
                     id: "call_b".to_string(),
-                    name: "ask_question".to_string(),
+                    name: "question".to_string(),
                     args: json!({ "question": "prod?" }),
                 },
             ],
@@ -639,7 +639,7 @@ mod tests {
             model: "mistral-large-latest",
             max_tokens: 512,
             tools: vec![shared::model::ChatTool {
-                name: "read_thread".to_string(),
+                name: "lookup".to_string(),
                 description: "Read a thread.".to_string(),
                 input_schema: json!({ "type": "object" }),
             }],
@@ -667,12 +667,12 @@ mod tests {
                             {
                                 "id": "call_a",
                                 "type": "function",
-                                "function": { "name": "read_thread", "arguments": "{\"path\":\"docs\"}" }
+                                "function": { "name": "lookup", "arguments": "{\"path\":\"docs\"}" }
                             },
                             {
                                 "id": "call_b",
                                 "type": "function",
-                                "function": { "name": "ask_question", "arguments": "{\"question\":\"prod?\"}" }
+                                "function": { "name": "question", "arguments": "{\"question\":\"prod?\"}" }
                             }
                         ]
                     },
@@ -685,7 +685,7 @@ mod tests {
                     {
                         "type": "function",
                         "function": {
-                            "name": "read_thread",
+                            "name": "lookup",
                             "description": "Read a thread.",
                             "parameters": { "type": "object" }
                         }
@@ -716,7 +716,7 @@ mod tests {
             "choices": [{ "delta": { "tool_calls": [{
                 "index": 0,
                 "id": "call_a",
-                "function": { "name": "read_thread", "arguments": "{\"path\":" }
+                "function": { "name": "lookup", "arguments": "{\"path\":" }
             }] } }]
         })));
         let second = decoder.feed(&sse(&json!({
@@ -735,7 +735,7 @@ mod tests {
         let resp = builder.finish("mistral-large-latest", 12);
         assert_eq!(resp.calls.len(), 1);
         assert_eq!(resp.calls[0].id, "call_a");
-        assert_eq!(resp.calls[0].name, "read_thread");
+        assert_eq!(resp.calls[0].name, "lookup");
         assert_eq!(resp.calls[0].arguments, "{\"path\":\"docs\"}");
     }
 
@@ -745,7 +745,7 @@ mod tests {
         let events = decoder.feed(&sse(&json!({
             "choices": [{ "delta": {
                 "content": "Let me look.",
-                "tool_calls": [{ "index": 0, "id": "call_a", "function": { "name": "read_thread", "arguments": "{}" } }]
+                "tool_calls": [{ "index": 0, "id": "call_a", "function": { "name": "lookup", "arguments": "{}" } }]
             } }]
         })));
         assert_eq!(delta_of(&events), "Let me look.");
@@ -765,7 +765,7 @@ mod tests {
                 "tool_calls": [{
                     "id": "call_a",
                     "type": "function",
-                    "function": { "name": "read_thread", "arguments": "{}" }
+                    "function": { "name": "lookup", "arguments": "{}" }
                 }]
             } }]
         }))
@@ -774,7 +774,7 @@ mod tests {
         assert_eq!(content, "");
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].id, "call_a");
-        assert_eq!(calls[0].name, "read_thread");
+        assert_eq!(calls[0].name, "lookup");
         assert_eq!(calls[0].arguments, "{}");
     }
 }

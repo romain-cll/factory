@@ -13,6 +13,7 @@ mod english_only;
 mod module_isolation;
 mod no_comments;
 mod provider_isolation;
+mod tool_isolation;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -89,6 +90,9 @@ fn run_check() -> ExitCode {
     if provider_isolation::run(&root).is_err() {
         ok = false;
     }
+    if tool_isolation::run(&root).is_err() {
+        ok = false;
+    }
     if english_only::run(&root).is_err() {
         ok = false;
     }
@@ -98,7 +102,7 @@ fn run_check() -> ExitCode {
     );
 
     if ok {
-        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + provider-isolation + english-only + nextest shared/api/xtask)");
+        println!("xtask check: OK (fmt + clippy -D warnings + no-comments + module-isolation + provider-isolation + tool-isolation + english-only + nextest shared/api/xtask)");
         ExitCode::SUCCESS
     } else {
         eprintln!("xtask check: FAILED");

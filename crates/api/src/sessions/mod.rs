@@ -3,6 +3,7 @@
 //! what it was told and has not integrated yet, and its status. It runs one
 //! execution at a time, so the row is the whole state of the execution.
 
+mod answer;
 mod boot;
 mod drain;
 mod execute;
@@ -12,6 +13,7 @@ mod stop;
 mod tests;
 mod wake;
 
+pub use answer::answer;
 pub use boot::reconcile;
 pub use execute::execute_session;
 pub use stop::{stop, Stops};

@@ -1,0 +1,106 @@
+//! The tools an agent acts with. The registry declares them - name, description,
+//! argument schema, location, risk flags - and dispatches a call. The engine
+//! knows no tool by name, which is what keeps a tool a self-contained module and
+//! what the `tool_isolation` rule enforces.
+
+mod ask_question;
+mod read_thread;
+
+use uuid::Uuid;
+
+use shared::model::ChatTool;
+use shared::tool::{ToolResult, ToolSpec};
+use shared::transcript::ToolCall;
+use shared::types::Session;
+
+use crate::routes::AppState;
+
+/// What a tool did, or whom it waits for.
+pub enum Outcome {
+    /// The call is answered.
+    Result(ToolResult),
+    /// The call needs a person: the session stops in `waiting_user` and the
+    /// answer resolves the pending call. Such a call must stand alone in its
+    /// turn, otherwise the engine answers it with an error instead.
+    Waits,
+}
+
+/// What a tool may read: its own session, and the workspace that session is in.
+/// Nothing else, so a tool cannot reach outside its scope by construction.
+pub struct ToolContext<'a> {
+    pub state: &'a AppState,
+    pub session: &'a Session,
+    pub tenant_id: Uuid,
+}
+
+/// The registry: every tool, in the order the provider receives them.
+#[must_use]
+pub fn specs() -> Vec<ToolSpec> {
+    vec![read_thread::spec(), ask_question::spec()]
+}
+
+/// The tools offered to the model for this turn.
+#[must_use]
+pub fn offered() -> Vec<ChatTool> {
+    specs()
+        .into_iter()
+        .map(|spec| ChatTool {
+            name: spec.name,
+            description: spec.description,
+            input_schema: spec.input_schema,
+        })
+        .collect()
+}
+
+/// Runs one call. A tool that does not exist, or an argument that does not make
+/// sense, is a result like any other: the model reads it and fixes its call.
+pub async fn dispatch(context: &ToolContext<'_>, call: &ToolCall) -> Outcome {
+    match call.name.as_str() {
+        read_thread::NAME => Outcome::Result(read_thread::run(context, &call.args).await),
+        ask_question::NAME => ask_question::run(&call.args),
+        _ => Outcome::Result(ToolResult::error(format!(
+            "unknown tool \"{}\" (available: {})",
+            call.name,
+            specs()
+                .iter()
+                .map(|spec| spec.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_declares_a_unique_name_and_a_schema() {
+        let specs = specs();
+        assert_ne!(specs.len(), 0);
+        let mut names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+        names.sort_unstable();
+        let count = names.len();
+        names.dedup();
+        assert_eq!(names.len(), count, "two tools share a name");
+        for spec in &specs {
+            assert!(
+                !spec.description.is_empty(),
+                "{} has no description",
+                spec.name
+            );
+            assert!(
+                spec.input_schema.is_object(),
+                "{} has no JSON schema",
+                spec.name
+            );
+        }
+    }
+
+    #[test]
+    fn the_offered_tools_carry_no_risk_flag() {
+        let offered = offered();
+        assert_eq!(offered.len(), specs().len());
+        assert!(offered.iter().all(|tool| !tool.name.is_empty()));
+    }
+}

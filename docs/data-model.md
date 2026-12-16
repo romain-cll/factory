@@ -333,7 +333,7 @@ ToolCall = { id, name, args }
 
 Invariants, all testable:
 
-1. An `assistant` entry with calls is immediately followed by one `tool` entry per call, in the same order.
+1. An `assistant` entry with calls is immediately followed by the results of those calls, in the same order. One exception, and only one: a session waiting for a person stops on open calls, and they are then the very last thing in the document - an open call followed by anything else is invalid.
 2. No entry is ever edited or removed. The assistant enters only once its turn is complete: the text being written stays ephemeral, in the WebSocket frames.
 3. `pending_inputs` never goes to the provider. At the drain: the `tool` entries first, then the queued ones, in one transaction.
 4. A session that restarts with unanswered calls closes them with error results, which restores invariant 1.

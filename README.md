@@ -69,7 +69,25 @@ SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings   # bloc
 cargo fmt --all                                # formatting
 cargo watch -x run -p api                      # auto reload during dev
 cargo sqlx prepare --workspace                 # regenerate .sqlx/ after a migration
+cargo run -p xtask -- check                    # fmt + clippy + linters + tests (what the pre-push hook runs)
 ```
+
+### Tests that need a database
+
+CI runs nextest with `SQLX_OFFLINE=true` and **no Postgres**, so the tests that
+exercise a real database are skipped there: they start with no
+`FACTORY_TEST_DATABASE_URL` in the environment and return early. Run them locally
+against the dev database:
+
+```bash
+set -a && . ./.env && set +a
+FACTORY_TEST_DATABASE_URL="$DATABASE_URL" cargo nextest run -p api
+```
+
+They create their own workspace with fresh ids and never truncate a table, so
+they are safe on a database you use. Today: `crates/api/src/sessions/tests.rs`
+(mention to published answer, inputs queued during a turn, tool loop, restart,
+stop).
 
 ## Deployment (identical local → VPS)
 

@@ -10,6 +10,7 @@ mod models;
 mod modules;
 mod routes;
 mod sessions;
+mod tools;
 mod ws;
 
 use std::net::SocketAddr;

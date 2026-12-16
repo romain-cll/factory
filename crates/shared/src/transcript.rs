@@ -4,9 +4,10 @@
 //! was told but has not integrated yet. Entries are frozen once written, so the
 //! same prefix goes to the provider at every turn and keeps its cache valid.
 //!
-//! Invariants: an assistant entry with calls is immediately followed by one tool
-//! entry per call, in the same order; nothing is ever edited or removed; the
-//! queue is drained into the transcript, never sent on its own.
+//! Invariants: an assistant entry with calls is immediately followed by the
+//! results of those calls, in the same order; nothing is ever edited or removed;
+//! the queue is drained into the transcript, never sent on its own. A session
+//! that waits for a person may stop on open calls, and only at the very end.
 
 use std::collections::HashSet;
 
@@ -127,9 +128,13 @@ impl Transcript {
     /// Checks the invariants the rest of the engine relies on. Called when a
     /// document comes back from the database, and by every test.
     ///
+    /// A call still waiting is legal, but only as the last thing in the document:
+    /// that is the shape of a session blocked on a question.
+    ///
     /// # Errors
     /// Returns the first broken invariant: unknown version, duplicated entry or
-    /// call, unanswered call, orphaned result, result out of order.
+    /// call, unresolved call with something written after it, orphaned result,
+    /// result out of order.
     pub fn validate(&self) -> Result<(), TranscriptError> {
         if self.version != TRANSCRIPT_VERSION {
             return Err(TranscriptError::UnsupportedVersion(self.version));
@@ -152,19 +157,27 @@ impl Transcript {
                             return Err(TranscriptError::DuplicateCall(call.id.clone()));
                         }
                     }
-                    for (offset, call) in requested.iter().enumerate() {
-                        match self.entries.get(index + 1 + offset) {
-                            Some(Entry::Tool { call_id, .. }) if call_id == &call.id => {}
+                    let mut answered = 0;
+                    for call in requested {
+                        match self.entries.get(index + 1 + answered) {
+                            Some(Entry::Tool { call_id, .. }) if call_id == &call.id => {
+                                answered += 1;
+                            }
                             Some(Entry::Tool { call_id, .. }) => {
                                 return Err(TranscriptError::OutOfOrderResult {
                                     expected: call.id.clone(),
                                     found: call_id.clone(),
                                 });
                             }
-                            _ => return Err(TranscriptError::MissingResult(call.id.clone())),
+                            _ => break,
                         }
                     }
-                    index += 1 + requested.len();
+                    if let Some(open) = requested.get(answered) {
+                        if index + 1 + answered != self.entries.len() {
+                            return Err(TranscriptError::MissingResult(open.id.clone()));
+                        }
+                    }
+                    index += 1 + answered;
                 }
                 Entry::Tool { call_id, .. } => {
                     return Err(TranscriptError::OrphanResult(call_id.clone()));
@@ -381,11 +394,27 @@ mod tests {
     }
 
     #[test]
-    fn validate_refuses_a_call_without_result() {
-        let mut transcript = asked(vec![call("c1", "read_thread"), call("c2", "read_thread")]);
+    fn a_transcript_may_end_on_the_call_it_is_waiting_for() {
+        let mut transcript = asked(vec![call("c1", "read_thread"), call("c2", "ask_question")]);
         transcript
             .record_result("c1", ToolResult::ok("only one"), Uuid::new_v4(), at(2))
             .unwrap();
+        assert!(transcript.validate().is_ok(), "the session waits on c2");
+        let unanswered: Vec<&str> = transcript
+            .unanswered_calls()
+            .into_iter()
+            .map(|call| call.id.as_str())
+            .collect();
+        assert_eq!(unanswered, vec!["c2"]);
+    }
+
+    #[test]
+    fn validate_refuses_an_open_call_with_something_written_after_it() {
+        let mut transcript = asked(vec![call("c1", "read_thread"), call("c2", "ask_question")]);
+        transcript
+            .record_result("c1", ToolResult::ok("only one"), Uuid::new_v4(), at(2))
+            .unwrap();
+        transcript.entries.push(user("are you there?"));
         assert_eq!(
             transcript.validate(),
             Err(TranscriptError::MissingResult("c2".to_string()))
@@ -488,12 +517,13 @@ mod tests {
     }
 
     #[test]
-    fn close_unanswered_restores_the_pairing() {
+    fn close_unanswered_answers_what_a_stop_left_open() {
         let mut transcript = asked(vec![call("c1", "read_thread"), call("c2", "ask_question")]);
-        assert!(transcript.validate().is_err(), "the call is still open");
+        assert_eq!(transcript.unanswered_calls().len(), 2, "both calls wait");
         let closed = transcript.close_unanswered("cancelled", at(4));
         assert_eq!(closed, 2);
         assert!(transcript.validate().is_ok());
+        assert_eq!(transcript.unanswered_calls().len(), 0);
         let results: Vec<&Entry> = transcript.entries.iter().skip(2).collect();
         for (result, expected) in results.iter().zip(["c1", "c2"]) {
             let Entry::Tool {

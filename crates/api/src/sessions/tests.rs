@@ -21,6 +21,7 @@ use uuid::Uuid;
 use shared::crypto::{self, MasterKey};
 use shared::error::AppResult;
 use shared::model::{ChatMessage, ChatRequest, ChatResponse, ChatToolCall};
+use shared::tool::ToolLocation;
 use shared::transcript::{Entry, ToolCall, Transcript};
 use shared::types::{Session, SessionStatus, WsEvent};
 
@@ -319,6 +320,24 @@ impl Fixture {
     }
 }
 
+/// A tool of the registry, found by its location so the test never names one:
+/// the engine must not either.
+fn tool_at(location: ToolLocation) -> String {
+    crate::tools::specs()
+        .into_iter()
+        .find(|spec| spec.location == location)
+        .expect("a tool with that location")
+        .name
+}
+
+fn waiting_tool() -> String {
+    crate::tools::specs()
+        .into_iter()
+        .find(|spec| spec.location == ToolLocation::Client)
+        .expect("a client tool")
+        .name
+}
+
 fn roles(transcript: &Transcript) -> Vec<&'static str> {
     transcript.entries.iter().map(Entry::role).collect()
 }
@@ -410,8 +429,8 @@ async fn inputs_arriving_during_a_turn_cost_one_extra_request_not_one_each() {
 async fn a_call_without_a_tool_gets_an_error_result_and_the_turn_continues() {
     let call = ChatToolCall {
         id: "call_1".to_string(),
-        name: "read_thread".to_string(),
-        arguments: "{\"path\":\".\"}".to_string(),
+        name: "nonexistent".to_string(),
+        arguments: "{}".to_string(),
     };
     let Some(fixture) = fixture(None, vec![vec![call]]).await else {
         return;
@@ -437,13 +456,127 @@ async fn a_call_without_a_tool_gets_an_error_result_and_the_turn_continues() {
             is_error,
             ..
         } => {
-            assert_eq!(name, "read_thread");
+            assert_eq!(name, "nonexistent");
             assert!(is_error);
             assert!(content.contains("unknown tool"));
         }
         other => panic!("expected a tool result, got {other:?}"),
     }
     assert_eq!(fixture.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_question_stops_the_session_and_the_answer_resumes_it() {
+    let question = ChatToolCall {
+        id: "call_1".to_string(),
+        name: waiting_tool(),
+        arguments: "{\"question\":\"prod or staging?\"}".to_string(),
+    };
+    let Some(fixture) = fixture(None, vec![vec![question]]).await else {
+        return;
+    };
+    let session_id = fixture.mention("which one is broken? <@agent>").await;
+    wake(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake");
+
+    let waiting = fixture
+        .wait_for(
+            session_id,
+            &[SessionStatus::WaitingUser, SessionStatus::Failed],
+        )
+        .await;
+    assert_eq!(waiting.status, SessionStatus::WaitingUser);
+    assert!(waiting.transcript.validate().is_ok());
+    assert_eq!(waiting.transcript.unanswered_calls().len(), 1);
+    assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
+
+    let resumed = super::answer(
+        &fixture.state,
+        fixture.tenant_id,
+        session_id,
+        "staging".to_string(),
+    )
+    .await
+    .expect("an answer");
+    let done = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(done.status, SessionStatus::Done);
+    assert_eq!(done.transcript.unanswered_calls().len(), 0);
+    assert_eq!(
+        roles(&done.transcript),
+        vec!["user", "assistant", "tool", "assistant"]
+    );
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the answer".to_string()]
+    );
+    assert!(resumed.id == session_id);
+}
+
+#[tokio::test]
+async fn the_reader_tool_never_leaves_the_thread_of_its_session() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("FIRST THREAD <@agent>").await;
+    fixture.mention_in_new_thread("OTHER THREAD <@agent>").await;
+
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    let context = crate::tools::ToolContext {
+        state: &fixture.state,
+        session: &session,
+        tenant_id: fixture.tenant_id,
+    };
+    let call = ToolCall {
+        id: "call_1".to_string(),
+        name: tool_at(ToolLocation::Server),
+        args: serde_json::json!({}),
+    };
+    match crate::tools::dispatch(&context, &call).await {
+        crate::tools::Outcome::Result(result) => {
+            assert!(!result.is_error, "{}", result.content);
+            assert!(result.content.contains("FIRST THREAD"));
+            assert!(
+                !result.content.contains("OTHER THREAD"),
+                "a tool only reads the thread of its session"
+            );
+        }
+        crate::tools::Outcome::Waits => panic!("the reader must answer"),
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_never_stops_calling_tools_fails_on_the_turn_cap() {
+    let forever: Vec<Vec<ChatToolCall>> = (0..20)
+        .map(|turn| {
+            vec![ChatToolCall {
+                id: format!("call_{turn}"),
+                name: "nonexistent".to_string(),
+                arguments: "{}".to_string(),
+            }]
+        })
+        .collect();
+    let Some(fixture) = fixture(None, forever).await else {
+        return;
+    };
+    let session_id = fixture.mention("loop forever <@agent>").await;
+    wake(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake");
+
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Failed);
+    assert_eq!(
+        session.error_code.as_deref(),
+        Some("session.too_many_steps")
+    );
+    assert!(session.transcript.validate().is_ok());
 }
 
 #[tokio::test]
@@ -489,7 +622,7 @@ async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() 
                 text: String::new(),
                 calls: vec![ToolCall {
                     id: "call_1".to_string(),
-                    name: "ask_question".to_string(),
+                    name: waiting_tool(),
                     args: serde_json::json!({ "question": "which one?" }),
                 }],
             },
@@ -548,7 +681,7 @@ async fn a_stopped_session_keeps_what_it_was_waiting_for_closed() {
             text: String::new(),
             calls: vec![ToolCall {
                 id: "call_1".to_string(),
-                name: "ask_question".to_string(),
+                name: waiting_tool(),
                 args: serde_json::json!({ "question": "which one?" }),
             }],
         }],

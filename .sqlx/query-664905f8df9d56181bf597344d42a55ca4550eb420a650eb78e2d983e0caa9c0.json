@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.thread_root_id, m.body, m.created_at,\n                  a.name AS \"account?\", ag.name AS \"agent?\"\n           FROM messages m\n           LEFT JOIN accounts a ON a.id = m.actor_account_id\n           LEFT JOIN agents ag ON ag.id = m.actor_agent_id\n           WHERE m.tenant_id = $1 AND m.channel_id = $2\n             AND (m.id = $3 OR m.thread_root_id = $3)\n           ORDER BY m.created_at DESC\n           LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "thread_root_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "body",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "account?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "agent?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "664905f8df9d56181bf597344d42a55ca4550eb420a650eb78e2d983e0caa9c0"
+}

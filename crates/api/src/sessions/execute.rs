@@ -25,6 +25,7 @@ use super::wake::log_event;
 use super::{finish, load};
 use crate::models::{elapsed_ms, ResolvedStream, Turn};
 use crate::routes::AppState;
+use crate::tools::{self, Outcome, ToolContext};
 use crate::ws;
 
 /// How long streamed text is buffered before a room push, so a fast provider does
@@ -66,6 +67,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
     let key_id = load_key(state, tenant_id).await?;
     let mut cancel = state.stops.register(session_id);
     let mut reminded = false;
+    let offered = tools::offered();
 
     for _ in 0..MAX_TURNS {
         let committed = commit_and_drain(state, tenant_id, session_id, Vec::new()).await?;
@@ -77,7 +79,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             destination: destination.as_deref(),
             model: agent.model.as_deref().unwrap_or_default(),
             max_tokens: DEFAULT_MAX_TOKENS,
-            tools: Vec::new(),
+            tools: offered.clone(),
         };
         let request = project(&transcript, &prompt);
 
@@ -138,10 +140,18 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             return Ok(());
         }
 
-        let mut entries = Vec::with_capacity(answer.response.calls.len() + 1);
-        entries.push(entry);
-        entries.extend(call_entries(&answer.response.calls));
-        commit_and_drain(state, tenant_id, session_id, entries).await?;
+        if record_calls(
+            state,
+            &session,
+            tenant_id,
+            session_id,
+            entry,
+            &answer.response.calls,
+        )
+        .await?
+        {
+            return Ok(());
+        }
     }
 
     Err(AppError::coded(
@@ -239,27 +249,103 @@ fn tool_call_of(call: &ChatToolCall) -> ToolCall {
     }
 }
 
-/// The result of every call of the turn, in the order the calls were made. Until
-/// the tool registry lands, a call can only fail: unknown tool, or arguments that
-/// are not valid JSON.
-fn call_entries(calls: &[ChatToolCall]) -> Vec<Entry> {
-    calls
+/// Runs the calls of a turn and records them with the assistant entry that asked
+/// for them. Returns whether the session is now waiting for a person, in which
+/// case it is finished for this execution.
+async fn record_calls(
+    state: &AppState,
+    session: &Session,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    entry: Entry,
+    calls: &[ChatToolCall],
+) -> AppResult<bool> {
+    let outcomes = run_calls(state, session, tenant_id, calls).await?;
+    let waiting = outcomes
         .iter()
-        .map(|call| {
-            let result = match serde_json::from_str::<serde_json::Value>(&call.arguments) {
-                Ok(_) => ToolResult::error(format!("unknown tool \"{}\"", call.name)),
-                Err(e) => ToolResult::error(format!("invalid arguments: {e}")),
-            };
-            Entry::Tool {
-                id: Uuid::new_v4(),
-                at: Utc::now(),
-                call_id: call.id.clone(),
-                name: call.name.clone(),
-                content: result.content,
-                is_error: result.is_error,
+        .filter(|(_, result)| result.is_none())
+        .count();
+    if waiting == 1 && outcomes.len() == 1 {
+        commit_entries(state, tenant_id, session_id, vec![entry]).await?;
+        if let Some(session) = finish(
+            state,
+            tenant_id,
+            session_id,
+            SessionStatus::WaitingUser,
+            None,
+        )
+        .await?
+        {
+            super::broadcast(state, &session);
+        }
+        return Ok(true);
+    }
+
+    let mut entries = Vec::with_capacity(outcomes.len() + 1);
+    entries.push(entry);
+    for (tool_call, outcome) in outcomes {
+        let result = outcome.unwrap_or_else(|| {
+            ToolResult::error("a call that waits for a person must be the only call of the turn")
+        });
+        entries.push(Entry::Tool {
+            id: Uuid::new_v4(),
+            at: Utc::now(),
+            call_id: tool_call.id,
+            name: tool_call.name,
+            content: result.content,
+            is_error: result.is_error,
+        });
+    }
+    commit_and_drain(state, tenant_id, session_id, entries).await?;
+    Ok(false)
+}
+
+/// Runs the calls of one turn, in the order the model made them, and logs each
+/// one without ever logging its arguments nor its content. `None` marks a call
+/// left open for a person.
+async fn run_calls(
+    state: &AppState,
+    session: &Session,
+    tenant_id: Uuid,
+    calls: &[ChatToolCall],
+) -> AppResult<Vec<(ToolCall, Option<ToolResult>)>> {
+    let context = ToolContext {
+        state,
+        session,
+        tenant_id,
+    };
+    let mut outcomes = Vec::with_capacity(calls.len());
+    for call in calls {
+        let tool_call = tool_call_of(call);
+        log_event(
+            state,
+            session,
+            "tool",
+            "call",
+            serde_json::json!({ "name": tool_call.name }),
+        )
+        .await?;
+        let started = Instant::now();
+        match tools::dispatch(&context, &tool_call).await {
+            Outcome::Result(result) => {
+                log_event(
+                    state,
+                    session,
+                    "tool",
+                    "result",
+                    serde_json::json!({
+                        "name": tool_call.name,
+                        "duration_ms": elapsed_ms(started),
+                        "is_error": result.is_error,
+                    }),
+                )
+                .await?;
+                outcomes.push((tool_call, Some(result)));
             }
-        })
-        .collect()
+            Outcome::Waits => outcomes.push((tool_call, None)),
+        }
+    }
+    Ok(outcomes)
 }
 
 /// Buffers the text of a streaming answer and pushes it to the channel room in
@@ -424,52 +510,19 @@ mod tests {
 
     #[test]
     fn a_call_keeps_its_arguments_structured_in_the_transcript() {
-        let entry = tool_call_of(&call("c1", "read_thread", "{\"path\":\".\"}"));
+        let entry = tool_call_of(&call("c1", "lookup", "{\"path\":\".\"}"));
         assert_eq!(entry.id, "c1");
-        assert_eq!(entry.name, "read_thread");
+        assert_eq!(entry.name, "lookup");
         assert_eq!(entry.args["path"], ".");
     }
 
     #[test]
     fn arguments_that_are_not_json_are_kept_as_text() {
-        let entry = tool_call_of(&call("c1", "read_thread", "not json"));
+        let entry = tool_call_of(&call("c1", "lookup", "not json"));
         assert_eq!(
             entry.args,
             serde_json::Value::String("not json".to_string())
         );
-    }
-
-    #[test]
-    fn every_call_gets_one_error_result_in_order() {
-        let entries = call_entries(&[
-            call("c1", "read_thread", "{\"path\":\".\"}"),
-            call("c2", "ask_question", "not json"),
-        ]);
-        assert_eq!(entries.len(), 2);
-        match (&entries[0], &entries[1]) {
-            (
-                Entry::Tool {
-                    call_id,
-                    name,
-                    content,
-                    is_error,
-                    ..
-                },
-                Entry::Tool {
-                    call_id: second,
-                    content: second_content,
-                    ..
-                },
-            ) => {
-                assert_eq!(call_id, "c1");
-                assert_eq!(name, "read_thread");
-                assert!(is_error, "no tool registry yet: the call cannot run");
-                assert!(content.contains("unknown tool"));
-                assert_eq!(second, "c2");
-                assert!(second_content.contains("invalid arguments"));
-            }
-            other => panic!("expected two tool entries, got {other:?}"),
-        }
     }
 
     #[test]

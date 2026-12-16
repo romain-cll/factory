@@ -54,6 +54,7 @@ use crate::{
         handlers::sessions::list_sessions,
         handlers::sessions::get_session,
         handlers::sessions::post_session_input,
+        handlers::sessions::post_session_answer,
         handlers::sessions::stop_session,
         handlers::secrets::list_secrets,
         handlers::secrets::create_secret,
@@ -176,6 +177,10 @@ pub fn router(
         .route("/sessions", get(handlers::list_sessions))
         .route("/sessions/{id}", get(handlers::get_session))
         .route("/sessions/{id}/inputs", post(handlers::post_session_input))
+        .route(
+            "/sessions/{id}/answers",
+            post(handlers::post_session_answer),
+        )
         .route("/sessions/{id}/stop", post(handlers::stop_session))
         .route(
             "/secrets",
@@ -237,6 +242,7 @@ mod tests {
         "/api/v1/sessions",
         "/api/v1/sessions/{id}",
         "/api/v1/sessions/{id}/inputs",
+        "/api/v1/sessions/{id}/answers",
         "/api/v1/sessions/{id}/stop",
         "/api/v1/secrets",
         "/api/v1/secrets/{id}",
