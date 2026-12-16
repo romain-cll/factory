@@ -10,7 +10,7 @@ Vocabulary, to keep discussions unambiguous: a **thread** is a flat timeline of 
 
 1. **Foundation**: accounts, workspaces, categories and channels done
 2. **Agents, workflows, steps** done
-3. **Triggers and sessions** done (the `runs` table became `agent_sessions` on December 14th)
+3. **Triggers and sessions** done (the `runs` table became `agent_sessions` on December 14th, migration `1012`; the transcript, the tool registry and the desktop session panel ship with it)
 4. **Messaging (channels, threads, mentions), published state, memory** done
 5. **Cascading settings, circuit breakers, approvals** done
 6. **Providers, models, secrets** done

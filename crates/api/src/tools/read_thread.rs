@@ -6,14 +6,13 @@ use serde_json::{json, Value};
 
 use shared::tool::{truncate_middle, ToolFlags, ToolLocation, ToolResult, ToolSpec};
 
-use super::ToolContext;
+use super::{ToolContext, OUTPUT_CHARS};
 
 pub const NAME: &str = "read_thread";
 
 const DEFAULT_LIMIT: i64 = 30;
 const MAX_LIMIT: i64 = 100;
 const MAX_BODY: usize = 2_000;
-const MAX_OUTPUT: usize = 20_000;
 
 #[must_use]
 pub fn spec() -> ToolSpec {
@@ -125,7 +124,7 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
         })
         .collect();
     lines.insert(0, format!("{} message(s):", lines.len()));
-    ToolResult::ok(truncate_middle(&lines.join("\n"), MAX_OUTPUT))
+    ToolResult::ok(truncate_middle(&lines.join("\n"), OUTPUT_CHARS))
 }
 
 #[cfg(test)]

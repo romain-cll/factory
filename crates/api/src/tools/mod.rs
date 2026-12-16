@@ -15,6 +15,12 @@ use shared::types::Session;
 
 use crate::routes::AppState;
 
+/// How much of its own output a tool may return, in characters, cut in the middle
+/// so the head and the tail both survive. It is the `limits.tool_output_chars`
+/// setting of the day the settings catalogue exists: one cap for every tool, so a
+/// tool never has to decide how much the provider should read.
+pub const OUTPUT_CHARS: usize = 20_000;
+
 /// What a tool did, or whom it waits for.
 pub enum Outcome {
     /// The call is answered.
