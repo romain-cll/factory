@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,\n                  started_at, ended_at, created_at\n           FROM runs WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50",
+  "query": "SELECT id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                  kind, status AS \"status: SessionStatus\", error_code, error_message,\n                  pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                  transcript AS \"transcript: Json<Transcript>\",\n                  last_activity_at, created_at, archived_at\n           FROM agent_sessions\n           WHERE tenant_id = $1 AND thread_root_id = $2 AND archived_at IS NULL\n           ORDER BY created_at",
   "describe": {
     "columns": [
       {
@@ -10,32 +10,32 @@
       },
       {
         "ordinal": 1,
-        "name": "trace_id",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 2,
         "name": "tenant_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 3,
+        "ordinal": 2,
         "name": "channel_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "thread_root_id",
         "type_info": "Uuid"
       },
       {
+        "ordinal": 4,
+        "name": "agent_id",
+        "type_info": "Uuid"
+      },
+      {
         "ordinal": 5,
-        "name": "source_message_id",
+        "name": "parent_session_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 6,
-        "name": "agent_id",
+        "name": "trace_id",
         "type_info": "Uuid"
       },
       {
@@ -45,7 +45,7 @@
       },
       {
         "ordinal": 8,
-        "name": "status",
+        "name": "status: SessionStatus",
         "type_info": "Text"
       },
       {
@@ -60,41 +60,54 @@
       },
       {
         "ordinal": 11,
-        "name": "started_at",
-        "type_info": "Timestamptz"
+        "name": "pending_inputs: Json<Transcript>",
+        "type_info": "Jsonb"
       },
       {
         "ordinal": 12,
-        "name": "ended_at",
-        "type_info": "Timestamptz"
+        "name": "transcript: Json<Transcript>",
+        "type_info": "Jsonb"
       },
       {
         "ordinal": 13,
+        "name": "last_activity_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
         "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "archived_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
     "nullable": [
       false,
+      false,
+      true,
       true,
       false,
       true,
       true,
-      true,
-      true,
       false,
       false,
       true,
       true,
-      true,
-      true,
-      false
+      false,
+      false,
+      false,
+      false,
+      true
     ]
   },
-  "hash": "22a8d76e0c001b26bc4d380c756b4bf0d36e073c484a0c3c2d8bcd5e7eefcf86"
+  "hash": "f643df156e3c95794c78a86bfdfafcc6430ead33d410df3a8338c36c47e41545"
 }

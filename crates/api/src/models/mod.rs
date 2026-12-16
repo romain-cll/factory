@@ -24,6 +24,11 @@ use shared::model::{
 };
 use shared::types::ProviderInfo;
 
+/// HTTP client of a provider. Re-exported so a module that implements the trait
+/// never names `reqwest` itself: the gateway owns the HTTP stack, and the
+/// `provider_isolation` rule enforces it.
+pub use reqwest::Client as HttpClient;
+
 /// Capabilities of a provider. The trait method name carries the use case
 /// (`chat`, tomorrow `image`, `audio`…): adding a capability = adding a
 /// variant here + a method on the trait.
@@ -56,7 +61,7 @@ pub trait ModelProvider: Send + Sync + 'static {
     /// One chat turn. `api_key` is the decrypted value of the secret.
     fn chat<'a>(
         &'a self,
-        http: &'a reqwest::Client,
+        http: &'a HttpClient,
         api_key: &'a str,
         req: ChatRequest,
     ) -> Pin<Box<dyn Future<Output = AppResult<ChatResponse>> + Send + 'a>>;
@@ -67,7 +72,7 @@ pub trait ModelProvider: Send + Sync + 'static {
     /// keep a stream that outlives the call that created it.
     fn chat_stream(
         self: Arc<Self>,
-        http: reqwest::Client,
+        http: HttpClient,
         api_key: String,
         req: ChatRequest,
     ) -> Pin<Box<dyn Stream<Item = AppResult<ChatEvent>> + Send + 'static>> {
@@ -75,19 +80,28 @@ pub trait ModelProvider: Send + Sync + 'static {
             stream::once(async move { self.chat(&http, &api_key, req).await }).flat_map(
                 |result: AppResult<ChatResponse>| {
                     let events: Vec<AppResult<ChatEvent>> = match result {
-                        Ok(resp) => vec![
-                            Ok(ChatEvent::Delta {
-                                content: resp.content,
-                            }),
-                            Ok(ChatEvent::Done {
+                        Ok(resp) => {
+                            let mut events = vec![Ok(ChatEvent::Delta {
+                                content: resp.content.clone(),
+                            })];
+                            for (index, call) in resp.calls.iter().enumerate() {
+                                events.push(Ok(ChatEvent::ToolCallDelta {
+                                    index: u32::try_from(index).unwrap_or(u32::MAX),
+                                    id: Some(call.id.clone()),
+                                    name: Some(call.name.clone()),
+                                    arguments_delta: call.arguments.clone(),
+                                }));
+                            }
+                            events.push(Ok(ChatEvent::Done {
                                 model: resp.model,
                                 usage: shared::model::ChatUsage {
                                     prompt_tokens: resp.prompt_tokens,
                                     completion_tokens: resp.completion_tokens,
                                     total_tokens: resp.total_tokens,
                                 },
-                            }),
-                        ],
+                            }));
+                            events
+                        }
                         Err(e) => vec![Err(e)],
                     };
                     stream::iter(events)
@@ -296,6 +310,23 @@ impl Gateway {
             api_key,
             model,
         })
+    }
+}
+
+#[cfg(test)]
+impl Gateway {
+    /// Registry with the given providers, so a test can run a session without a
+    /// network call.
+    #[must_use]
+    pub fn with_providers(providers: Vec<Arc<dyn ModelProvider>>) -> Self {
+        let mut registry: HashMap<&'static str, Arc<dyn ModelProvider>> = HashMap::new();
+        for provider in providers {
+            registry.insert(provider.id(), provider);
+        }
+        Self {
+            http: reqwest::Client::new(),
+            providers: registry,
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)\n           VALUES ($1, $2, $3, $4, 'text', $5)\n           RETURNING id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,\n                     kind, body, external_origin, created_at",
+  "query": "SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,\n                  kind, body, external_origin, created_at\n           FROM messages\n           WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id IS NULL\n           ORDER BY created_at ASC\n           LIMIT 200",
   "describe": {
     "columns": [
       {
@@ -25,7 +25,7 @@
       },
       {
         "ordinal": 4,
-        "name": "run_id",
+        "name": "session_id",
         "type_info": "Uuid"
       },
       {
@@ -62,10 +62,7 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid",
-        "Uuid",
-        "Uuid",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -82,5 +79,5 @@
       false
     ]
   },
-  "hash": "86b7bf315c5ffca1ee99a1c0b1b3fdd9b2f7df6c7dcb63480cdfa3c433cb0680"
+  "hash": "2d0be52d065c3a16ca8ba0503277c814fef34a27a1d5340c87d470dcae9ed294"
 }

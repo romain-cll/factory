@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions\n           SET transcript = $3, pending_inputs = $4, last_activity_at = $5\n           WHERE id = $1 AND tenant_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a4bb97d28106f15d0134cf3c98a178838ab1e81272fc054a12bafab366ad571"
+}

@@ -5,8 +5,8 @@ pub mod channels;
 pub mod events;
 pub mod health;
 pub mod model;
-pub mod runs;
 pub mod secrets;
+pub mod sessions;
 pub mod workspaces;
 
 pub use agents::{archive_agent, create_agent, get_agent, list_agents, update_agent};
@@ -17,6 +17,6 @@ pub use channels::{
 pub use events::list_events;
 pub use health::health;
 pub use model::{call_model, list_providers};
-pub use runs::{create_run, get_run, list_runs};
 pub use secrets::{create_secret, delete_secret, list_secrets};
+pub use sessions::{get_session, list_sessions, post_session_input, stop_session};
 pub use workspaces::list_workspaces;

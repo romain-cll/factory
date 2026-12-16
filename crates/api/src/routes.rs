@@ -50,10 +50,11 @@ use crate::{
         handlers::agents::get_agent,
         handlers::agents::update_agent,
         handlers::agents::archive_agent,
-        handlers::runs::create_run,
         handlers::events::list_events,
-        handlers::runs::list_runs,
-        handlers::runs::get_run,
+        handlers::sessions::list_sessions,
+        handlers::sessions::get_session,
+        handlers::sessions::post_session_input,
+        handlers::sessions::stop_session,
         handlers::secrets::list_secrets,
         handlers::secrets::create_secret,
         handlers::secrets::delete_secret,
@@ -78,10 +79,10 @@ use crate::{
         shared::types::CreateSecret,
         shared::types::SecretMeta,
         shared::types::ProviderInfo,
-        shared::types::CreateRun,
-        shared::types::Run,
+        shared::types::Session,
+        shared::types::SessionStatus,
+        shared::types::CreateSessionInput,
         shared::types::Event,
-        shared::types::RunResponse,
         shared::types::Channel,
         shared::types::CreateChannel,
         shared::types::Message,
@@ -103,7 +104,7 @@ use crate::{
         (name = "workspaces", description = "Workspaces of the account"),
         (name = "channels", description = "Channels and messages"),
         (name = "agents", description = "Agents"),
-        (name = "runs", description = "Agent runs"),
+        (name = "sessions", description = "Agent sessions"),
         (name = "secrets", description = "Provider API keys (encrypted at rest)"),
         (name = "model", description = "Model calls and provider catalog"),
         (name = "health", description = "Health check")
@@ -130,6 +131,7 @@ pub fn router(
         master_key,
         gateway: Gateway::new(),
         ws_hub: WsHub::default(),
+        stops: crate::sessions::Stops::default(),
     };
 
     let public = Router::new()
@@ -170,10 +172,11 @@ pub fn router(
                 .patch(handlers::update_agent)
                 .delete(handlers::archive_agent),
         )
-        .route("/agents/{id}/runs", post(handlers::create_run))
         .route("/events", get(handlers::list_events))
-        .route("/runs", get(handlers::list_runs))
-        .route("/runs/{id}", get(handlers::get_run))
+        .route("/sessions", get(handlers::list_sessions))
+        .route("/sessions/{id}", get(handlers::get_session))
+        .route("/sessions/{id}/inputs", post(handlers::post_session_input))
+        .route("/sessions/{id}/stop", post(handlers::stop_session))
         .route(
             "/secrets",
             get(handlers::list_secrets).post(handlers::create_secret),
@@ -209,6 +212,7 @@ pub struct AppState {
     pub master_key: MasterKey,
     pub gateway: Gateway,
     pub ws_hub: WsHub,
+    pub stops: crate::sessions::Stops,
 }
 
 #[cfg(test)]
@@ -230,9 +234,10 @@ mod tests {
         "/api/v1/threads/{id}",
         "/api/v1/agents",
         "/api/v1/agents/{id}",
-        "/api/v1/agents/{id}/runs",
-        "/api/v1/runs",
-        "/api/v1/runs/{id}",
+        "/api/v1/sessions",
+        "/api/v1/sessions/{id}",
+        "/api/v1/sessions/{id}/inputs",
+        "/api/v1/sessions/{id}/stop",
         "/api/v1/secrets",
         "/api/v1/secrets/{id}",
         "/api/v1/model/call",

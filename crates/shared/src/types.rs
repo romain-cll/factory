@@ -7,6 +7,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 use validator::Validate;
 
+use crate::transcript::Transcript;
+
 /// Account identifier (table `accounts`, core schema).
 pub type AccountId = Uuid;
 
@@ -25,8 +27,8 @@ pub type WorkflowId = Uuid;
 /// Step identifier.
 pub type StepId = Uuid;
 
-/// Run identifier.
-pub type RunId = Uuid;
+/// Session identifier (table `agent_sessions`).
+pub type SessionId = Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
 pub struct Workspace {
@@ -200,55 +202,62 @@ pub struct ProviderInfo {
     pub models: Vec<String>,
 }
 
-/// Manual trigger of an agent run (milestone 2: one wake-up = one model call).
-/// `key` = id of the secret (table `secrets`) carrying the provider and the API key.
-#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
-pub struct CreateRun {
-    #[schema(value_type = uuid::Uuid)]
-    pub key: Uuid,
-    #[validate(length(min = 1, max = 8_000))]
-    pub input: String,
+/// Status of a session. `queued` and `running` do not survive an API restart
+/// (they become `failed(interrupted)`); `waiting_user` does, because its pending
+/// call is in the transcript. A session with nothing in flight is `done` or
+/// `cancelled`, there is no "inactive" status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum SessionStatus {
+    Queued,
+    Running,
+    WaitingUser,
+    Done,
+    Failed,
+    Cancelled,
 }
 
-/// Row of the `runs` table: current state of an execution (details are in `events`).
+/// Row of the `agent_sessions` table: the provider conversation of one agent in
+/// one thread, with the queue of what it was told but has not integrated yet.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct Run {
+pub struct Session {
     #[schema(value_type = uuid::Uuid)]
-    pub id: RunId,
-    #[schema(value_type = Option<uuid::Uuid>)]
-    pub trace_id: Option<Uuid>,
+    pub id: SessionId,
     #[schema(value_type = uuid::Uuid)]
     pub tenant_id: TenantId,
-    /// Output channel, `None` = outside a channel.
+    /// The channel the session answers in, `None` only for an automatic wake
+    /// that has not found its destination yet.
     #[schema(value_type = Option<uuid::Uuid>)]
     pub channel_id: Option<ChannelId>,
-    /// Thread of the run (from the source message), `None` = channel level.
+    /// The thread it publishes in: `None` only for an automatic wake.
     #[schema(value_type = Option<uuid::Uuid>)]
     pub thread_root_id: Option<Uuid>,
-    /// Message that woke the run (mention), `None` = manual/trigger.
+    #[schema(value_type = uuid::Uuid)]
+    pub agent_id: AgentId,
+    /// Sub-agent session, `None` otherwise. Depth is one.
     #[schema(value_type = Option<uuid::Uuid>)]
-    pub source_message_id: Option<Uuid>,
+    pub parent_session_id: Option<SessionId>,
     #[schema(value_type = Option<uuid::Uuid>)]
-    pub agent_id: Option<AgentId>,
+    pub trace_id: Option<Uuid>,
     pub kind: String,
-    pub status: String,
+    pub status: SessionStatus,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
-    pub started_at: Option<DateTime<Utc>>,
-    pub ended_at: Option<DateTime<Utc>>,
+    /// What the session was told and has not integrated yet, FIFO.
+    pub pending_inputs: Transcript,
+    /// What the provider read, append-only.
+    pub transcript: Transcript,
+    pub last_activity_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
+    pub archived_at: Option<DateTime<Utc>>,
 }
 
-/// Response of a launched run: run state + model answer + logged usage.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct RunResponse {
-    pub run: Run,
-    pub answer: Option<String>,
-    pub model: Option<String>,
-    pub prompt_tokens: Option<u32>,
-    pub completion_tokens: Option<u32>,
-    pub cost_eur: Option<f64>,
-    pub latency_ms: Option<u64>,
+/// A note written straight into a session, queued like a mention in its thread.
+#[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
+pub struct CreateSessionInput {
+    #[validate(length(min = 1, max = 8_000))]
+    pub text: String,
 }
 
 /// Row of the `channels` table: a category, a channel or a direct conversation.
@@ -318,9 +327,9 @@ pub struct Message {
     pub channel_id: ChannelId,
     #[schema(value_type = Option<uuid::Uuid>)]
     pub thread_root_id: Option<Uuid>,
-    /// Producing run, `None` = human author.
+    /// Producing session, `None` = human author.
     #[schema(value_type = Option<uuid::Uuid>)]
-    pub run_id: Option<RunId>,
+    pub session_id: Option<SessionId>,
     #[schema(value_type = Option<uuid::Uuid>)]
     pub actor_account_id: Option<AccountId>,
     #[schema(value_type = Option<uuid::Uuid>)]
@@ -371,13 +380,13 @@ pub struct Event {
     #[schema(value_type = Option<uuid::Uuid>)]
     pub trace_id: Option<Uuid>,
     #[schema(value_type = Option<uuid::Uuid>)]
-    pub run_id: Option<RunId>,
+    pub session_id: Option<SessionId>,
     #[schema(value_type = Option<uuid::Uuid>)]
     pub actor_account_id: Option<AccountId>,
     #[schema(value_type = Option<uuid::Uuid>)]
     pub actor_agent_id: Option<AgentId>,
     pub category: String,
-    /// Type inside the category: `call`, `run`, `message`, …
+    /// Type inside the category: `call`, `started`, `message`, …
     #[serde(rename = "type")]
     pub event_type: String,
     pub data: serde_json::Value,
@@ -393,20 +402,18 @@ pub enum WsEvent {
         channel_id: ChannelId,
         message: Message,
     },
-    RunUpdated {
+    SessionUpdated {
         #[schema(value_type = uuid::Uuid)]
         channel_id: ChannelId,
-        run: Run,
+        session: Session,
     },
     /// Text an agent is writing right now. Ephemeral: the finished answer only
-    /// ever reaches the client as a `MessageCreated` on the same `run_id`.
-    RunDelta {
+    /// ever reaches the client as a `MessageCreated` on the same channel.
+    SessionDelta {
         #[schema(value_type = uuid::Uuid)]
         channel_id: ChannelId,
-        #[schema(value_type = Option<uuid::Uuid>)]
-        thread_root_id: Option<Uuid>,
         #[schema(value_type = uuid::Uuid)]
-        run_id: RunId,
+        session_id: SessionId,
         #[schema(value_type = uuid::Uuid)]
         agent_id: AgentId,
         delta: String,

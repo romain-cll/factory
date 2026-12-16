@@ -256,18 +256,6 @@ pub fn cost_eur(model: &str, prompt_tokens: u32, completion_tokens: u32) -> Opti
     )
 }
 
-/// Builds the messages of an agent run: mission in `system`, input in `user`.
-/// An empty mission sends no system message.
-#[must_use]
-pub fn build_agent_messages(mission: &str, input: &str) -> Vec<ChatMessage> {
-    let mut messages = Vec::new();
-    if !mission.trim().is_empty() {
-        messages.push(ChatMessage::system(mission));
-    }
-    messages.push(ChatMessage::user(input));
-    messages
-}
-
 /// `data` jsonb of the `model.call` event. Never contains the prompt or the response.
 /// `provider` and `secret_id` are added by the caller (handler).
 #[must_use]
@@ -316,23 +304,6 @@ mod tests {
     #[test]
     fn cost_zero_tokens() {
         assert_eq!(cost_eur("mistral-small-latest", 0, 0), Some(0.0));
-    }
-
-    #[test]
-    fn agent_messages_ont_mission_en_system_et_input_en_user() {
-        let messages = build_agent_messages("You are a monitoring agent.", "summarize this");
-        assert_eq!(messages.len(), 2);
-        assert_eq!(messages[0].role, "system");
-        assert_eq!(messages[0].content, "You are a monitoring agent.");
-        assert_eq!(messages[1].role, "user");
-        assert_eq!(messages[1].content, "summarize this");
-    }
-
-    #[test]
-    fn agent_messages_sans_mission() {
-        let messages = build_agent_messages("   ", "hi");
-        assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].role, "user");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE runs SET status = $3, error_code = $4, error_message = $5, ended_at = CASE WHEN $3 IN ('done', 'failed', 'cancelled') THEN now() ELSE ended_at END\n           WHERE id = $1 AND tenant_id = $2\n           RETURNING id, trace_id, tenant_id, channel_id, thread_root_id, source_message_id, agent_id, kind, status, error_code, error_message,\n                     started_at, ended_at, created_at",
+  "query": "UPDATE agent_sessions\n           SET status = $3, error_code = $4, error_message = $5, last_activity_at = now()\n           WHERE id = $1 AND tenant_id = $2 AND status = 'running'\n           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                     kind, status AS \"status: SessionStatus\", error_code, error_message,\n                     pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                     transcript AS \"transcript: Json<Transcript>\",\n                     last_activity_at, created_at, archived_at",
   "describe": {
     "columns": [
       {
@@ -10,32 +10,32 @@
       },
       {
         "ordinal": 1,
-        "name": "trace_id",
-        "type_info": "Uuid"
-      },
-      {
-        "ordinal": 2,
         "name": "tenant_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 3,
+        "ordinal": 2,
         "name": "channel_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "thread_root_id",
         "type_info": "Uuid"
       },
       {
+        "ordinal": 4,
+        "name": "agent_id",
+        "type_info": "Uuid"
+      },
+      {
         "ordinal": 5,
-        "name": "source_message_id",
+        "name": "parent_session_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 6,
-        "name": "agent_id",
+        "name": "trace_id",
         "type_info": "Uuid"
       },
       {
@@ -45,7 +45,7 @@
       },
       {
         "ordinal": 8,
-        "name": "status",
+        "name": "status: SessionStatus",
         "type_info": "Text"
       },
       {
@@ -60,17 +60,27 @@
       },
       {
         "ordinal": 11,
-        "name": "started_at",
-        "type_info": "Timestamptz"
+        "name": "pending_inputs: Json<Transcript>",
+        "type_info": "Jsonb"
       },
       {
         "ordinal": 12,
-        "name": "ended_at",
-        "type_info": "Timestamptz"
+        "name": "transcript: Json<Transcript>",
+        "type_info": "Jsonb"
       },
       {
         "ordinal": 13,
+        "name": "last_activity_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
         "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "archived_at",
         "type_info": "Timestamptz"
       }
     ],
@@ -85,20 +95,22 @@
     },
     "nullable": [
       false,
+      false,
+      true,
       true,
       false,
       true,
       true,
-      true,
-      true,
       false,
       false,
       true,
       true,
-      true,
-      true,
-      false
+      false,
+      false,
+      false,
+      false,
+      true
     ]
   },
-  "hash": "550737390ee94bdd012dcee8bd4e278530dd4169fed51b75c60481d3a4acc720"
+  "hash": "0d0caaff5b6fab3e0b9a20275d849f899b739d0790b5c6cb40b75015c827342d"
 }

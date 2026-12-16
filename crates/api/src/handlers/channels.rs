@@ -1,6 +1,6 @@
 //! Channels and messages: Discord-style list, post with server-side mention
-//! extraction. A mention `<@agent_id>` wakes the agent (background run) and is
-//! broadcast on the channel's WebSocket room, like every new message.
+//! extraction. A mention `<@agent_id>` lands in the queue of that agent's session
+//! in the thread, in the same transaction as the message, then wakes it.
 //! Deleting is a soft delete (`archived_at`): a channel keeps its messages, and
 //! the channels of an archived category are left in place as orphans.
 
@@ -22,9 +22,9 @@ use shared::{
     },
 };
 
-use crate::handlers::runs::spawn_agent_run;
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
+use crate::sessions;
 use crate::ws;
 
 #[utoipa::path(get, path = "/api/v1/channels", tag = "channels", responses((status = 200, description = "Channels of the workspace", body = [shared::types::Channel]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
@@ -145,7 +145,7 @@ pub async fn list_messages(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let messages = sqlx::query_as!(
         Message,
-        r#"SELECT id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
+        r#"SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
                   kind, body, external_origin, created_at
            FROM messages
            WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id IS NULL
@@ -193,7 +193,7 @@ pub async fn get_thread(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     let message = sqlx::query_as!(
         Message,
-        r#"SELECT id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
+        r#"SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
                   kind, body, external_origin, created_at
            FROM messages
            WHERE tenant_id = $1 AND id = $2 AND thread_root_id IS NULL"#,
@@ -213,7 +213,7 @@ pub async fn get_thread(
 
     let replies = sqlx::query_as!(
         Message,
-        r#"SELECT id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
+        r#"SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
                   kind, body, external_origin, created_at
            FROM messages
            WHERE tenant_id = $1 AND thread_root_id = $2
@@ -255,12 +255,13 @@ pub async fn post_message(
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
 
+    let mut tx = state.pool.begin().await.map_err(AppError::Database)?;
     let channel = sqlx::query!(
         r#"SELECT id FROM channels WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
         channel_id,
         tenant_id
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(AppError::Database)?
     .ok_or_else(|| AppError::coded(ErrorCode::ChannelNotFound, 404, "channel not found"))?;
@@ -269,7 +270,7 @@ pub async fn post_message(
         Message,
         r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
            VALUES ($1, $2, $3, $4, 'text', $5)
-           RETURNING id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
+           RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
                      kind, body, external_origin, created_at"#,
         tenant_id,
         channel.id,
@@ -277,7 +278,7 @@ pub async fn post_message(
         auth.0,
         payload.body
     )
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(AppError::Database)?;
 
@@ -289,9 +290,29 @@ pub async fn post_message(
         auth.0,
         serde_json::json!({ "message_id": message.id })
     )
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await
     .map_err(AppError::Database)?;
+
+    let mut woken = Vec::new();
+    for agent_id in extract_mentions(&message.body) {
+        let exists = sqlx::query_scalar!(
+            r#"SELECT id FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
+            agent_id,
+            tenant_id
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::Database)?;
+        if exists.is_none() {
+            continue;
+        }
+        let session_id = sessions::enqueue_mention(&mut tx, tenant_id, agent_id, &message).await?;
+        if !woken.contains(&session_id) {
+            woken.push(session_id);
+        }
+    }
+    tx.commit().await.map_err(AppError::Database)?;
 
     ws::push_event(
         &state.ws_hub,
@@ -302,97 +323,13 @@ pub async fn post_message(
         },
     );
 
-    wake_mentioned_agents(&state, tenant_id, channel.id, &message).await;
-
-    Ok(Json(message))
-}
-
-/// Posts a message authored by an agent (e.g. a run's answer) and broadcasts it.
-pub(crate) async fn post_agent_message(
-    state: &AppState,
-    tenant_id: Uuid,
-    channel_id: Uuid,
-    thread_root_id: Option<Uuid>,
-    agent_id: Uuid,
-    run_id: Uuid,
-    body: &str,
-) -> AppResult<Message> {
-    let message = sqlx::query_as!(
-        Message,
-        r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, run_id, actor_agent_id, kind, body)
-           VALUES ($1, $2, $3, $4, $5, 'text', $6)
-           RETURNING id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,
-                     kind, body, external_origin, created_at"#,
-        tenant_id,
-        channel_id,
-        thread_root_id,
-        Some(run_id),
-        agent_id,
-        body
-    )
-    .fetch_one(&state.pool)
-    .await
-    .map_err(AppError::Database)?;
-
-    sqlx::query!(
-        r#"INSERT INTO events (tenant_id, channel_id, actor_agent_id, category, type, data)
-           VALUES ($1, $2, $3, 'message', 'posted', $4)"#,
-        tenant_id,
-        channel_id,
-        agent_id,
-        serde_json::json!({ "message_id": message.id })
-    )
-    .execute(&state.pool)
-    .await
-    .map_err(AppError::Database)?;
-
-    ws::push_event(
-        &state.ws_hub,
-        channel_id,
-        &WsEvent::MessageCreated {
-            channel_id,
-            message: message.clone(),
-        },
-    );
-    Ok(message)
-}
-
-/// Extracts `<@agent_id>` mentions, stores them, and wakes each mentioned agent
-/// with a background run on this channel (first workspace key as provider key).
-async fn wake_mentioned_agents(
-    state: &AppState,
-    tenant_id: Uuid,
-    channel_id: Uuid,
-    message: &Message,
-) {
-    for agent_id in extract_mentions(&message.body) {
-        let agent_exists = sqlx::query_scalar!(
-            r#"SELECT id FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
-            agent_id,
-            tenant_id
-        )
-        .fetch_optional(&state.pool)
-        .await;
-        let Ok(Some(_)) = agent_exists else {
-            continue;
-        };
-
-        let key = sqlx::query_scalar!(
-            r#"SELECT id FROM secrets WHERE tenant_id = $1 ORDER BY updated_at LIMIT 1"#,
-            tenant_id
-        )
-        .fetch_optional(&state.pool)
-        .await;
-        let Ok(Some(key_id)) = key else {
-            tracing::warn!(channel = %channel_id, "mention but no workspace key, agent not woken");
-            continue;
-        };
-
-        match spawn_agent_run(state, tenant_id, agent_id, message, key_id).await {
-            Ok(_run) => {}
-            Err(e) => tracing::error!(error = %e, "failed to wake mentioned agent"),
+    for session_id in woken {
+        if let Err(e) = sessions::wake(&state, tenant_id, session_id).await {
+            tracing::error!(error = %e, %session_id, "failed to wake the session a mention opened");
         }
     }
+
+    Ok(Json(message))
 }
 
 /// Extracts agent ids from `<@uuid>` mentions in a message body.

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, channel_id, thread_root_id, run_id, actor_account_id, actor_agent_id,\n                  kind, body, external_origin, created_at\n           FROM messages\n           WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id IS NULL\n           ORDER BY created_at ASC\n           LIMIT 200",
+  "query": "SELECT id, tenant_id, channel_id, trace_id, session_id, actor_account_id, actor_agent_id,\n                  category, type AS event_type, data, created_at\n           FROM events\n           WHERE tenant_id = $1\n             AND ($2::text IS NULL OR category = $2)\n           ORDER BY created_at DESC\n           LIMIT $3 OFFSET $4",
   "describe": {
     "columns": [
       {
@@ -20,12 +20,12 @@
       },
       {
         "ordinal": 3,
-        "name": "thread_root_id",
+        "name": "trace_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 4,
-        "name": "run_id",
+        "name": "session_id",
         "type_info": "Uuid"
       },
       {
@@ -40,18 +40,18 @@
       },
       {
         "ordinal": 7,
-        "name": "kind",
+        "name": "category",
         "type_info": "Text"
       },
       {
         "ordinal": 8,
-        "name": "body",
+        "name": "event_type",
         "type_info": "Text"
       },
       {
         "ordinal": 9,
-        "name": "external_origin",
-        "type_info": "Bool"
+        "name": "data",
+        "type_info": "Jsonb"
       },
       {
         "ordinal": 10,
@@ -62,13 +62,15 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Text",
+        "Int8",
+        "Int8"
       ]
     },
     "nullable": [
       false,
       false,
-      false,
+      true,
       true,
       true,
       true,
@@ -79,5 +81,5 @@
       false
     ]
   },
-  "hash": "374371bdd5b4aae9cdabf4d789314c0bd1261207466113b0e8c042096fb07cde"
+  "hash": "99afab2de9952ac79be554621cba299ea4a3d269f67e460322edb988552cacea"
 }

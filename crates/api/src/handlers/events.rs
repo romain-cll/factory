@@ -45,7 +45,7 @@ pub async fn list_events(
 
     let events = sqlx::query_as!(
         Event,
-        r#"SELECT id, tenant_id, channel_id, trace_id, run_id, actor_account_id, actor_agent_id,
+        r#"SELECT id, tenant_id, channel_id, trace_id, session_id, actor_account_id, actor_agent_id,
                   category, type AS event_type, data, created_at
            FROM events
            WHERE tenant_id = $1

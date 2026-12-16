@@ -1,0 +1,582 @@
+//! Integration tests of the session engine against a real database.
+//!
+//! Skipped unless `FACTORY_TEST_DATABASE_URL` is set, because CI runs nextest
+//! with no Postgres. Run them locally with:
+//! `FACTORY_TEST_DATABASE_URL=$DATABASE_URL cargo nextest run -p api sessions::`
+//!
+//! Every test creates its own workspace with fresh ids and never truncates a
+//! table, so it is safe against a development database.
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use sqlx::PgPool;
+use tokio::sync::Notify;
+use uuid::Uuid;
+
+use shared::crypto::{self, MasterKey};
+use shared::error::AppResult;
+use shared::model::{ChatMessage, ChatRequest, ChatResponse, ChatToolCall};
+use shared::transcript::{Entry, ToolCall, Transcript};
+use shared::types::{Session, SessionStatus, WsEvent};
+
+use super::{enqueue_mention, reconcile, wake};
+use crate::auth::LogSender;
+use crate::models::{Capability, Gateway, HttpClient, ModelProvider};
+use crate::routes::AppState;
+use crate::ws::WsHub;
+
+const WAIT: Duration = Duration::from_secs(10);
+const POLL: Duration = Duration::from_millis(20);
+
+/// A provider that answers instantly, or waits on a gate so the test can send
+/// more inputs while a turn is in flight.
+struct FakeProvider {
+    calls: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
+    gate: Option<Arc<Notify>>,
+    script: Arc<Mutex<VecDeque<Vec<ChatToolCall>>>>,
+}
+
+impl ModelProvider for FakeProvider {
+    fn id(&self) -> &'static str {
+        "fake"
+    }
+
+    fn name(&self) -> &'static str {
+        "Fake"
+    }
+
+    fn capabilities(&self) -> &'static [Capability] {
+        &[Capability::Chat]
+    }
+
+    fn models(&self) -> &'static [&'static str] {
+        &["fake-1"]
+    }
+
+    fn chat<'a>(
+        &'a self,
+        _http: &'a HttpClient,
+        _api_key: &'a str,
+        req: ChatRequest,
+    ) -> Pin<Box<dyn Future<Output = AppResult<ChatResponse>> + Send + 'a>> {
+        Box::pin(async move {
+            let index = self.calls.fetch_add(1, Ordering::SeqCst);
+            if let Ok(mut requests) = self.requests.lock() {
+                requests.push(req.messages.clone());
+            }
+            if index == 0 {
+                if let Some(gate) = &self.gate {
+                    gate.notified().await;
+                }
+            }
+            let calls = self
+                .script
+                .lock()
+                .ok()
+                .and_then(|mut script| script.pop_front())
+                .unwrap_or_default();
+            Ok(ChatResponse {
+                model: req.model,
+                content: "the answer".to_string(),
+                calls,
+                prompt_tokens: 1,
+                completion_tokens: 1,
+                total_tokens: 2,
+                cost_eur: None,
+                latency_ms: 1,
+            })
+        })
+    }
+}
+
+/// The rows one test owns, so a failure names them.
+struct Ids {
+    tenant: Uuid,
+    account: Uuid,
+    agent: Uuid,
+    channel: Uuid,
+    root: Uuid,
+}
+
+struct Fixture {
+    state: AppState,
+    pool: PgPool,
+    tenant_id: Uuid,
+    agent_id: Uuid,
+    channel_id: Uuid,
+    root_id: Uuid,
+    calls: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
+}
+
+/// Writes the rows of one test: a workspace, its owner, an agent, a channel, the
+/// root message of a thread, and a provider key.
+async fn seed(pool: &PgPool, ids: &Ids, ciphertext: &[u8]) {
+    let tenant_id = ids.tenant;
+    let account_id = ids.account;
+    let agent_id = ids.agent;
+    let channel_id = ids.channel;
+    let root_id = ids.root;
+    sqlx::query!(
+        r#"INSERT INTO workspaces (id, name) VALUES ($1, $2)"#,
+        tenant_id,
+        format!("test {tenant_id}")
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO accounts (id, email, name, unique_username) VALUES ($1, $2, $3, $4)"#,
+        account_id,
+        format!("{account_id}@test.dev"),
+        "Tester",
+        format!("tester_{}", &account_id.simple().to_string()[..8])
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO workspace_members (tenant_id, account_id, role) VALUES ($1, $2, 'owner')"#,
+        tenant_id,
+        account_id
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO agents (tenant_id, id, name, mission, status) VALUES ($1, $2, 'Watcher', 'Watch the deployments.', 'active')"#,
+        tenant_id,
+        agent_id
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO channels (tenant_id, id, kind, name, is_private) VALUES ($1, $2, 'channel', 'infra', false)"#,
+        tenant_id,
+        channel_id
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO messages (tenant_id, id, channel_id, actor_account_id, kind, body)
+           VALUES ($1, $2, $3, $4, 'text', 'which service is down?')"#,
+        tenant_id,
+        root_id,
+        channel_id,
+        account_id
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO secrets (tenant_id, name, ciphertext, key_version, provider)
+           VALUES ($1, 'fake', $2, 1, 'fake')"#,
+        tenant_id,
+        ciphertext
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+}
+
+/// Nothing to run without a database: the CI has none.
+async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> Option<Fixture> {
+    let Ok(url) = std::env::var("FACTORY_TEST_DATABASE_URL") else {
+        return None;
+    };
+    let pool = PgPool::connect(&url).await.expect("the test database");
+    sqlx::migrate!("../../migrations")
+        .run(&pool)
+        .await
+        .expect("the migrations");
+
+    let ids = Ids {
+        tenant: Uuid::new_v4(),
+        account: Uuid::new_v4(),
+        agent: Uuid::new_v4(),
+        channel: Uuid::new_v4(),
+        root: Uuid::new_v4(),
+    };
+    let master_key = MasterKey::from_hex(&"1".repeat(64)).expect("a master key");
+    let ciphertext = crypto::encrypt(b"sk-fake", &master_key).expect("a ciphertext");
+    seed(&pool, &ids, &ciphertext).await;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let gateway = Gateway::with_providers(vec![Arc::new(FakeProvider {
+        calls: calls.clone(),
+        requests: requests.clone(),
+        gate,
+        script: Arc::new(Mutex::new(script.into())),
+    })]);
+    let state = AppState {
+        pool: pool.clone(),
+        email_sender: Arc::new(LogSender),
+        access_secret: "test-secret".to_string(),
+        hash_pepper: "test-pepper".to_string(),
+        master_key,
+        gateway,
+        ws_hub: WsHub::default(),
+        stops: super::Stops::default(),
+    };
+    Some(Fixture {
+        state,
+        pool,
+        tenant_id: ids.tenant,
+        agent_id: ids.agent,
+        channel_id: ids.channel,
+        root_id: ids.root,
+        calls,
+        requests,
+    })
+}
+
+impl Fixture {
+    /// Posts a root message in the channel and mentions the agent there, which
+    /// opens a session in a new thread.
+    async fn mention_in_new_thread(&self, body: &str) -> Uuid {
+        let mut tx = self.pool.begin().await.expect("a transaction");
+        let root = sqlx::query_as!(
+            shared::types::Message,
+            r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
+               VALUES ($1, $2, (SELECT id FROM accounts LIMIT 1), 'text', $3)
+               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                         actor_agent_id, kind, body, external_origin, created_at"#,
+            self.tenant_id,
+            self.channel_id,
+            body
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .expect("a root message");
+        let session_id = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &root)
+            .await
+            .expect("a queue entry");
+        tx.commit().await.expect("a commit");
+        session_id
+    }
+
+    /// Posts a message in the thread that mentions the agent, in one transaction,
+    /// and returns the session it landed in.
+    async fn mention(&self, body: &str) -> Uuid {
+        let mut tx = self.pool.begin().await.expect("a transaction");
+        let message = sqlx::query_as!(
+            shared::types::Message,
+            r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
+               VALUES ($1, $2, $3, (SELECT id FROM accounts LIMIT 1), 'text', $4)
+               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                         actor_agent_id, kind, body, external_origin, created_at"#,
+            self.tenant_id,
+            self.channel_id,
+            self.root_id,
+            body
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .expect("a message");
+        let session_id = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
+            .await
+            .expect("a queue entry");
+        tx.commit().await.expect("a commit");
+        session_id
+    }
+
+    async fn wait_for(&self, session_id: Uuid, statuses: &[SessionStatus]) -> Session {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let session = super::load(&self.state, self.tenant_id, session_id)
+                .await
+                .expect("a session");
+            if statuses.contains(&session.status) {
+                return session;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "session {session_id} stayed {:?}",
+                session.status
+            );
+            tokio::time::sleep(POLL).await;
+        }
+    }
+
+    async fn answers(&self, session_id: Uuid) -> Vec<String> {
+        sqlx::query_scalar!(
+            r#"SELECT body FROM messages WHERE tenant_id = $1 AND session_id = $2 ORDER BY created_at"#,
+            self.tenant_id,
+            session_id
+        )
+        .fetch_all(&self.pool)
+        .await
+        .expect("the answers")
+    }
+}
+
+fn roles(transcript: &Transcript) -> Vec<&'static str> {
+    transcript.entries.iter().map(Entry::role).collect()
+}
+
+#[tokio::test]
+async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+    wake(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake");
+
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(roles(&session.transcript), vec!["user", "assistant"]);
+    assert!(session.pending_inputs.is_empty(), "the queue was drained");
+    assert!(session.transcript.validate().is_ok());
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the answer".to_string()],
+        "the answer lands in the thread of the session"
+    );
+    assert_eq!(session.thread_root_id, Some(fixture.root_id));
+    assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
+
+    let posted = sqlx::query!(
+        r#"SELECT thread_root_id FROM messages WHERE tenant_id = $1 AND session_id = $2"#,
+        fixture.tenant_id,
+        session_id
+    )
+    .fetch_one(&fixture.pool)
+    .await
+    .expect("the posted message");
+    assert_eq!(posted.thread_root_id, Some(fixture.root_id));
+}
+
+#[tokio::test]
+async fn inputs_arriving_during_a_turn_cost_one_extra_request_not_one_each() {
+    let gate = Arc::new(Notify::new());
+    let Some(fixture) = fixture(Some(gate.clone()), Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("first <@agent>").await;
+    wake(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake");
+
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while fixture.calls.load(Ordering::SeqCst) == 0 {
+        assert!(tokio::time::Instant::now() < deadline, "no call in flight");
+        tokio::time::sleep(POLL).await;
+    }
+    fixture.mention("second <@agent>").await;
+    fixture.mention("third <@agent>").await;
+    gate.notify_one();
+
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        2,
+        "the two queued inputs travel in a single second request"
+    );
+    let requests = fixture.requests.lock().expect("the recorded requests");
+    let second: Vec<&str> = requests[1]
+        .iter()
+        .filter(|message| message.role == "user")
+        .map(|message| message.content.as_str())
+        .collect();
+    assert_eq!(
+        second,
+        vec!["first <@agent>", "second <@agent>", "third <@agent>"],
+        "the history carries the first input, the two others arrived together"
+    );
+    drop(requests);
+    assert_eq!(
+        roles(&session.transcript),
+        vec!["user", "assistant", "user", "user", "assistant"]
+    );
+}
+
+#[tokio::test]
+async fn a_call_without_a_tool_gets_an_error_result_and_the_turn_continues() {
+    let call = ChatToolCall {
+        id: "call_1".to_string(),
+        name: "read_thread".to_string(),
+        arguments: "{\"path\":\".\"}".to_string(),
+    };
+    let Some(fixture) = fixture(None, vec![vec![call]]).await else {
+        return;
+    };
+    let session_id = fixture.mention("hello <@agent>").await;
+    wake(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake");
+
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(
+        roles(&session.transcript),
+        vec!["user", "assistant", "tool", "assistant"]
+    );
+    assert!(session.transcript.validate().is_ok());
+    match &session.transcript.entries[2] {
+        Entry::Tool {
+            name,
+            content,
+            is_error,
+            ..
+        } => {
+            assert_eq!(name, "read_thread");
+            assert!(is_error);
+            assert!(content.contains("unknown tool"));
+        }
+        other => panic!("expected a tool result, got {other:?}"),
+    }
+    assert_eq!(fixture.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_second_session_for_the_same_agent_and_thread_is_refused() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("first <@agent>").await;
+    let duplicate = sqlx::query!(
+        r#"INSERT INTO agent_sessions (tenant_id, channel_id, thread_root_id, agent_id, kind, status)
+           VALUES ($1, $2, $3, $4, 'agent', 'queued')"#,
+        fixture.tenant_id,
+        fixture.channel_id,
+        fixture.root_id,
+        fixture.agent_id
+    )
+    .execute(&fixture.pool)
+    .await;
+    assert!(
+        duplicate.is_err(),
+        "the unique index must refuse a second session {session_id}"
+    );
+}
+
+#[tokio::test]
+async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("hello <@agent>").await;
+    let waiting_id = fixture.mention_in_new_thread("hello again <@agent>").await;
+    let unanswered = Transcript {
+        version: shared::transcript::TRANSCRIPT_VERSION,
+        entries: vec![
+            Entry::User {
+                id: Uuid::new_v4(),
+                at: chrono::Utc::now(),
+                text: "a question".to_string(),
+            },
+            Entry::Assistant {
+                id: Uuid::new_v4(),
+                at: chrono::Utc::now(),
+                text: String::new(),
+                calls: vec![ToolCall {
+                    id: "call_1".to_string(),
+                    name: "ask_question".to_string(),
+                    args: serde_json::json!({ "question": "which one?" }),
+                }],
+            },
+        ],
+    };
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET status = 'running', transcript = $2 WHERE id = $1"#,
+        session_id,
+        serde_json::to_value(&unanswered).expect("a document")
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a running session");
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET status = 'waiting_user' WHERE id = $1"#,
+        waiting_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a waiting session");
+
+    let reconciled = reconcile(&fixture.pool).await.expect("a reconciliation");
+    assert!(reconciled >= 1);
+
+    let failed = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the failed session");
+    assert_eq!(failed.status, SessionStatus::Failed);
+    assert_eq!(failed.error_code.as_deref(), Some("session.interrupted"));
+    assert!(
+        failed.transcript.validate().is_ok(),
+        "the unanswered call was closed by an error result"
+    );
+    assert_eq!(
+        failed.transcript.entries.last().map(Entry::role),
+        Some("tool")
+    );
+
+    let waiting = super::load(&fixture.state, fixture.tenant_id, waiting_id)
+        .await
+        .expect("the waiting session");
+    assert_eq!(waiting.status, SessionStatus::WaitingUser);
+}
+
+#[tokio::test]
+async fn a_stopped_session_keeps_what_it_was_waiting_for_closed() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("hello <@agent>").await;
+    let unanswered = Transcript {
+        version: shared::transcript::TRANSCRIPT_VERSION,
+        entries: vec![Entry::Assistant {
+            id: Uuid::new_v4(),
+            at: chrono::Utc::now(),
+            text: String::new(),
+            calls: vec![ToolCall {
+                id: "call_1".to_string(),
+                name: "ask_question".to_string(),
+                args: serde_json::json!({ "question": "which one?" }),
+            }],
+        }],
+    };
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET status = 'waiting_user', transcript = $2 WHERE id = $1"#,
+        session_id,
+        serde_json::to_value(&unanswered).expect("a document")
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a waiting session");
+
+    let stopped = super::stop(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a stop");
+    assert_eq!(stopped.status, SessionStatus::Cancelled);
+    assert!(stopped.transcript.validate().is_ok());
+    assert_eq!(
+        stopped.transcript.entries.last().map(Entry::role),
+        Some("tool")
+    );
+    let delta = WsEvent::SessionUpdated {
+        channel_id: fixture.channel_id,
+        session: stopped,
+    };
+    assert_eq!(
+        serde_json::to_value(delta).expect("a frame")["type"],
+        "session_updated"
+    );
+}

@@ -59,8 +59,14 @@ pub enum ErrorCode {
     SecretInvalid,
     #[serde(rename = "agent.not_found")]
     AgentNotFound,
-    #[serde(rename = "run.not_found")]
-    RunNotFound,
+    #[serde(rename = "session.not_found")]
+    SessionNotFound,
+    #[serde(rename = "session.interrupted")]
+    Interrupted,
+    #[serde(rename = "session.missing_destination")]
+    MissingDestination,
+    #[serde(rename = "session.too_many_steps")]
+    TooManySteps,
     #[serde(rename = "channel.not_found")]
     ChannelNotFound,
     #[serde(rename = "provider.unknown")]
@@ -97,7 +103,10 @@ impl ErrorCode {
             Self::SecretNotFound => "secret.not_found",
             Self::SecretInvalid => "secret.invalid",
             Self::AgentNotFound => "agent.not_found",
-            Self::RunNotFound => "run.not_found",
+            Self::SessionNotFound => "session.not_found",
+            Self::Interrupted => "session.interrupted",
+            Self::MissingDestination => "session.missing_destination",
+            Self::TooManySteps => "session.too_many_steps",
             Self::ChannelNotFound => "channel.not_found",
             Self::ProviderUnknown => "provider.unknown",
             Self::ProviderCallFailed => "provider.call_failed",
