@@ -30,8 +30,12 @@ const ERROR_PREFIX: &str = "error: ";
 pub struct SessionPrompt<'a> {
     /// The agent's mission, the first thing the model reads. Empty sends none.
     pub mission: &'a str,
-    /// Where the session publishes, once it knows: a stable description of the
-    /// channel and of the thread, never an identifier alone.
+    /// Where the session publishes, once it knows, in words: context the model
+    /// reads, never an address it resolves. The session row already carries
+    /// `channel_id` and `thread_root_id`, so the publish tool writes into its own
+    /// thread without an argument and two threads of the same title cannot be
+    /// confused. A model that must really choose gets the identifiers from a
+    /// tool result.
     pub destination: Option<&'a str>,
     pub model: &'a str,
     pub max_tokens: u32,
