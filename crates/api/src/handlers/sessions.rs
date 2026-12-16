@@ -59,6 +59,18 @@ pub async fn post_session_input(
     ))
 }
 
+#[utoipa::path(delete, path = "/api/v1/sessions/{id}/inputs/{input_id}", tag = "sessions", params(("id" = uuid::Uuid, Path, description = "Session id"), ("input_id" = uuid::Uuid, Path, description = "Queued input id")), responses((status = 200, description = "Session without that input", body = shared::types::Session), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse)))]
+pub async fn delete_session_input(
+    State(state): State<AppState>,
+    Extension(auth): Extension<AuthAccount>,
+    Path((id, input_id)): Path<(Uuid, Uuid)>,
+) -> AppResult<Json<Session>> {
+    let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
+    Ok(Json(
+        sessions::remove_input(&state, tenant_id, id, input_id).await?,
+    ))
+}
+
 #[utoipa::path(post, path = "/api/v1/sessions/{id}/answers", tag = "sessions", params(("id" = uuid::Uuid, Path, description = "Session id")), request_body = shared::types::CreateSessionInput, responses((status = 200, description = "Session resumed with the answer", body = shared::types::Session), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 404, description = "Not found", body = shared::error::ErrorResponse), (status = 409, description = "The session is not waiting for an answer", body = shared::error::ErrorResponse)))]
 pub async fn post_session_answer(
     State(state): State<AppState>,

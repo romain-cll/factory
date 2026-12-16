@@ -19,6 +19,7 @@ pub use health::health;
 pub use model::{call_model, list_providers};
 pub use secrets::{create_secret, delete_secret, list_secrets};
 pub use sessions::{
-    get_session, list_sessions, post_session_answer, post_session_input, stop_session,
+    delete_session_input, get_session, list_sessions, post_session_answer, post_session_input,
+    stop_session,
 };
 pub use workspaces::list_workspaces;

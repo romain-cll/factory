@@ -54,6 +54,7 @@ use crate::{
         handlers::sessions::list_sessions,
         handlers::sessions::get_session,
         handlers::sessions::post_session_input,
+        handlers::sessions::delete_session_input,
         handlers::sessions::post_session_answer,
         handlers::sessions::stop_session,
         handlers::secrets::list_secrets,
@@ -178,6 +179,10 @@ pub fn router(
         .route("/sessions/{id}", get(handlers::get_session))
         .route("/sessions/{id}/inputs", post(handlers::post_session_input))
         .route(
+            "/sessions/{id}/inputs/{input_id}",
+            axum::routing::delete(handlers::delete_session_input),
+        )
+        .route(
             "/sessions/{id}/answers",
             post(handlers::post_session_answer),
         )
@@ -242,6 +247,7 @@ mod tests {
         "/api/v1/sessions",
         "/api/v1/sessions/{id}",
         "/api/v1/sessions/{id}/inputs",
+        "/api/v1/sessions/{id}/inputs/{input_id}",
         "/api/v1/sessions/{id}/answers",
         "/api/v1/sessions/{id}/stop",
         "/api/v1/secrets",

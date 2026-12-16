@@ -61,6 +61,10 @@ pub enum ErrorCode {
     AgentNotFound,
     #[serde(rename = "session.not_found")]
     SessionNotFound,
+    #[serde(rename = "session.input_not_found")]
+    SessionInputNotFound,
+    #[serde(rename = "session.not_waiting")]
+    SessionNotWaiting,
     #[serde(rename = "session.interrupted")]
     Interrupted,
     #[serde(rename = "session.missing_destination")]
@@ -104,6 +108,8 @@ impl ErrorCode {
             Self::SecretInvalid => "secret.invalid",
             Self::AgentNotFound => "agent.not_found",
             Self::SessionNotFound => "session.not_found",
+            Self::SessionInputNotFound => "session.input_not_found",
+            Self::SessionNotWaiting => "session.not_waiting",
             Self::Interrupted => "session.interrupted",
             Self::MissingDestination => "session.missing_destination",
             Self::TooManySteps => "session.too_many_steps",

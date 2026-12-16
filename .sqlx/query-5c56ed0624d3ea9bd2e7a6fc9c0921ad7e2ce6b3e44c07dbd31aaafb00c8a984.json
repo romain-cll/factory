@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO channels (tenant_id, id, kind, name, is_private) VALUES ($1, $2, 'channel', 'infra', false)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c56ed0624d3ea9bd2e7a6fc9c0921ad7e2ce6b3e44c07dbd31aaafb00c8a984"
+}

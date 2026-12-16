@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
+import type { components } from '@/api/schema'
 import type { ChatMessageData } from '@/components/chat/chat-message'
 import { ChatView } from '@/components/chat/chat-view'
 import { Composer } from '@/components/chat/composer'
+import { SessionPanel } from '@/components/chat/session-panel'
 import { ThreadPanel } from '@/components/chat/thread-panel'
 import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/api'
@@ -14,7 +16,8 @@ import { WsClient } from '@/lib/ws'
 type ThreadRoot = Awaited<ReturnType<typeof api.listMessages>>[number]
 type ThreadDetail = Awaited<ReturnType<typeof api.getThread>>
 type Message = ThreadRoot['message']
-type Stream = { agentId: string; threadRootId: string | null; text: string }
+type Session = components['schemas']['Session']
+type Stream = { agentId: string; text: string }
 
 export default function ChannelView() {
   const { t } = useTranslation()
@@ -24,6 +27,7 @@ export default function ChannelView() {
   const authenticated = useSession((s) => s.authenticated)
   const queryClient = useQueryClient()
   const threadId = search.thread ?? null
+  const sessionId = search.session ?? null
   const [streams, setStreams] = useState<Record<string, Stream>>({})
 
   const { data: channels } = useQuery({
@@ -56,6 +60,26 @@ export default function ChannelView() {
     enabled: authenticated && threadId !== null,
     gcTime: 0,
   })
+  const { data: sessions } = useQuery({
+    queryKey: ['sessions', threadId],
+    queryFn: () => api.listSessions(threadId ?? ''),
+    enabled: authenticated && threadId !== null,
+    gcTime: 0,
+  })
+  const { data: session } = useQuery({
+    queryKey: ['session', sessionId],
+    queryFn: () => api.getSession(sessionId ?? ''),
+    enabled: authenticated && sessionId !== null,
+    gcTime: 0,
+  })
+
+  const upsertSession = (next: Session) => {
+    queryClient.setQueryData(['session', next.id], next)
+    if (!next.thread_root_id) return
+    queryClient.setQueryData<Session[]>(['sessions', next.thread_root_id], (current) =>
+      current?.map((item) => (item.id === next.id ? next : item)),
+    )
+  }
 
   const bumpReplies = (rootId: string, delta: number) => {
     queryClient.setQueryData<ThreadRoot[]>(['threads', channelId], (current) =>
@@ -93,40 +117,61 @@ export default function ChannelView() {
     },
   })
 
+  const { mutate: note, isPending: noting } = useMutation({
+    mutationFn: (text: string) => api.postSessionInput(sessionId ?? '', { text }),
+    onSuccess: upsertSession,
+  })
+
+  const { mutate: answer, isPending: answering } = useMutation({
+    mutationFn: (text: string) => api.postSessionAnswer(sessionId ?? '', { text }),
+    onSuccess: upsertSession,
+  })
+
+  const { mutate: stop } = useMutation({
+    mutationFn: () => api.stopSession(sessionId ?? ''),
+    onSuccess: upsertSession,
+  })
+
+  const { mutate: removeInput } = useMutation({
+    mutationFn: (inputId: string) => api.deleteSessionInput(sessionId ?? '', inputId),
+    onSuccess: upsertSession,
+  })
+
   useEffect(() => {
     if (!authenticated) return
     setStreams({})
-    const drop = (runId: string) =>
+    const drop = (id: string) =>
       setStreams((current) => {
-        if (!(runId in current)) return current
+        if (!(id in current)) return current
         const next = { ...current }
-        delete next[runId]
+        delete next[id]
         return next
       })
     const client = new WsClient(
       () => api.wsUrl(),
       (event) => {
-        if (event.type === 'run_delta') {
+        if (event.type === 'session_delta') {
           if (event.channel_id !== channelId) return
           setStreams((current) => ({
             ...current,
-            [event.run_id]: {
+            [event.session_id]: {
               agentId: event.agent_id,
-              threadRootId: event.thread_root_id ?? null,
-              text: (current[event.run_id]?.text ?? '') + event.delta,
+              text: (current[event.session_id]?.text ?? '') + event.delta,
             },
           }))
           return
         }
-        if (event.type === 'run_updated') {
+        if (event.type === 'session_updated') {
           if (event.channel_id !== channelId) return
-          if (event.run.status === 'failed' || event.run.status === 'cancelled') drop(event.run.id)
+          const updated = event.session
+          upsertSession(updated)
+          if (updated.status !== 'running' && updated.status !== 'queued') drop(updated.id)
           return
         }
         if (event.type !== 'message_created' || event.channel_id !== channelId) return
         const incoming = event.message
+        if (incoming.session_id) drop(incoming.session_id)
         const rootId = incoming.thread_root_id ?? null
-        if (incoming.run_id) drop(incoming.run_id)
         if (rootId === null) {
           queryClient.setQueryData<ThreadRoot[]>(['threads', channelId], (current) =>
             current
@@ -175,38 +220,50 @@ export default function ChannelView() {
     thread: replies,
   })
 
-  const streaming = (scope: string | null): ChatMessageData[] =>
-    Object.entries(streams)
-      .filter(([, stream]) => stream.threadRootId === scope)
-      .map(([runId, stream]) => ({
-        id: runId,
+  const writing = new Set(
+    (sessions ?? [])
+      .filter((item) => item.status === 'running' && item.thread_root_id)
+      .map((item) => item.thread_root_id as string),
+  )
+  const channelItems = (threads ?? []).map((item) => ({
+    ...toData(item.message, item.reply_count),
+    writing: writing.has(item.message.id),
+  }))
+  const threadItems = [
+    ...(thread?.replies ?? []).map((message) => toData(message, 0)),
+    ...Object.entries(streams)
+      .filter(([id]) => sessions?.find((item) => item.id === id)?.thread_root_id === threadId)
+      .map(([id, stream]) => ({
+        id,
         body: stream.text,
         author: agentName(stream.agentId),
         streaming: true,
-      }))
+      })),
+  ]
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
-  const writing = new Set(
-    Object.values(streams)
-      .map((stream) => stream.threadRootId)
-      .filter((rootId) => rootId !== null),
-  )
-  const channelItems = [
-    ...(threads ?? []).map((item) => ({
-      ...toData(item.message, item.reply_count),
-      writing: writing.has(item.message.id),
-    })),
-    ...streaming(null),
-  ]
-  const threadItems = [
-    ...(thread?.replies ?? []).map((message) => toData(message, 0)),
-    ...streaming(threadId),
-  ]
+  const threadSessions = (sessions ?? []).map((item) => ({
+    id: item.id,
+    agent: agentName(item.agent_id),
+    status: item.status,
+  }))
 
   const openThread = (rootId: string) =>
     navigate({ to: '/channels/$channelId', params: { channelId }, search: { thread: rootId } })
   const closeThread = () =>
     navigate({ to: '/channels/$channelId', params: { channelId }, search: {} })
+  const openSession = (id: string) =>
+    navigate({
+      to: '/channels/$channelId',
+      params: { channelId },
+      search: { thread: threadId ?? undefined, session: id },
+    })
+  const closeSession = () =>
+    navigate({
+      to: '/channels/$channelId',
+      params: { channelId },
+      search: { thread: threadId ?? undefined },
+    })
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -230,6 +287,9 @@ export default function ChannelView() {
           <ThreadPanel
             root={toData(thread.thread.message, thread.thread.reply_count)}
             items={threadItems}
+            sessions={threadSessions}
+            activeSessionId={sessionId}
+            onOpenSession={openSession}
             composer={
               <Composer
                 pending={replying}
@@ -239,6 +299,24 @@ export default function ChannelView() {
             }
             resolveMention={mentionName}
             onClose={closeThread}
+          />
+        </>
+      )}
+      {sessionId && session && (
+        <>
+          <Separator orientation="vertical" />
+          <SessionPanel
+            session={session}
+            agent={agentName(session.agent_id)}
+            stream={streams[session.id]?.text ?? ''}
+            sending={noting}
+            answering={answering}
+            resolveMention={mentionName}
+            onSend={(text) => note(text)}
+            onAnswer={(text) => answer(text)}
+            onStop={() => stop()}
+            onRemoveInput={(inputId) => removeInput(inputId)}
+            onClose={closeSession}
           />
         </>
       )}

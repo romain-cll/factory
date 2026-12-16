@@ -40,7 +40,7 @@ pub async fn answer(
     })?;
     if row.status != SessionStatus::WaitingUser {
         return Err(AppError::coded(
-            ErrorCode::Validation,
+            ErrorCode::SessionNotWaiting,
             409,
             format!("session {session_id} is not waiting for an answer"),
         ));

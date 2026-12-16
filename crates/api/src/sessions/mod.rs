@@ -7,6 +7,7 @@ mod answer;
 mod boot;
 mod drain;
 mod execute;
+mod inputs;
 mod publish;
 mod stop;
 #[cfg(test)]
@@ -16,6 +17,7 @@ mod wake;
 pub use answer::answer;
 pub use boot::reconcile;
 pub use execute::execute_session;
+pub use inputs::remove_input;
 pub use stop::{stop, Stops};
 pub use wake::{append_note, enqueue_mention, wake};
 

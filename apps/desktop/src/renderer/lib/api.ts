@@ -203,14 +203,40 @@ export class ApiClient {
     )
   }
 
-  createRun(agentId: string, body: components['schemas']['CreateRun']) {
+  listSessions(threadRootId: string) {
     return this.unwrap(
-      this.client.POST('/api/v1/agents/{id}/runs', { params: { path: { id: agentId } }, body }),
+      this.client.GET('/api/v1/sessions', { params: { query: { thread_root_id: threadRootId } } }),
     )
   }
 
-  listRuns() {
-    return this.unwrap(this.client.GET('/api/v1/runs'))
+  getSession(sessionId: string) {
+    return this.unwrap(this.client.GET('/api/v1/sessions/{id}', { params: { path: { id: sessionId } } }))
+  }
+
+  postSessionInput(sessionId: string, body: components['schemas']['CreateSessionInput']) {
+    return this.unwrap(
+      this.client.POST('/api/v1/sessions/{id}/inputs', { params: { path: { id: sessionId } }, body }),
+    )
+  }
+
+  deleteSessionInput(sessionId: string, inputId: string) {
+    return this.unwrap(
+      this.client.DELETE('/api/v1/sessions/{id}/inputs/{input_id}', {
+        params: { path: { id: sessionId, input_id: inputId } },
+      }),
+    )
+  }
+
+  postSessionAnswer(sessionId: string, body: components['schemas']['CreateSessionInput']) {
+    return this.unwrap(
+      this.client.POST('/api/v1/sessions/{id}/answers', { params: { path: { id: sessionId } }, body }),
+    )
+  }
+
+  stopSession(sessionId: string) {
+    return this.unwrap(
+      this.client.POST('/api/v1/sessions/{id}/stop', { params: { path: { id: sessionId } } }),
+    )
   }
 
   listEvents(params?: { category?: string; limit?: number; offset?: number }) {

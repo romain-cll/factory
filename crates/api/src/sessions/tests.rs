@@ -19,13 +19,13 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use shared::crypto::{self, MasterKey};
-use shared::error::AppResult;
+use shared::error::{AppResult, ErrorCode};
 use shared::model::{ChatMessage, ChatRequest, ChatResponse, ChatToolCall};
 use shared::tool::ToolLocation;
 use shared::transcript::{Entry, ToolCall, Transcript};
 use shared::types::{Session, SessionStatus, WsEvent};
 
-use super::{enqueue_mention, reconcile, wake};
+use super::{enqueue_mention, reconcile, remove_input, wake};
 use crate::auth::LogSender;
 use crate::models::{Capability, Gateway, HttpClient, ModelProvider};
 use crate::routes::AppState;
@@ -423,6 +423,71 @@ async fn inputs_arriving_during_a_turn_cost_one_extra_request_not_one_each() {
         roles(&session.transcript),
         vec!["user", "assistant", "user", "user", "assistant"]
     );
+}
+
+#[tokio::test]
+async fn an_input_taken_back_out_of_the_queue_never_reaches_the_transcript() {
+    let gate = Arc::new(Notify::new());
+    let Some(fixture) = fixture(Some(gate.clone()), Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("first <@agent>").await;
+    wake(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake");
+
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while fixture.calls.load(Ordering::SeqCst) == 0 {
+        assert!(tokio::time::Instant::now() < deadline, "no call in flight");
+        tokio::time::sleep(POLL).await;
+    }
+    fixture.mention("a typo <@agent>").await;
+
+    let queued = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a session");
+    let input_id = queued
+        .pending_inputs
+        .entries
+        .last()
+        .expect("a queued input")
+        .id();
+    let after = remove_input(&fixture.state, fixture.tenant_id, session_id, input_id)
+        .await
+        .expect("a removal");
+    assert!(
+        after.pending_inputs.entries.is_empty(),
+        "the input left the queue"
+    );
+    assert!(
+        matches!(
+            remove_input(&fixture.state, fixture.tenant_id, session_id, input_id).await,
+            Err(ref error) if error.code() == ErrorCode::SessionInputNotFound.as_str()
+        ),
+        "removing the same input twice is refused"
+    );
+
+    gate.notify_one();
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        1,
+        "the removed input is not worth a second request"
+    );
+    let told: Vec<&str> = session
+        .transcript
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::User { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, vec!["first <@agent>"]);
+    assert_eq!(roles(&session.transcript), vec!["user", "assistant"]);
 }
 
 #[tokio::test]

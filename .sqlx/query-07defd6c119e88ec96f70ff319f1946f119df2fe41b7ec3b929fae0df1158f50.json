@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO messages (tenant_id, id, channel_id, actor_account_id, kind, body)\n           VALUES ($1, $2, $3, $4, 'text', 'which service is down?')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "07defd6c119e88ec96f70ff319f1946f119df2fe41b7ec3b929fae0df1158f50"
+}
