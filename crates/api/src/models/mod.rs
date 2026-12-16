@@ -19,7 +19,9 @@ use uuid::Uuid;
 
 use shared::crypto::{self, MasterKey};
 use shared::error::{AppError, AppResult, ErrorCode};
-use shared::model::{ChatEvent, ChatMessage, ChatRequest, ChatResponse, DEFAULT_MAX_TOKENS};
+use shared::model::{
+    ChatEvent, ChatMessage, ChatRequest, ChatResponse, ChatTool, DEFAULT_MAX_TOKENS,
+};
 use shared::types::ProviderInfo;
 
 /// Capabilities of a provider. The trait method name carries the use case
@@ -93,6 +95,14 @@ pub trait ModelProvider: Send + Sync + 'static {
             ),
         )
     }
+}
+
+/// What one turn sends: the text the projection built, the tools the registry
+/// offers, and the model the settings asked for (`None` = the provider default).
+pub struct Turn {
+    pub model: Option<String>,
+    pub messages: Vec<ChatMessage>,
+    pub tools: Vec<ChatTool>,
 }
 
 /// Result of a call via a stored key: the response + the provider actually
@@ -189,16 +199,16 @@ impl Gateway {
         master_key: &MasterKey,
         tenant_id: Uuid,
         key_id: Uuid,
-        model: Option<String>,
-        messages: Vec<ChatMessage>,
+        turn: Turn,
     ) -> AppResult<ResolvedCall> {
         let key = self
-            .resolve_key(pool, master_key, tenant_id, key_id, model)
+            .resolve_key(pool, master_key, tenant_id, key_id, turn.model)
             .await?;
         let req = ChatRequest {
             model: key.model,
-            messages,
+            messages: turn.messages,
             max_tokens: DEFAULT_MAX_TOKENS,
+            tools: turn.tools,
         };
         let response = key.provider.chat(&self.http, &key.api_key, req).await?;
         Ok(ResolvedCall {
@@ -215,16 +225,16 @@ impl Gateway {
         master_key: &MasterKey,
         tenant_id: Uuid,
         key_id: Uuid,
-        model: Option<String>,
-        messages: Vec<ChatMessage>,
+        turn: Turn,
     ) -> AppResult<ResolvedStream> {
         let key = self
-            .resolve_key(pool, master_key, tenant_id, key_id, model)
+            .resolve_key(pool, master_key, tenant_id, key_id, turn.model)
             .await?;
         let req = ChatRequest {
             model: key.model.clone(),
-            messages,
+            messages: turn.messages,
             max_tokens: DEFAULT_MAX_TOKENS,
+            tools: turn.tools,
         };
         let stream = key
             .provider
@@ -326,6 +336,7 @@ mod tests {
                 Ok(ChatResponse {
                     model: req.model,
                     content: "ok".to_string(),
+                    calls: Vec::new(),
                     prompt_tokens: 1,
                     completion_tokens: 1,
                     total_tokens: 2,
@@ -370,11 +381,9 @@ mod tests {
         let provider = gw.provider("fake").unwrap();
         let req = ChatRequest {
             model: "fake-1".to_string(),
-            messages: vec![ChatMessage {
-                role: "user".to_string(),
-                content: "hello".to_string(),
-            }],
+            messages: vec![ChatMessage::user("hello")],
             max_tokens: 16,
+            tools: Vec::new(),
         };
         let resp = provider.chat(&gw.http, "sk-test", req).await.unwrap();
         assert_eq!(resp.content, "ok");
@@ -386,11 +395,9 @@ mod tests {
         let provider: Arc<dyn ModelProvider> = Arc::new(FakeProvider);
         let req = ChatRequest {
             model: "fake-1".to_string(),
-            messages: vec![ChatMessage {
-                role: "user".to_string(),
-                content: "hello".to_string(),
-            }],
+            messages: vec![ChatMessage::user("hello")],
             max_tokens: 16,
+            tools: Vec::new(),
         };
         let events: Vec<AppResult<ChatEvent>> = provider
             .chat_stream(reqwest::Client::new(), "sk-test".to_string(), req)

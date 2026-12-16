@@ -16,6 +16,7 @@ use shared::{
 };
 
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
+use crate::models::Turn;
 use crate::routes::AppState;
 
 #[utoipa::path(post, path = "/api/v1/model/call", tag = "model", request_body = shared::model::ModelCallRequest, responses((status = 200, description = "Model response", body = shared::model::ChatResponse), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 422, description = "Validation error", body = shared::error::ErrorResponse)))]
@@ -28,10 +29,7 @@ pub async fn call_model(
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
 
-    let messages = vec![ChatMessage {
-        role: "user".to_string(),
-        content: payload.prompt.clone(),
-    }];
+    let messages = vec![ChatMessage::user(payload.prompt.clone())];
     let call = state
         .gateway
         .chat_for_key(
@@ -39,8 +37,11 @@ pub async fn call_model(
             &state.master_key,
             tenant_id,
             payload.key,
-            payload.model.clone(),
-            messages,
+            Turn {
+                model: payload.model.clone(),
+                messages,
+                tools: Vec::new(),
+            },
         )
         .await?;
 

@@ -22,7 +22,7 @@ use shared::{
 
 use crate::handlers::channels::post_agent_message;
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
-use crate::models::elapsed_ms;
+use crate::models::{elapsed_ms, Turn};
 use crate::routes::AppState;
 use crate::ws;
 
@@ -246,8 +246,11 @@ async fn stream_answer(
             &state.master_key,
             tenant_id,
             key_id,
-            agent.model.clone(),
-            messages,
+            Turn {
+                model: agent.model.clone(),
+                messages,
+                tools: Vec::new(),
+            },
         )
         .await?;
 
