@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_sessions (tenant_id, channel_id, thread_root_id, agent_id, kind, status)\n           VALUES ($1, $2, $3, $4, 'agent', 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e82ac4abe2de5927bd0e2ff02f3aa394f2bb9a61c5a6580db544cd0bc9ec5874"
+}

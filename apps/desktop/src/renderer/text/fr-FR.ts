@@ -117,7 +117,6 @@ const frFR: typeof en = {
   'channels.thread.close': 'Fermer le fil',
   'channels.thread.empty': 'Aucune réponse pour le moment',
   'channels.thread.placeholder': 'Répondre dans le fil',
-  'session.status.queued': 'En attente de démarrage',
   'session.status.running': 'Au travail',
   'session.status.waitingUser': 'En attente de vous',
   'session.status.done': 'Terminée',

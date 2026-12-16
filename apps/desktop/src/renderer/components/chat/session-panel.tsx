@@ -18,7 +18,7 @@ type Result = Extract<Entry, { role: 'tool' }>
 const isResult = (entry: Entry): entry is Result => entry.role === 'tool'
 
 const isLive = (session: Session) =>
-  session.status === 'queued' || session.status === 'running' || session.status === 'waiting_user'
+  session.status === 'running' || session.status === 'waiting_user'
 
 type Props = {
   session: Session

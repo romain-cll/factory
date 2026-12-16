@@ -202,15 +202,15 @@ pub struct ProviderInfo {
     pub models: Vec<String>,
 }
 
-/// Status of a session. `queued` and `running` do not survive an API restart
-/// (they become `failed(interrupted)`); `waiting_user` does, because its pending
-/// call is in the transcript. A session with nothing in flight is `done` or
-/// `cancelled`, there is no "inactive" status.
+/// Status of a session. `running` does not survive an API restart (it becomes
+/// `failed(interrupted)`); `waiting_user` does, because its pending call is in the
+/// transcript. A session with nothing in flight is `done` or `cancelled`, there is
+/// no "inactive" status, and a session is never queued: what waits for its turn is
+/// an input, in `pending_inputs`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum SessionStatus {
-    Queued,
     Running,
     WaitingUser,
     Done,

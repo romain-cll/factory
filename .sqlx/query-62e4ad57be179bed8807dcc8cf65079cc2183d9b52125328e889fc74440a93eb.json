@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE agent_sessions\n           SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now()\n           WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'done', 'cancelled', 'failed')\n           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                     kind, status AS \"status: SessionStatus\", error_code, error_message,\n                     pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                     transcript AS \"transcript: Json<Transcript>\",\n                     last_activity_at, created_at, archived_at",
+  "query": "UPDATE agent_sessions\n           SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now()\n           WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')\n           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                     kind, status AS \"status: SessionStatus\", error_code, error_message,\n                     pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                     transcript AS \"transcript: Json<Transcript>\",\n                     last_activity_at, created_at, archived_at",
   "describe": {
     "columns": [
       {
@@ -109,5 +109,5 @@
       true
     ]
   },
-  "hash": "4c9f3b5dc497d56c273739878ae6670e0f80b439f0bb2988237d04a0b8fd0e46"
+  "hash": "62e4ad57be179bed8807dcc8cf65079cc2183d9b52125328e889fc74440a93eb"
 }

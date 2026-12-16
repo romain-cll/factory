@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE agent_sessions\n           SET status = 'failed', error_code = $1, error_message = $2, last_activity_at = now()\n           WHERE status IN ('queued', 'running')\n           RETURNING id, transcript AS \"transcript: Json<Transcript>\"",
+  "query": "UPDATE agent_sessions\n           SET status = 'failed', error_code = $1, error_message = $2, last_activity_at = now()\n           WHERE status = 'running'\n           RETURNING id, transcript AS \"transcript: Json<Transcript>\"",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "f75afbf73e851fc578df14dab199bd83d1b0cf60baf8d5829a7e891de99f28da"
+  "hash": "64d9da5c064cbb4ff5b41248b20bd4da6b8edba4e88e3eac7070c1d6a7d747cd"
 }

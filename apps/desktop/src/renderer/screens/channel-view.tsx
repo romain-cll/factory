@@ -160,7 +160,7 @@ export default function ChannelView() {
           if (event.channel_id !== channelId) return
           const updated = event.session
           upsertSession(updated)
-          if (updated.status !== 'running' && updated.status !== 'queued') drop(updated.id)
+          if (updated.status !== 'running') drop(updated.id)
           return
         }
         if (event.type !== 'message_created' || event.channel_id !== channelId) return

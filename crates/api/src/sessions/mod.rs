@@ -19,7 +19,7 @@ pub use boot::reconcile;
 pub use execute::execute_session;
 pub use inputs::remove_input;
 pub use stop::{stop, Stops};
-pub use wake::{append_note, enqueue_mention, wake};
+pub use wake::{append_note, enqueue_mention, start, wake};
 
 use chrono::{DateTime, Utc};
 use sqlx::types::Json;
@@ -149,8 +149,11 @@ pub(crate) fn broadcast(state: &AppState, session: &Session) {
     }
 }
 
-/// Claims the session for an execution: only an idle session can be claimed, so
-/// three mentions on the same thread start one execution, not three.
+/// Claims an idle session for an execution: only a session with nothing in flight
+/// can be claimed, so three mentions on the same thread start one execution, not
+/// three. A session born with its first input skips this: it is written `running`
+/// by the transaction that commits the input, and `wake` is left to the paths that
+/// revive a session (`done`, `failed`, `cancelled`).
 pub(crate) async fn claim(
     state: &AppState,
     tenant_id: Uuid,
@@ -160,7 +163,7 @@ pub(crate) async fn claim(
         SessionRow,
         r#"UPDATE agent_sessions
            SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now()
-           WHERE id = $1 AND tenant_id = $2 AND status IN ('queued', 'done', 'cancelled', 'failed')
+           WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')
            RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",

@@ -1,6 +1,11 @@
 //! Waking a session: claim it, then spawn its execution. And the one door in —
 //! a mention in the thread or a note written in the session both land in
 //! `pending_inputs`, FIFO, and nothing else feeds a session.
+//!
+//! The transaction that writes an input also writes the status: a session born
+//! with it, or revived from an idle one, is `running` at commit, and the caller
+//! starts it right after. A session already in flight is left alone; its execution
+//! drains the queue at its next tool boundary.
 
 use chrono::Utc;
 use sqlx::{types::Json, Postgres, Transaction};
@@ -25,30 +30,47 @@ pub async fn wake(
     let Some(session) = claim(state, tenant_id, session_id).await? else {
         return Ok(None);
     };
-    broadcast(state, &session);
+    launch(state, &session).await?;
+    Ok(Some(session))
+}
+
+/// Starts a session the caller claimed in its own transaction: the row already says
+/// `running`, so there is nothing to claim, only to announce and to spawn. A crash
+/// between the commit and this call leaves a `running` session, which the restart
+/// reconciliation turns into `failed(interrupted)` like any other lost execution.
+pub async fn start(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<()> {
+    let session = load(state, tenant_id, session_id).await?;
+    launch(state, &session).await
+}
+
+async fn launch(state: &AppState, session: &Session) -> AppResult<()> {
+    broadcast(state, session);
     log_event(
         state,
-        &session,
+        session,
         "session",
         "started",
         serde_json::json!({ "agent_id": session.agent_id }),
     )
     .await?;
     let state = state.clone();
+    let tenant_id = session.tenant_id;
+    let session_id = session.id;
     tokio::spawn(async move { super::execute_session(state, tenant_id, session_id).await });
-    Ok(Some(session))
+    Ok(())
 }
 
 /// Appends a mention to the queue of the session of `(thread, agent)`, creating
 /// the session when that agent is mentioned there for the first time. Runs in the
 /// transaction of the message: a message never exists without its session
-/// knowing, and never the reverse. Returns the session id to wake.
+/// knowing, and never the reverse. Returns the session to start once the commit is
+/// through, `None` when one was already in flight and the text simply queued.
 pub async fn enqueue_mention(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
     agent_id: Uuid,
     message: &Message,
-) -> AppResult<Uuid> {
+) -> AppResult<Option<Uuid>> {
     let thread_root_id = message.thread_root_id.unwrap_or(message.id);
     let entry = Entry::User {
         id: message.id,
@@ -81,7 +103,18 @@ pub async fn enqueue_mention(
         .execute(&mut **tx)
         .await
         .map_err(AppError::Database)?;
-        return Ok(row.id);
+        let revived = sqlx::query_scalar!(
+            r#"UPDATE agent_sessions
+               SET status = 'running', error_code = NULL, error_message = NULL
+               WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')
+               RETURNING id"#,
+            row.id,
+            tenant_id
+        )
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(AppError::Database)?;
+        return Ok(revived);
     }
 
     let mut queue = Transcript::new();
@@ -89,7 +122,7 @@ pub async fn enqueue_mention(
     let session_id = sqlx::query_scalar!(
         r#"INSERT INTO agent_sessions
                (tenant_id, channel_id, thread_root_id, agent_id, trace_id, kind, status, pending_inputs)
-           VALUES ($1, $2, $3, $4, uuidv7(), 'agent', 'queued', $5)
+           VALUES ($1, $2, $3, $4, uuidv7(), 'agent', 'running', $5)
            RETURNING id"#,
         tenant_id,
         message.channel_id,
@@ -100,7 +133,7 @@ pub async fn enqueue_mention(
     .fetch_one(&mut **tx)
     .await
     .map_err(AppError::Database)?;
-    Ok(session_id)
+    Ok(Some(session_id))
 }
 
 /// Queues a note written straight into the session, then wakes it. Same queue as

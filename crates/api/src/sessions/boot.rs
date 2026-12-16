@@ -1,8 +1,8 @@
-//! Restart reconciliation. `queued` and `running` do not survive a restart: no
-//! task is waiting for them any more, so they become `failed(interrupted)` with
-//! their unanswered calls closed, which keeps the transcript valid. `waiting_user`
-//! survives untouched: its pending call is in the transcript, so the question is
-//! shown again and the answer resumes the session.
+//! Restart reconciliation. `running` does not survive a restart: no task holds the
+//! session any more, so it becomes `failed(interrupted)` with its unanswered calls
+//! closed, which keeps the transcript valid. `waiting_user` survives untouched: its
+//! pending call is in the transcript, so the question is shown again and the answer
+//! resumes the session.
 
 use chrono::Utc;
 use sqlx::types::Json;
@@ -20,7 +20,7 @@ pub async fn reconcile(pool: &PgPool) -> AppResult<usize> {
     let rows = sqlx::query!(
         r#"UPDATE agent_sessions
            SET status = 'failed', error_code = $1, error_message = $2, last_activity_at = now()
-           WHERE status IN ('queued', 'running')
+           WHERE status = 'running'
            RETURNING id, transcript AS "transcript: Json<Transcript>""#,
         ErrorCode::Interrupted.as_str(),
         INTERRUPTED

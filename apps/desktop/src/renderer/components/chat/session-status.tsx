@@ -6,7 +6,6 @@ import { cn } from '@/lib/utils'
 type Status = components['schemas']['SessionStatus']
 
 const labels = {
-  queued: 'session.status.queued',
   running: 'session.status.running',
   waiting_user: 'session.status.waitingUser',
   done: 'session.status.done',
@@ -15,7 +14,6 @@ const labels = {
 } as const satisfies Record<Status, string>
 
 const dots: Record<Status, string> = {
-  queued: `bg-faint-foreground`,
   running: `bg-primary animate-pulse`,
   waiting_user: `bg-success`,
   done: `bg-faint-foreground`,

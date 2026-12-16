@@ -83,7 +83,7 @@ pub async fn stop(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppRes
 
     let in_flight = matches!(
         row.status,
-        SessionStatus::Queued | SessionStatus::Running | SessionStatus::WaitingUser
+        SessionStatus::Running | SessionStatus::WaitingUser
     );
     if in_flight {
         let mut transcript = row.transcript.0;

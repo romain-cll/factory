@@ -294,8 +294,11 @@ pub async fn post_message(
     .await
     .map_err(AppError::Database)?;
 
+    let mut mentioned = extract_mentions(&message.body);
+    mentioned.sort_unstable();
+    mentioned.dedup();
     let mut woken = Vec::new();
-    for agent_id in extract_mentions(&message.body) {
+    for agent_id in mentioned {
         let exists = sqlx::query_scalar!(
             r#"SELECT id FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
             agent_id,
@@ -307,8 +310,9 @@ pub async fn post_message(
         if exists.is_none() {
             continue;
         }
-        let session_id = sessions::enqueue_mention(&mut tx, tenant_id, agent_id, &message).await?;
-        if !woken.contains(&session_id) {
+        if let Some(session_id) =
+            sessions::enqueue_mention(&mut tx, tenant_id, agent_id, &message).await?
+        {
             woken.push(session_id);
         }
     }
@@ -324,8 +328,8 @@ pub async fn post_message(
     );
 
     for session_id in woken {
-        if let Err(e) = sessions::wake(&state, tenant_id, session_id).await {
-            tracing::error!(error = %e, %session_id, "failed to wake the session a mention opened");
+        if let Err(e) = sessions::start(&state, tenant_id, session_id).await {
+            tracing::error!(error = %e, %session_id, "failed to start the session a mention opened");
         }
     }
 

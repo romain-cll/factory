@@ -118,7 +118,6 @@ const en = {
   'channels.thread.close': 'Close the thread',
   'channels.thread.empty': 'No reply yet',
   'channels.thread.placeholder': 'Reply in the thread',
-  'session.status.queued': 'Waiting to start',
   'session.status.running': 'Working',
   'session.status.waitingUser': 'Waiting for you',
   'session.status.done': 'Done',

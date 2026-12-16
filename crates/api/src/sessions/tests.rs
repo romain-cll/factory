@@ -25,7 +25,7 @@ use shared::tool::ToolLocation;
 use shared::transcript::{Entry, ToolCall, Transcript};
 use shared::types::{Session, SessionStatus, WsEvent};
 
-use super::{enqueue_mention, reconcile, remove_input, wake};
+use super::{enqueue_mention, reconcile, remove_input, start};
 use crate::auth::LogSender;
 use crate::models::{Capability, Gateway, HttpClient, ModelProvider};
 use crate::routes::AppState;
@@ -258,10 +258,14 @@ impl Fixture {
         .fetch_one(&mut *tx)
         .await
         .expect("a root message");
-        let session_id = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &root)
+        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &root)
             .await
             .expect("a queue entry");
         tx.commit().await.expect("a commit");
+        let session_id = self.session_id(opened, self.root_id).await;
+        start(&self.state, self.tenant_id, session_id)
+            .await
+            .expect("a start");
         session_id
     }
 
@@ -283,11 +287,35 @@ impl Fixture {
         .fetch_one(&mut *tx)
         .await
         .expect("a message");
-        let session_id = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
+        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
             .await
             .expect("a queue entry");
         tx.commit().await.expect("a commit");
-        session_id
+        match opened {
+            Some(session_id) => {
+                start(&self.state, self.tenant_id, session_id)
+                    .await
+                    .expect("a start");
+                session_id
+            }
+            None => self.session_id(None, self.root_id).await,
+        }
+    }
+
+    async fn session_id(&self, opened: Option<Uuid>, thread_root_id: Uuid) -> Uuid {
+        if let Some(session_id) = opened {
+            return session_id;
+        }
+        sqlx::query_scalar!(
+            r#"SELECT id FROM agent_sessions
+               WHERE tenant_id = $1 AND thread_root_id = $2 AND agent_id = $3 AND archived_at IS NULL"#,
+            self.tenant_id,
+            thread_root_id,
+            self.agent_id
+        )
+        .fetch_one(&self.pool)
+        .await
+        .expect("the session of the thread")
     }
 
     async fn wait_for(&self, session_id: Uuid, statuses: &[SessionStatus]) -> Session {
@@ -343,14 +371,44 @@ fn roles(transcript: &Transcript) -> Vec<&'static str> {
 }
 
 #[tokio::test]
+async fn a_mention_on_a_finished_session_revives_it() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("first <@agent>").await;
+    let first = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(first.status, SessionStatus::Done);
+
+    fixture.mention("second <@agent>").await;
+    let second = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(second.status, SessionStatus::Done);
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        2,
+        "the mention revives the session in its own transaction, so a second execution starts"
+    );
+    let told: Vec<&str> = second
+        .transcript
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::User { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told, vec!["first <@agent>", "second <@agent>"]);
+}
+
+#[tokio::test]
 async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
     let session_id = fixture.mention("which service is down? <@agent>").await;
-    wake(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a wake");
 
     let session = fixture
         .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
@@ -385,9 +443,6 @@ async fn inputs_arriving_during_a_turn_cost_one_extra_request_not_one_each() {
         return;
     };
     let session_id = fixture.mention("first <@agent>").await;
-    wake(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a wake");
 
     let deadline = tokio::time::Instant::now() + WAIT;
     while fixture.calls.load(Ordering::SeqCst) == 0 {
@@ -432,9 +487,6 @@ async fn an_input_taken_back_out_of_the_queue_never_reaches_the_transcript() {
         return;
     };
     let session_id = fixture.mention("first <@agent>").await;
-    wake(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a wake");
 
     let deadline = tokio::time::Instant::now() + WAIT;
     while fixture.calls.load(Ordering::SeqCst) == 0 {
@@ -501,9 +553,6 @@ async fn a_call_without_a_tool_gets_an_error_result_and_the_turn_continues() {
         return;
     };
     let session_id = fixture.mention("hello <@agent>").await;
-    wake(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a wake");
 
     let session = fixture
         .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
@@ -541,9 +590,6 @@ async fn a_question_stops_the_session_and_the_answer_resumes_it() {
         return;
     };
     let session_id = fixture.mention("which one is broken? <@agent>").await;
-    wake(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a wake");
 
     let waiting = fixture
         .wait_for(
@@ -629,9 +675,6 @@ async fn a_session_that_never_stops_calling_tools_fails_on_the_turn_cap() {
         return;
     };
     let session_id = fixture.mention("loop forever <@agent>").await;
-    wake(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a wake");
 
     let session = fixture
         .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
@@ -652,7 +695,7 @@ async fn a_second_session_for_the_same_agent_and_thread_is_refused() {
     let session_id = fixture.mention("first <@agent>").await;
     let duplicate = sqlx::query!(
         r#"INSERT INTO agent_sessions (tenant_id, channel_id, thread_root_id, agent_id, kind, status)
-           VALUES ($1, $2, $3, $4, 'agent', 'queued')"#,
+           VALUES ($1, $2, $3, $4, 'agent', 'running')"#,
         fixture.tenant_id,
         fixture.channel_id,
         fixture.root_id,
