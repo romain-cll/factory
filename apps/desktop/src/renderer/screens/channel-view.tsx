@@ -6,7 +6,7 @@ import type { components } from '@/api/schema'
 import type { ChatMessageData } from '@/components/chat/chat-message'
 import { ChatView } from '@/components/chat/chat-view'
 import { Composer } from '@/components/chat/composer'
-import { QuestionCard } from '@/components/chat/question-card'
+import { QuestionCard, answerOf } from '@/components/chat/question-card'
 import { SessionPanel } from '@/components/chat/session-panel'
 import { ThreadPanel } from '@/components/chat/thread-panel'
 import { Separator } from '@/components/ui/separator'
@@ -46,6 +46,12 @@ export default function ChannelView() {
   const { data: agents } = useQuery({
     queryKey: ['agents'],
     queryFn: () => api.listAgents(),
+    enabled: authenticated,
+    gcTime: 0,
+  })
+  const { data: members } = useQuery({
+    queryKey: ['members'],
+    queryFn: () => api.listMembers(),
     enabled: authenticated,
     gcTime: 0,
   })
@@ -165,6 +171,30 @@ export default function ChannelView() {
           if (updated.status !== 'running') drop(updated.id)
           return
         }
+        if (event.type === 'message_updated') {
+          if (event.channel_id !== channelId) return
+          const incoming = event.message
+          const rootId = incoming.thread_root_id ?? null
+          if (rootId === null) {
+            queryClient.setQueryData<ThreadRoot[]>(['threads', channelId], (current) =>
+              current?.map((item) =>
+                item.message.id === incoming.id ? { ...item, message: incoming } : item,
+              ),
+            )
+            return
+          }
+          queryClient.setQueryData<ThreadDetail>(['thread', rootId], (current) =>
+            current
+              ? {
+                  ...current,
+                  replies: current.replies.map((item) =>
+                    item.id === incoming.id ? incoming : item,
+                  ),
+                }
+              : current,
+          )
+          return
+        }
         if (event.type !== 'message_created' || event.channel_id !== channelId) return
         const incoming = event.message
         if (incoming.session_id) drop(incoming.session_id)
@@ -201,7 +231,10 @@ export default function ChannelView() {
   }, [authenticated, channelId, queryClient, threadId])
 
   const agentName = (id: string) => agents?.find((agent) => agent.id === id)?.name ?? t('channels.agent')
-  const mentionName = (id: string) => agents?.find((agent) => agent.id === id)?.name ?? null
+  const mentionName = (id: string) =>
+    agents?.find((agent) => agent.id === id)?.name ??
+    members?.find((member) => member.id === id)?.name ??
+    null
 
   const author = (message: Message) => {
     if (message.actor_agent_id) return agentName(message.actor_agent_id)
@@ -230,17 +263,23 @@ export default function ChannelView() {
     message.kind === 'question' &&
     (sessions ?? []).some((item) => item.id === message.session_id && item.status === 'waiting_user')
 
-  const threadItems = (thread?.replies ?? []).map((message) => ({
-    ...toData(message, 0),
-    footer:
-      message.session_id && openQuestion(message) ? (
+  const threadItems = (thread?.replies ?? []).map((message) => {
+    const sessionId = message.session_id
+    if (message.kind !== 'question' || !sessionId) return { ...toData(message, 0) }
+    return {
+      ...toData(message, 0),
+      body: '',
+      card: (
         <QuestionCard
           question={message.body}
+          answer={answerOf(message.payload)}
+          open={openQuestion(message)}
           pending={answering}
-          onAnswer={(text) => answer({ sessionId: message.session_id as string, text })}
+          onAnswer={(text) => answer({ sessionId, text })}
         />
-      ) : null,
-  }))
+      ),
+    }
+  })
   const threadWriting = (sessions ?? []).some((item) => item.status === 'running')
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''

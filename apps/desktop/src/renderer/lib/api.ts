@@ -148,6 +148,10 @@ export class ApiClient {
     return this.unwrap(this.client.GET('/api/v1/channels'))
   }
 
+  listMembers() {
+    return this.unwrap(this.client.GET('/api/v1/members'))
+  }
+
   createChannel(body: components['schemas']['CreateChannel']) {
     return this.unwrap(this.client.POST('/api/v1/channels', { body }))
   }

@@ -135,6 +135,7 @@ const en = {
   'session.question.title': 'The session needs you',
   'session.question.placeholder': 'Your answer',
   'session.question.answer': 'Answer',
+  'session.question.answered': 'Answered',
   'session.queue.title': 'Waiting to be read',
   'agents.title': 'Agents',
   'agents.name': 'Name',

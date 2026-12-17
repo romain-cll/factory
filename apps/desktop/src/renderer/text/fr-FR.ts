@@ -134,6 +134,7 @@ const frFR: typeof en = {
   'session.question.title': 'La session vous attend',
   'session.question.placeholder': 'Votre réponse',
   'session.question.answer': 'Répondre',
+  'session.question.answered': 'Réponse',
   'session.queue.title': 'En attente de lecture',
   'channels.agent': 'Agent',
   'channels.human': 'Vous',
