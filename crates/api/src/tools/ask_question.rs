@@ -39,7 +39,7 @@ pub fn spec() -> ToolSpec {
 pub fn run(args: &Value) -> Outcome {
     match args.get("question").and_then(Value::as_str).map(str::trim) {
         Some(question) if !question.is_empty() && question.chars().count() <= MAX_QUESTION => {
-            Outcome::Waits
+            Outcome::Waits(question.to_string())
         }
         Some(_) => Outcome::Result(ToolResult::error(format!(
             "the question must be between 1 and {MAX_QUESTION} characters"
@@ -56,7 +56,7 @@ mod tests {
     fn a_question_that_reads_well_waits_for_a_person() {
         assert!(matches!(
             run(&json!({ "question": "prod or staging?" })),
-            Outcome::Waits
+            Outcome::Waits(_)
         ));
     }
 
@@ -69,7 +69,7 @@ mod tests {
         ] {
             match run(&args) {
                 Outcome::Result(result) => assert!(result.is_error),
-                Outcome::Waits => panic!("{args} must not wait for a person"),
+                Outcome::Waits(_) => panic!("{args} must not wait for a person"),
             }
         }
     }

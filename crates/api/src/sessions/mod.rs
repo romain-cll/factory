@@ -9,6 +9,7 @@ mod drain;
 mod execute;
 mod inputs;
 mod publish;
+mod question;
 mod stop;
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ pub use answer::answer;
 pub use boot::reconcile;
 pub use execute::execute_session;
 pub use inputs::remove_input;
+pub use question::wait_for_a_person;
 pub use stop::{stop, Stops};
 pub use wake::{append_note, enqueue_mention, start, wake};
 

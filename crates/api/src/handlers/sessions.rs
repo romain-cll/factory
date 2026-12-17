@@ -81,7 +81,7 @@ pub async fn post_session_answer(
     payload.validate().map_err(|e| AppError::validation(&e))?;
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
     Ok(Json(
-        sessions::answer(&state, tenant_id, id, payload.text).await?,
+        sessions::answer(&state, tenant_id, id, auth.0, payload.text).await?,
     ))
 }
 

@@ -249,6 +249,12 @@ fn tool_call_of(call: &ChatToolCall) -> ToolCall {
     }
 }
 
+/// What one call of the turn produced: its result, or the question a person reads.
+enum Ran {
+    Result(ToolResult),
+    Waits(String),
+}
+
 /// Runs the calls of a turn and records them with the assistant entry that asked
 /// for them. Returns whether the session is now waiting for a person, in which
 /// case it is finished for this execution.
@@ -261,32 +267,20 @@ async fn record_calls(
     calls: &[ChatToolCall],
 ) -> AppResult<bool> {
     let outcomes = run_calls(state, session, tenant_id, calls).await?;
-    let waiting = outcomes
-        .iter()
-        .filter(|(_, result)| result.is_none())
-        .count();
-    if waiting == 1 && outcomes.len() == 1 {
-        commit_entries(state, tenant_id, session_id, vec![entry]).await?;
-        if let Some(session) = finish(
-            state,
-            tenant_id,
-            session_id,
-            SessionStatus::WaitingUser,
-            None,
-        )
-        .await?
-        {
-            super::broadcast(state, &session);
-        }
+    if let [(_, Ran::Waits(question))] = outcomes.as_slice() {
+        super::wait_for_a_person(state, tenant_id, session_id, entry, question).await?;
         return Ok(true);
     }
 
     let mut entries = Vec::with_capacity(outcomes.len() + 1);
     entries.push(entry);
     for (tool_call, outcome) in outcomes {
-        let result = outcome.unwrap_or_else(|| {
-            ToolResult::error("a call that waits for a person must be the only call of the turn")
-        });
+        let result = match outcome {
+            Ran::Result(result) => result,
+            Ran::Waits(_) => ToolResult::error(
+                "a call that waits for a person must be the only call of the turn",
+            ),
+        };
         entries.push(Entry::Tool {
             id: Uuid::new_v4(),
             at: Utc::now(),
@@ -308,7 +302,7 @@ async fn run_calls(
     session: &Session,
     tenant_id: Uuid,
     calls: &[ChatToolCall],
-) -> AppResult<Vec<(ToolCall, Option<ToolResult>)>> {
+) -> AppResult<Vec<(ToolCall, Ran)>> {
     let context = ToolContext {
         state,
         session,
@@ -340,9 +334,9 @@ async fn run_calls(
                     }),
                 )
                 .await?;
-                outcomes.push((tool_call, Some(result)));
+                outcomes.push((tool_call, Ran::Result(result)));
             }
-            Outcome::Waits => outcomes.push((tool_call, None)),
+            Outcome::Waits(question) => outcomes.push((tool_call, Ran::Waits(question))),
         }
     }
     Ok(outcomes)

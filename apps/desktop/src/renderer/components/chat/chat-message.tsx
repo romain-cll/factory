@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,7 @@ export type ChatMessageData = {
   streaming?: boolean
   thread?: number
   writing?: boolean
+  footer?: ReactNode
 }
 
 type Props = ChatMessageData & {
@@ -28,6 +30,7 @@ export function ChatMessage({
   streaming = false,
   thread = 0,
   writing = false,
+  footer,
   resolveMention,
   onOpenThread,
 }: Props) {
@@ -97,6 +100,7 @@ export function ChatMessage({
             />
           )}
         </p>
+        {footer}
       </div>
     </article>
   )

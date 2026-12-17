@@ -1,29 +1,26 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { components } from '@/api/schema'
 import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
 import { SendIcon } from '@/components/ui/icons'
 import { Textarea } from '@/components/ui/textarea'
 
-type Call = components['schemas']['ToolCall']
-
-const textArg = (args: unknown, key: string): string | null => {
+export const textArg = (args: unknown, key: string): string | null => {
   if (typeof args !== 'object' || args === null) return null
   const value = (args as Record<string, unknown>)[key]
   return typeof value === 'string' ? value : null
 }
 
 type Props = {
-  call: Call
+  question: string | null
+  details?: unknown
   pending: boolean
   onAnswer: (text: string) => void
 }
 
-export function QuestionCard({ call, pending, onAnswer }: Props) {
+export function QuestionCard({ question, details, pending, onAnswer }: Props) {
   const { t } = useTranslation()
   const [answer, setAnswer] = useState('')
-  const question = textArg(call.args, 'question')
   const body = answer.trim()
 
   const submit = (event: FormEvent) => {
@@ -45,7 +42,7 @@ export function QuestionCard({ call, pending, onAnswer }: Props) {
         <p className="text-sm break-words whitespace-pre-wrap text-foreground">{question}</p>
       ) : (
         <pre className="max-h-24 overflow-auto text-2xs break-words whitespace-pre-wrap text-foreground">
-          {JSON.stringify(call.args, null, 2)}
+          {JSON.stringify(details, null, 2)}
         </pre>
       )}
       <Textarea

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT body FROM messages WHERE tenant_id = $1 AND session_id = $2 ORDER BY created_at",
+  "query": "SELECT body FROM messages\n               WHERE tenant_id = $1 AND session_id = $2 AND kind = 'text'\n               ORDER BY created_at",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       false
     ]
   },
-  "hash": "01de54d99d1c3f112221afa478abd84d147896b32a482ba428658928350a683e"
+  "hash": "530fb63dd237236a69f08aa01ccb253c5a646acee8013ac855458666ff1e87a1"
 }

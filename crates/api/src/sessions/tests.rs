@@ -109,6 +109,7 @@ struct Fixture {
     state: AppState,
     pool: PgPool,
     tenant_id: Uuid,
+    account_id: Uuid,
     agent_id: Uuid,
     channel_id: Uuid,
     root_id: Uuid,
@@ -232,6 +233,7 @@ async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> O
         state,
         pool,
         tenant_id: ids.tenant,
+        account_id: ids.account,
         agent_id: ids.agent,
         channel_id: ids.channel,
         root_id: ids.root,
@@ -336,9 +338,25 @@ impl Fixture {
         }
     }
 
+    async fn messages_of(&self, session_id: Uuid) -> Vec<(String, String)> {
+        sqlx::query!(
+            r#"SELECT kind, body FROM messages WHERE tenant_id = $1 AND session_id = $2 ORDER BY created_at"#,
+            self.tenant_id,
+            session_id
+        )
+        .fetch_all(&self.pool)
+        .await
+        .expect("the messages of the session")
+        .into_iter()
+        .map(|row| (row.kind, row.body))
+        .collect()
+    }
+
     async fn answers(&self, session_id: Uuid) -> Vec<String> {
         sqlx::query_scalar!(
-            r#"SELECT body FROM messages WHERE tenant_id = $1 AND session_id = $2 ORDER BY created_at"#,
+            r#"SELECT body FROM messages
+               WHERE tenant_id = $1 AND session_id = $2 AND kind = 'text'
+               ORDER BY created_at"#,
             self.tenant_id,
             session_id
         )
@@ -602,10 +620,17 @@ async fn a_question_stops_the_session_and_the_answer_resumes_it() {
     assert_eq!(waiting.transcript.unanswered_calls().len(), 1);
     assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
 
+    assert_eq!(
+        fixture.messages_of(session_id).await,
+        vec![("question".to_string(), "prod or staging?".to_string())],
+        "the question enters the thread, where people read it"
+    );
+
     let resumed = super::answer(
         &fixture.state,
         fixture.tenant_id,
         session_id,
+        fixture.account_id,
         "staging".to_string(),
     )
     .await
@@ -615,6 +640,15 @@ async fn a_question_stops_the_session_and_the_answer_resumes_it() {
         .await;
     assert_eq!(done.status, SessionStatus::Done);
     assert_eq!(done.transcript.unanswered_calls().len(), 0);
+    assert_eq!(
+        fixture.messages_of(session_id).await,
+        vec![
+            ("question".to_string(), "prod or staging?".to_string()),
+            ("answer".to_string(), "staging".to_string()),
+            ("text".to_string(), "the answer".to_string()),
+        ],
+        "the answer is written in the thread too, then the session publishes"
+    );
     assert_eq!(
         roles(&done.transcript),
         vec!["user", "assistant", "tool", "assistant"]
@@ -656,7 +690,7 @@ async fn the_reader_tool_never_leaves_the_thread_of_its_session() {
                 "a tool only reads the thread of its session"
             );
         }
-        crate::tools::Outcome::Waits => panic!("the reader must answer"),
+        crate::tools::Outcome::Waits(_) => panic!("the reader must answer"),
     }
 }
 

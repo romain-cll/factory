@@ -26,9 +26,10 @@ pub enum Outcome {
     /// The call is answered.
     Result(ToolResult),
     /// The call needs a person: the session stops in `waiting_user` and the
-    /// answer resolves the pending call. Such a call must stand alone in its
-    /// turn, otherwise the engine answers it with an error instead.
-    Waits,
+    /// answer resolves the pending call. The text is what the person reads, and the
+    /// tool decides it, not the engine. Such a call must stand alone in its turn,
+    /// otherwise the engine answers it with an error instead.
+    Waits(String),
 }
 
 /// What a tool may read: its own session, and the workspace that session is in.

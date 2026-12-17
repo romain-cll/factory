@@ -3,7 +3,7 @@ import type { components } from '@/api/schema'
 import { ChatMessage } from '@/components/chat/chat-message'
 import { Composer } from '@/components/chat/composer'
 import { PendingInputs } from '@/components/chat/pending-inputs'
-import { QuestionCard } from '@/components/chat/question-card'
+import { QuestionCard, textArg } from '@/components/chat/question-card'
 import { SessionStatusBadge } from '@/components/chat/session-status'
 import { ToolActivity } from '@/components/chat/tool-activity'
 import { Button } from '@/components/ui/button'
@@ -126,7 +126,14 @@ export function SessionPanel({
               resolveMention={resolveMention}
             />
           )}
-          {question && <QuestionCard call={question} pending={answering} onAnswer={onAnswer} />}
+                    {question && (
+            <QuestionCard
+              question={textArg(question.args, 'question')}
+              details={question.args}
+              pending={answering}
+              onAnswer={onAnswer}
+            />
+          )}
         </div>
       </div>
       <PendingInputs entries={session.pending_inputs.entries} />

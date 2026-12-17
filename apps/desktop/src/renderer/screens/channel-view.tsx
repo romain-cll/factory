@@ -6,6 +6,7 @@ import type { components } from '@/api/schema'
 import type { ChatMessageData } from '@/components/chat/chat-message'
 import { ChatView } from '@/components/chat/chat-view'
 import { Composer } from '@/components/chat/composer'
+import { QuestionCard } from '@/components/chat/question-card'
 import { SessionPanel } from '@/components/chat/session-panel'
 import { ThreadPanel } from '@/components/chat/thread-panel'
 import { Separator } from '@/components/ui/separator'
@@ -123,7 +124,8 @@ export default function ChannelView() {
   })
 
   const { mutate: answer, isPending: answering } = useMutation({
-    mutationFn: (text: string) => api.postSessionAnswer(sessionId ?? '', { text }),
+    mutationFn: (input: { sessionId: string; text: string }) =>
+      api.postSessionAnswer(input.sessionId, { text: input.text }),
     onSuccess: upsertSession,
   })
 
@@ -224,7 +226,21 @@ export default function ChannelView() {
     ...toData(item.message, item.reply_count),
     writing: writing.has(item.message.id),
   }))
-  const threadItems = (thread?.replies ?? []).map((message) => toData(message, 0))
+  const openQuestion = (message: Message) =>
+    message.kind === 'question' &&
+    (sessions ?? []).some((item) => item.id === message.session_id && item.status === 'waiting_user')
+
+  const threadItems = (thread?.replies ?? []).map((message) => ({
+    ...toData(message, 0),
+    footer:
+      message.session_id && openQuestion(message) ? (
+        <QuestionCard
+          question={message.body}
+          pending={answering}
+          onAnswer={(text) => answer({ sessionId: message.session_id as string, text })}
+        />
+      ) : null,
+  }))
   const threadWriting = (sessions ?? []).some((item) => item.status === 'running')
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
@@ -300,7 +316,7 @@ export default function ChannelView() {
             answering={answering}
             resolveMention={mentionName}
             onSend={(text) => note(text)}
-            onAnswer={(text) => answer(text)}
+            onAnswer={(text) => answer({ sessionId: session?.id ?? '', text })}
             onStop={() => stop()}
             onClose={closeSession}
           />
