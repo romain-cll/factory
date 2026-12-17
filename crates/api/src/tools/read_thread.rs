@@ -1,6 +1,8 @@
 //! `read_thread`: what was said in the thread the session works in. The scope is
 //! the session's own thread, never an identifier the model passes, so a call
-//! cannot reach another conversation.
+//! cannot reach another conversation. A person is named by her mention, `<@uuid>`,
+//! the exact format the composer writes: the model can answer by mentioning her,
+//! and no name nor email of a person ever reaches the provider.
 
 use serde_json::{json, Value};
 
@@ -74,9 +76,8 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
 
     let rows = sqlx::query!(
         r#"SELECT m.id, m.thread_root_id, m.body, m.created_at,
-                  a.name AS "account?", ag.name AS "agent?"
+                  m.actor_account_id AS "account?", ag.name AS "agent?"
            FROM messages m
-           LEFT JOIN accounts a ON a.id = m.actor_account_id
            LEFT JOIN agents ag ON ag.id = m.actor_agent_id
            WHERE m.tenant_id = $1 AND m.channel_id = $2
              AND (m.id = $3 OR m.thread_root_id = $3)
@@ -107,8 +108,7 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
         .map(|row| {
             let author = row
                 .account
-                .as_deref()
-                .map(|name| format!("@{name}"))
+                .map(|id| format!("<@{id}>"))
                 .or_else(|| row.agent.as_deref().map(|name| format!("agent {name}")))
                 .unwrap_or_else(|| "someone".to_string());
             let body = truncate_middle(row.body.trim(), MAX_BODY);

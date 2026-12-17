@@ -13,8 +13,9 @@ use crate::model::{ChatMessage, ChatRequest, ChatTool, ChatToolCall};
 use crate::transcript::{Entry, ToolCall, Transcript};
 
 /// The framework rule of every session: the work happens in the session, the
-/// verdict happens in the thread, and the thread is a chat.
-const PUBLISH_RULE: &str = "Your session is private: nobody reads it. Say what matters in the thread with the tool that writes there, in one or two sentences: your conclusion, a decision you need, a result somebody waited for. Never narrate what you are doing, and never repeat yourself.";
+/// verdict happens in the thread. Condensed is asked for, never imposed: a limit
+/// on the message would lose the audit somebody asked for.
+const PUBLISH_RULE: &str = "Your session is private: nobody reads it. What the people in the thread must know, you say there with the tool that writes in it, in one message per execution: your conclusion, a decision you need, a result somebody waited for. Be condensed - complete, but tight, the way a colleague writes. Never narrate what you are doing, and never repeat yourself. A person may ask for something long, an audit or a report: produce all of it, and let the one message carry it.";
 
 /// What an automatic wake is told: it was started without a destination.
 const NO_DESTINATION_RULE: &str =

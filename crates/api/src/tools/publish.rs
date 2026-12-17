@@ -1,7 +1,8 @@
 //! `publish`: what the workspace reads. A session is private, so the only way a
-//! person learns something is a message in the thread - short, because a thread is
-//! a chat, not a report. The destination is never an argument: the session row
-//! already carries the thread it belongs to.
+//! person learns something is a message in the thread. The destination is never an
+//! argument: the session row already carries the thread it belongs to. The message
+//! has no size limit - an audit has to fit in it - and concision is asked for, not
+//! enforced: one execution says one thing, in one message.
 
 use serde_json::{json, Value};
 
@@ -13,14 +14,11 @@ use super::{Outcome, ToolContext};
 
 pub const NAME: &str = "publish";
 
-/// What a person reads at once: one or two sentences, three lines at most.
-const MAX_MESSAGE: usize = 400;
-
 #[must_use]
 pub fn spec() -> ToolSpec {
     ToolSpec {
         name: NAME.to_string(),
-        description: "Say something in the thread you work in. One or two sentences a colleague would read: your conclusion, a decision you need, a result somebody was waiting for. Never narrate your work - nobody reads your session - and never repeat what you already published. Call it when you have something essential to say, and always before you finish.".to_string(),
+        description: "Say in the thread you work in what the people there must know: your conclusion, a result somebody waited for, a decision you need. One message per execution, so let it carry everything that matters. Be condensed: complete, but tight, the way a colleague writes between two other messages. Never narrate your work - nobody reads your session. Call it when you have something to say, and always before you finish.".to_string(),
         location: ToolLocation::Server,
         input_schema: json!({
             "type": "object",
@@ -28,7 +26,6 @@ pub fn spec() -> ToolSpec {
                 "message": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": MAX_MESSAGE,
                     "description": "The message, in the language of the thread, without any preamble."
                 }
             },
@@ -59,16 +56,17 @@ fn check_arguments(args: &Value) -> Result<String, ToolResult> {
     if message.is_empty() {
         return Err(ToolResult::error("the message is empty"));
     }
-    if message.chars().count() > MAX_MESSAGE {
-        return Err(ToolResult::error(format!(
-            "the message is longer than {MAX_MESSAGE} characters: keep the conclusion, drop the rest"
-        )));
-    }
     Ok(message.to_string())
 }
 
-/// Checks the message, then writes it in the thread of the session.
+/// Checks the message, then writes it in the thread of the session. An execution
+/// that already spoke is answered with an error result, not a second message.
 pub async fn run(context: &ToolContext<'_>, args: &Value) -> Outcome {
+    if context.already_published {
+        return Outcome::Result(ToolResult::error(
+            "this execution already published its message: one execution says one thing, in one message",
+        ));
+    }
     let message = match check_arguments(args) {
         Ok(message) => message,
         Err(refused) => return Outcome::Result(refused),
@@ -86,21 +84,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_short_message_is_accepted_and_trimmed() {
+    fn a_message_is_accepted_and_trimmed() {
         let message = check_arguments(&json!({ "message": "  prod is green  " }))
             .expect("a message that reads well");
         assert_eq!(message, "prod is green");
     }
 
     #[test]
-    fn what_is_not_one_short_message_is_refused() {
-        let long = "a".repeat(MAX_MESSAGE + 1);
+    fn a_long_message_is_accepted() {
+        let long = "a".repeat(10_000);
+        let message = check_arguments(&json!({ "message": long })).expect("no size limit");
+        assert_eq!(message.chars().count(), 10_000);
+    }
+
+    #[test]
+    fn what_is_not_a_message_is_refused() {
         for args in [
             json!({}),
             json!({ "message": "   " }),
             json!({ "message": 42 }),
             json!({ "message": "ok", "thread": "another one" }),
-            json!({ "message": long }),
             json!([]),
         ] {
             match check_arguments(&args) {

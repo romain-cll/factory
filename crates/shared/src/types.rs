@@ -142,6 +142,17 @@ pub struct AccountProfile {
     pub unique_username: String,
 }
 
+/// A human of the workspace, as a mention resolves her: the id the composer
+/// writes, and the names the interface shows. No email: a member list is not a
+/// directory.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct Member {
+    #[schema(value_type = uuid::Uuid)]
+    pub id: AccountId,
+    pub name: String,
+    pub unique_username: String,
+}
+
 /// Live availability of a `unique_username` handle, for the signup form badge.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UsernameAvailability {
@@ -336,6 +347,9 @@ pub struct Message {
     pub actor_agent_id: Option<AgentId>,
     pub kind: String,
     pub body: String,
+    /// What the kind carries besides the text: a question carries the answer it
+    /// received. Never required to read the message, always safe to ignore.
+    pub payload: serde_json::Value,
     pub external_origin: bool,
     pub created_at: DateTime<Utc>,
 }
@@ -398,6 +412,13 @@ pub struct Event {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WsEvent {
     MessageCreated {
+        #[schema(value_type = uuid::Uuid)]
+        channel_id: ChannelId,
+        message: Message,
+    },
+    /// A message changed after its creation: a question that received its answer.
+    /// The whole row comes again, so a client replaces it without reading anything else.
+    MessageUpdated {
         #[schema(value_type = uuid::Uuid)]
         channel_id: ChannelId,
         message: Message,

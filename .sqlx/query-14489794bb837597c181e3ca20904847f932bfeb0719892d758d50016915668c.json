@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO messages (tenant_id, channel_id, thread_root_id, session_id, actor_agent_id, kind, body)\n           VALUES ($1, $2, $3, $4, $5, 'text', $6)\n           RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,\n                     actor_agent_id, kind, body, external_origin, created_at",
+  "query": "INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)\n               VALUES ($1, $2, (SELECT id FROM accounts LIMIT 1), 'text', $3)\n               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,\n                         actor_agent_id, kind, body, payload, external_origin, created_at",
   "describe": {
     "columns": [
       {
@@ -50,20 +50,22 @@
       },
       {
         "ordinal": 9,
+        "name": "payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 10,
         "name": "external_origin",
         "type_info": "Bool"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
-        "Uuid",
         "Uuid",
         "Uuid",
         "Text"
@@ -80,8 +82,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "115b7e43e8e213c1276564b01c1fab3ad86f05fe893f9a33629109fbffa8c9dc"
+  "hash": "14489794bb837597c181e3ca20904847f932bfeb0719892d758d50016915668c"
 }

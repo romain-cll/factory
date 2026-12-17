@@ -42,6 +42,9 @@ pub struct ToolContext<'a> {
     pub state: &'a AppState,
     pub session: &'a Session,
     pub tenant_id: Uuid,
+    /// Whether this execution already wrote in the thread. An execution says one
+    /// thing, in one message: the tool that writes refuses a second one.
+    pub already_published: bool,
 }
 
 /// The tool a session says something in the thread with, so a test can script it

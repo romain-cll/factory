@@ -146,7 +146,7 @@ pub async fn list_messages(
     let messages = sqlx::query_as!(
         Message,
         r#"SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
-                  kind, body, external_origin, created_at
+                  kind, body, payload, external_origin, created_at
            FROM messages
            WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id IS NULL
            ORDER BY created_at ASC
@@ -194,7 +194,7 @@ pub async fn get_thread(
     let message = sqlx::query_as!(
         Message,
         r#"SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
-                  kind, body, external_origin, created_at
+                  kind, body, payload, external_origin, created_at
            FROM messages
            WHERE tenant_id = $1 AND id = $2 AND thread_root_id IS NULL"#,
         tenant_id,
@@ -214,7 +214,7 @@ pub async fn get_thread(
     let replies = sqlx::query_as!(
         Message,
         r#"SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
-                  kind, body, external_origin, created_at
+                  kind, body, payload, external_origin, created_at
            FROM messages
            WHERE tenant_id = $1 AND thread_root_id = $2
            ORDER BY created_at ASC
@@ -271,7 +271,7 @@ pub async fn post_message(
         r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
            VALUES ($1, $2, $3, $4, 'text', $5)
            RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
-                     kind, body, external_origin, created_at"#,
+                     kind, body, payload, external_origin, created_at"#,
         tenant_id,
         channel.id,
         payload.thread_root_id,

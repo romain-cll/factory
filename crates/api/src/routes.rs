@@ -39,6 +39,7 @@ use crate::{
         auth::handlers::refresh,
         auth::handlers::me,
         handlers::workspaces::list_workspaces,
+        handlers::members::list_members,
         handlers::channels::list_channels,
         handlers::channels::create_channel,
         handlers::channels::delete_channel,
@@ -86,6 +87,7 @@ use crate::{
         shared::types::CreateSessionInput,
         shared::types::Event,
         shared::types::Channel,
+        shared::types::Member,
         shared::types::CreateChannel,
         shared::types::Message,
         shared::types::CreateMessage,
@@ -104,6 +106,7 @@ use crate::{
     tags(
         (name = "auth", description = "OTP email login"),
         (name = "workspaces", description = "Workspaces of the account"),
+        (name = "members", description = "Humans of the workspace"),
         (name = "channels", description = "Channels and messages"),
         (name = "agents", description = "Agents"),
         (name = "sessions", description = "Agent sessions"),
@@ -151,6 +154,7 @@ pub fn router(
     let api = Router::new()
         .route("/auth/me", get(auth::me))
         .route("/workspaces", get(handlers::list_workspaces))
+        .route("/members", get(handlers::list_members))
         .route(
             "/channels",
             get(handlers::list_channels).post(handlers::create_channel),
@@ -238,6 +242,7 @@ mod tests {
         "/api/v1/auth/me",
         "/api/v1/auth/username-available",
         "/api/v1/workspaces",
+        "/api/v1/members",
         "/api/v1/channels",
         "/api/v1/channels/{id}",
         "/api/v1/channels/{id}/messages",

@@ -1,10 +1,12 @@
 //! Answering the question a session is waiting for: the text a person writes
-//! becomes the result of the open call, and is written in the thread as the answer
-//! to the question, in the same transaction. The session then resumes with a fresh
-//! execution.
+//! becomes the result of the open call, and the question message in the thread
+//! keeps it in its own payload, in the same transaction. One message carries the
+//! exchange, so the thread shows a question and its answer in the same place.
+//! The session then resumes with a fresh execution.
 
 use chrono::Utc;
 use sqlx::types::Json;
+use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use shared::error::{AppError, AppResult, ErrorCode};
@@ -84,36 +86,23 @@ pub async fn answer(
     .await
     .map_err(AppError::Database)?;
 
-    let written = match (row.channel_id, row.thread_root_id) {
-        (Some(channel_id), Some(thread_root_id)) => Some(
-            sqlx::query_as!(
-                Message,
-                r#"INSERT INTO messages
-                       (tenant_id, channel_id, thread_root_id, session_id, actor_account_id, kind, body)
-                   VALUES ($1, $2, $3, $4, $5, 'answer', $6)
-                   RETURNING id, tenant_id, channel_id, thread_root_id, session_id,
-                             actor_account_id, actor_agent_id, kind, body, external_origin,
-                             created_at"#,
-                tenant_id,
-                channel_id,
-                thread_root_id,
-                session_id,
-                account_id,
-                text
-            )
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(AppError::Database)?,
-        ),
-        _ => None,
-    };
+    let written = answer_in_thread(
+        &mut tx,
+        tenant_id,
+        row.channel_id,
+        row.thread_root_id,
+        session_id,
+        account_id,
+        &text,
+    )
+    .await?;
     tx.commit().await.map_err(AppError::Database)?;
 
     if let Some(message) = written {
         ws::push_event(
             &state.ws_hub,
             message.channel_id,
-            &WsEvent::MessageCreated {
+            &WsEvent::MessageUpdated {
                 channel_id: message.channel_id,
                 message,
             },
@@ -121,4 +110,48 @@ pub async fn answer(
     }
     wake(state, tenant_id, session_id).await?;
     load(state, tenant_id, session_id).await
+}
+
+/// Writes the answer into the payload of the question message the session is
+/// waiting on, and returns that message so the caller can push it once the
+/// transaction is sealed. A session with no thread keeps the answer in its
+/// transcript only. The open question is the latest one without an answer, so a
+/// session that asks several questions over its life updates the right message.
+async fn answer_in_thread(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: Uuid,
+    channel_id: Option<Uuid>,
+    thread_root_id: Option<Uuid>,
+    session_id: Uuid,
+    account_id: Uuid,
+    text: &str,
+) -> AppResult<Option<Message>> {
+    let (Some(channel_id), Some(thread_root_id)) = (channel_id, thread_root_id) else {
+        return Ok(None);
+    };
+    let message = sqlx::query_as!(
+        Message,
+        r#"UPDATE messages
+           SET payload = jsonb_set(payload, '{answer}', $5)
+           WHERE id = (
+               SELECT id FROM messages
+               WHERE tenant_id = $1 AND channel_id = $2 AND thread_root_id = $3
+                 AND session_id = $4 AND kind = 'question'
+                 AND payload -> 'answer' IS NULL
+               ORDER BY created_at DESC
+               LIMIT 1
+           )
+           RETURNING id, tenant_id, channel_id, thread_root_id, session_id,
+                     actor_account_id, actor_agent_id, kind, body, payload, external_origin,
+                     created_at"#,
+        tenant_id,
+        channel_id,
+        thread_root_id,
+        session_id,
+        serde_json::json!({ "text": text, "by": account_id, "at": Utc::now() })
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(Some(message))
 }

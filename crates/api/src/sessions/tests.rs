@@ -252,7 +252,7 @@ impl Fixture {
             r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
                VALUES ($1, $2, $3, (SELECT id FROM accounts LIMIT 1), 'text', $4)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, external_origin, created_at"#,
+                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
             self.root_id,
@@ -276,7 +276,7 @@ impl Fixture {
             r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
                VALUES ($1, $2, (SELECT id FROM accounts LIMIT 1), 'text', $3)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, external_origin, created_at"#,
+                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
             body
@@ -300,7 +300,7 @@ impl Fixture {
             r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
                VALUES ($1, $2, (SELECT id FROM accounts LIMIT 1), 'text', $3)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, external_origin, created_at"#,
+                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
             body
@@ -328,7 +328,7 @@ impl Fixture {
             r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
                VALUES ($1, $2, $3, (SELECT id FROM accounts LIMIT 1), 'text', $4)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, external_origin, created_at"#,
+                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
             self.root_id,
@@ -386,9 +386,9 @@ impl Fixture {
         }
     }
 
-    async fn messages_of(&self, session_id: Uuid) -> Vec<(String, String)> {
+    async fn messages_of(&self, session_id: Uuid) -> Vec<(String, String, serde_json::Value)> {
         sqlx::query!(
-            r#"SELECT kind, body FROM messages WHERE tenant_id = $1 AND session_id = $2 ORDER BY created_at"#,
+            r#"SELECT kind, body, payload FROM messages WHERE tenant_id = $1 AND session_id = $2 ORDER BY created_at"#,
             self.tenant_id,
             session_id
         )
@@ -396,7 +396,7 @@ impl Fixture {
         .await
         .expect("the messages of the session")
         .into_iter()
-        .map(|row| (row.kind, row.body))
+        .map(|row| (row.kind, row.body, row.payload))
         .collect()
     }
 
@@ -527,6 +527,53 @@ async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
     .await
     .expect("the posted message");
     assert_eq!(posted.thread_root_id, Some(fixture.root_id));
+}
+
+#[tokio::test]
+async fn an_execution_publishes_once_and_the_second_call_is_an_error_result() {
+    let Some(fixture) = fixture(
+        None,
+        vec![
+            vec![publish_call("call_1", "the api is down")],
+            vec![publish_call("call_2", "the api is still down")],
+            vec![],
+        ],
+    )
+    .await
+    else {
+        return;
+    };
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the api is down".to_string()],
+        "one execution writes one message, not one per call"
+    );
+    let refused = session
+        .transcript
+        .entries
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Tool {
+                call_id,
+                content,
+                is_error,
+                ..
+            } if call_id == "call_2" => Some((content.clone(), *is_error)),
+            _ => None,
+        })
+        .expect("the second call got a result");
+    assert!(refused.1, "the second publish is an error result");
+    assert!(
+        refused.0.contains("already published"),
+        "the model is told why: {}",
+        refused.0
+    );
 }
 
 #[tokio::test]
@@ -708,7 +755,11 @@ async fn a_question_stops_the_session_and_the_answer_resumes_it() {
 
     assert_eq!(
         fixture.messages_of(session_id).await,
-        vec![("question".to_string(), "prod or staging?".to_string())],
+        vec![(
+            "question".to_string(),
+            "prod or staging?".to_string(),
+            serde_json::json!({})
+        )],
         "the question enters the thread, where people read it"
     );
 
@@ -726,13 +777,19 @@ async fn a_question_stops_the_session_and_the_answer_resumes_it() {
         .await;
     assert_eq!(done.status, SessionStatus::Done);
     assert_eq!(done.transcript.unanswered_calls().len(), 0);
+    let messages = fixture.messages_of(session_id).await;
+    assert_eq!(messages.len(), 1, "one message carries the whole exchange");
+    let (kind, body, payload) = &messages[0];
+    assert_eq!(kind, "question");
+    assert_eq!(body, "prod or staging?");
     assert_eq!(
-        fixture.messages_of(session_id).await,
-        vec![
-            ("question".to_string(), "prod or staging?".to_string()),
-            ("answer".to_string(), "staging".to_string()),
-        ],
-        "the answer is written in the thread too, whoever answered"
+        payload["answer"]["text"], "staging",
+        "the answer is written into the question message, whoever answered"
+    );
+    assert_eq!(
+        payload["answer"]["by"],
+        serde_json::json!(fixture.account_id),
+        "the answer keeps who gave it"
     );
     assert_eq!(
         roles(&done.transcript),
@@ -765,6 +822,7 @@ async fn the_reader_tool_never_leaves_the_thread_of_its_session() {
         state: &fixture.state,
         session: &session,
         tenant_id: fixture.tenant_id,
+        already_published: false,
     };
     let call = ToolCall {
         id: "call_1".to_string(),

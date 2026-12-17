@@ -38,7 +38,7 @@ const MAX_TURNS: usize = 12;
 /// What a session without a destination is told once its answer reached nobody.
 /// Sent once when an execution ends without anything published: the conclusion
 /// stays private, so the thread would learn nothing.
-pub(crate) const NOTHING_SAID: &str = "You finished without a message in the thread: nobody saw your work. Say in one or two sentences what a person must know, with the tool that writes in the thread, then finish.";
+pub(crate) const NOTHING_SAID: &str = "You finished without a message in the thread: nobody saw your work. Say what a person must know with the tool that writes in the thread, then finish.";
 
 pub(crate) const REMINDER: &str = "Your last answer reached nobody: this session has no destination yet. Find where you work, then answer again.";
 
@@ -135,6 +135,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             &session,
             tenant_id,
             session_id,
+            published,
             entry,
             &answer.response.calls,
         )
@@ -322,10 +323,11 @@ async fn record_calls(
     session: &Session,
     tenant_id: Uuid,
     session_id: Uuid,
+    already_published: bool,
     entry: Entry,
     calls: &[ChatToolCall],
 ) -> AppResult<Recorded> {
-    let outcomes = run_calls(state, session, tenant_id, calls).await?;
+    let outcomes = run_calls(state, session, tenant_id, already_published, calls).await?;
     if let [(_, Ran::Waits(question))] = outcomes.as_slice() {
         super::wait_for_a_person(state, tenant_id, session_id, entry, question).await?;
         return Ok(Recorded {
@@ -369,15 +371,18 @@ async fn run_calls(
     state: &AppState,
     session: &Session,
     tenant_id: Uuid,
+    already_published: bool,
     calls: &[ChatToolCall],
 ) -> AppResult<Vec<(ToolCall, Ran)>> {
-    let context = ToolContext {
-        state,
-        session,
-        tenant_id,
-    };
+    let mut published = already_published;
     let mut outcomes = Vec::with_capacity(calls.len());
     for call in calls {
+        let context = ToolContext {
+            state,
+            session,
+            tenant_id,
+            already_published: published,
+        };
         let tool_call = tool_call_of(call);
         log_event(
             state,
@@ -418,6 +423,7 @@ async fn run_calls(
                     }),
                 )
                 .await?;
+                published = true;
                 outcomes.push((tool_call, Ran::Published(result)));
             }
         }
@@ -502,6 +508,8 @@ async fn load_key(state: &AppState, tenant_id: Uuid) -> AppResult<Uuid> {
 
 /// Where the session publishes, in words. Never resolved by the model: the row
 /// already carries the ids, so this is context, and publishing needs no argument.
+/// A person is named by her mention, never by her name or email: the prompt goes
+/// to the provider, and only the ids of the workspace may leave it.
 async fn destination(
     state: &AppState,
     tenant_id: Uuid,
@@ -513,10 +521,9 @@ async fn destination(
     };
     let row = sqlx::query!(
         r#"SELECT c.name AS "channel", m.body AS "root",
-                  a.name AS "account?", ag.name AS "agent?"
+                  m.actor_account_id AS "account?", ag.name AS "agent?"
            FROM channels c
            JOIN messages m ON m.tenant_id = c.tenant_id AND m.id = $3
-           LEFT JOIN accounts a ON a.id = m.actor_account_id
            LEFT JOIN agents ag ON ag.id = m.actor_agent_id
            WHERE c.tenant_id = $1 AND c.id = $2"#,
         tenant_id,
@@ -535,7 +542,7 @@ async fn destination(
     let title = first_line(&row.root, 80);
     let author = row
         .account
-        .map(|name| format!("@{name}"))
+        .map(|id| format!("<@{id}>"))
         .or_else(|| row.agent.map(|name| format!("agent {name}")))
         .unwrap_or_else(|| "someone".to_string());
     Ok(Some(format!(

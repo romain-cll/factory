@@ -10,8 +10,6 @@ use super::Outcome;
 
 pub const NAME: &str = "ask_question";
 
-const MAX_QUESTION: usize = 2_000;
-
 #[must_use]
 pub fn spec() -> ToolSpec {
     ToolSpec {
@@ -24,8 +22,7 @@ pub fn spec() -> ToolSpec {
                 "question": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": MAX_QUESTION,
-                    "description": "The question, in one sentence, with the options you see if any."
+                    "description": "The question, in the language of the thread, with the options you see if any."
                 }
             },
             "required": ["question"],
@@ -38,12 +35,8 @@ pub fn spec() -> ToolSpec {
 /// Checks the question, then leaves the call open for a person.
 pub fn run(args: &Value) -> Outcome {
     match args.get("question").and_then(Value::as_str).map(str::trim) {
-        Some(question) if !question.is_empty() && question.chars().count() <= MAX_QUESTION => {
-            Outcome::Waits(question.to_string())
-        }
-        Some(_) => Outcome::Result(ToolResult::error(format!(
-            "the question must be between 1 and {MAX_QUESTION} characters"
-        ))),
+        Some(question) if !question.is_empty() => Outcome::Waits(question.to_string()),
+        Some(_) => Outcome::Result(ToolResult::error("the question is empty")),
         None => Outcome::Result(ToolResult::error("the question is missing")),
     }
 }

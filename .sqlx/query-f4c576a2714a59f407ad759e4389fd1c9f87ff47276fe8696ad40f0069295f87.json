@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO messages\n                       (tenant_id, channel_id, thread_root_id, session_id, actor_agent_id, kind, body)\n                   VALUES ($1, $2, $3, $4, $5, 'question', $6)\n                   RETURNING id, tenant_id, channel_id, thread_root_id, session_id,\n                             actor_account_id, actor_agent_id, kind, body, external_origin,\n                             created_at",
+  "query": "INSERT INTO messages\n                       (tenant_id, channel_id, thread_root_id, session_id, actor_agent_id, kind, body)\n                   VALUES ($1, $2, $3, $4, $5, 'question', $6)\n                   RETURNING id, tenant_id, channel_id, thread_root_id, session_id,\n                             actor_account_id, actor_agent_id, kind, body, payload, external_origin,\n                             created_at",
   "describe": {
     "columns": [
       {
@@ -50,11 +50,16 @@
       },
       {
         "ordinal": 9,
+        "name": "payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 10,
         "name": "external_origin",
         "type_info": "Bool"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -80,8 +85,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "b94af9215dbbd54d036a91e6e6c32b03a23fa6b8b54a6cb4242969d01a15333d"
+  "hash": "f4c576a2714a59f407ad759e4389fd1c9f87ff47276fe8696ad40f0069295f87"
 }

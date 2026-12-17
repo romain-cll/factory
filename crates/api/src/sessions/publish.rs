@@ -1,7 +1,7 @@
 //! What a session says to the workspace. The message lands in the thread of the
 //! session and carries the session that wrote it, so a thread links back to the
-//! reasoning. Publishing does not end anything: a session may say several things in
-//! one execution, and the end of an execution is `done`, written elsewhere.
+//! reasoning. One execution publishes one message: the tool refuses a second one,
+//! and the end of an execution is `done`, written elsewhere.
 
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ pub async fn publish_message(
         r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, session_id, actor_agent_id, kind, body)
            VALUES ($1, $2, $3, $4, $5, 'text', $6)
            RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                     actor_agent_id, kind, body, external_origin, created_at"#,
+                     actor_agent_id, kind, body, payload, external_origin, created_at"#,
         tenant_id,
         channel_id,
         thread_root_id,

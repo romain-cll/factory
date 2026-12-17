@@ -4,6 +4,7 @@ pub mod agents;
 pub mod channels;
 pub mod events;
 pub mod health;
+pub mod members;
 pub mod model;
 pub mod secrets;
 pub mod sessions;
@@ -16,6 +17,7 @@ pub use channels::{
 };
 pub use events::list_events;
 pub use health::health;
+pub use members::list_members;
 pub use model::{call_model, list_providers};
 pub use secrets::{create_secret, delete_secret, list_secrets};
 pub use sessions::{

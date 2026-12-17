@@ -81,7 +81,7 @@ pub async fn wait_for_a_person(
                        (tenant_id, channel_id, thread_root_id, session_id, actor_agent_id, kind, body)
                    VALUES ($1, $2, $3, $4, $5, 'question', $6)
                    RETURNING id, tenant_id, channel_id, thread_root_id, session_id,
-                             actor_account_id, actor_agent_id, kind, body, external_origin,
+                             actor_account_id, actor_agent_id, kind, body, payload, external_origin,
                              created_at"#,
                 tenant_id,
                 channel_id,
