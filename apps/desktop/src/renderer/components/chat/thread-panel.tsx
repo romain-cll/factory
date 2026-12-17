@@ -9,6 +9,7 @@ type Props = {
   items: ChatMessageData[]
   sessions: ThreadSession[]
   activeSessionId: string | null
+  writing: boolean
   onOpenSession: (id: string) => void
   composer: ReactNode
   resolveMention: (id: string) => string | null
@@ -20,6 +21,7 @@ export function ThreadPanel({
   items,
   sessions,
   activeSessionId,
+  writing,
   onOpenSession,
   composer,
   resolveMention,
@@ -39,6 +41,13 @@ export function ThreadPanel({
         header={<ChatMessage {...root} resolveMention={resolveMention} />}
         items={items}
         empty={<p className="text-sm text-muted-foreground">{t('channels.thread.empty')}</p>}
+        notice={
+          writing ? (
+            <p aria-live="polite" className="px-(--inset-md) py-(--inset-sm) text-xs text-faint-foreground">
+              {t('channels.thread.writing')}
+            </p>
+          ) : null
+        }
         composer={composer}
         resolveMention={resolveMention}
       />

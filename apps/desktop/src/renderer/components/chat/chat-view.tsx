@@ -5,12 +5,13 @@ type Props = {
   items: ChatMessageData[]
   header?: ReactNode
   empty: ReactNode
+  notice?: ReactNode
   composer: ReactNode
   resolveMention: (id: string) => string | null
   onOpenThread?: (id: string) => void
 }
 
-export function ChatView({ items, header, empty, composer, resolveMention, onOpenThread }: Props) {
+export function ChatView({ items, header, empty, notice, composer, resolveMention, onOpenThread }: Props) {
   const scroller = useRef<HTMLDivElement | null>(null)
   const weight = items.reduce((total, item) => total + item.body.length, 0)
 
@@ -36,6 +37,7 @@ export function ChatView({ items, header, empty, composer, resolveMention, onOpe
           </div>
         )}
       </div>
+      {notice}
       {composer}
       <div
         aria-hidden="true"

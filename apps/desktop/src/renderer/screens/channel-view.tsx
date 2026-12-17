@@ -224,17 +224,8 @@ export default function ChannelView() {
     ...toData(item.message, item.reply_count),
     writing: writing.has(item.message.id),
   }))
-  const threadItems = [
-    ...(thread?.replies ?? []).map((message) => toData(message, 0)),
-    ...Object.entries(streams)
-      .filter(([id]) => sessions?.find((item) => item.id === id)?.thread_root_id === threadId)
-      .map(([id, stream]) => ({
-        id,
-        body: stream.text,
-        author: agentName(stream.agentId),
-        streaming: true,
-      })),
-  ]
+  const threadItems = (thread?.replies ?? []).map((message) => toData(message, 0))
+  const threadWriting = (sessions ?? []).some((item) => item.status === 'running')
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
   const threadSessions = (sessions ?? []).map((item) => ({
@@ -284,6 +275,7 @@ export default function ChannelView() {
             items={threadItems}
             sessions={threadSessions}
             activeSessionId={sessionId}
+            writing={threadWriting}
             onOpenSession={openSession}
             composer={
               <Composer
