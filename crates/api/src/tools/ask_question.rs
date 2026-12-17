@@ -69,7 +69,9 @@ mod tests {
         ] {
             match run(&args) {
                 Outcome::Result(result) => assert!(result.is_error),
-                Outcome::Waits(_) => panic!("{args} must not wait for a person"),
+                Outcome::Waits(_) | Outcome::Published(_) => {
+                    panic!("{args} must not wait for a person, nor publish")
+                }
             }
         }
     }

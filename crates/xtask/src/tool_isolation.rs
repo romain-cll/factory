@@ -4,7 +4,7 @@ use crate::collect_rs_files;
 
 /// Every tool the registry declares. The engine must never name one: a tool is a
 /// module of `crates/api/src/tools/`, and adding one touches nothing else.
-const TOOL_NAMES: &[&str] = &["read_thread", "ask_question"];
+const TOOL_NAMES: &[&str] = &["read_thread", "ask_question", "publish"];
 
 /// Rule: in `crates/api`, a tool name appears only in `src/tools/`. The engine
 /// dispatches by the name it receives, so it stays generic and a new tool cannot

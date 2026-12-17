@@ -4,6 +4,7 @@
 //! what the `tool_isolation` rule enforces.
 
 mod ask_question;
+mod publish;
 mod read_thread;
 
 use uuid::Uuid;
@@ -25,6 +26,9 @@ pub const OUTPUT_CHARS: usize = 20_000;
 pub enum Outcome {
     /// The call is answered.
     Result(ToolResult),
+    /// The call wrote in the workspace: the message is in the thread, and the
+    /// engine knows the session said something without learning what a publish is.
+    Published(ToolResult),
     /// The call needs a person: the session stops in `waiting_user` and the
     /// answer resolves the pending call. The text is what the person reads, and the
     /// tool decides it, not the engine. Such a call must stand alone in its turn,
@@ -40,10 +44,15 @@ pub struct ToolContext<'a> {
     pub tenant_id: Uuid,
 }
 
+/// The tool a session says something in the thread with, so a test can script it
+/// without spelling a tool name.
+#[cfg(test)]
+pub use publish::NAME as PUBLISH_TOOL;
+
 /// The registry: every tool, in the order the provider receives them.
 #[must_use]
 pub fn specs() -> Vec<ToolSpec> {
-    vec![read_thread::spec(), ask_question::spec()]
+    vec![read_thread::spec(), publish::spec(), ask_question::spec()]
 }
 
 /// The tools offered to the model for this turn.
@@ -64,6 +73,7 @@ pub fn offered() -> Vec<ChatTool> {
 pub async fn dispatch(context: &ToolContext<'_>, call: &ToolCall) -> Outcome {
     match call.name.as_str() {
         read_thread::NAME => Outcome::Result(read_thread::run(context, &call.args).await),
+        publish::NAME => publish::run(context, &call.args).await,
         ask_question::NAME => ask_question::run(&call.args),
         _ => Outcome::Result(ToolResult::error(format!(
             "unknown tool \"{}\" (available: {})",

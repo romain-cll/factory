@@ -243,6 +243,54 @@ async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> O
 }
 
 impl Fixture {
+    /// Opens a session without starting its execution: the shape a restart finds,
+    /// where the row says `running` and nobody holds it.
+    async fn mention_without_start(&self, body: &str) -> Uuid {
+        let mut tx = self.pool.begin().await.expect("a transaction");
+        let message = sqlx::query_as!(
+            shared::types::Message,
+            r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
+               VALUES ($1, $2, $3, (SELECT id FROM accounts LIMIT 1), 'text', $4)
+               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                         actor_agent_id, kind, body, external_origin, created_at"#,
+            self.tenant_id,
+            self.channel_id,
+            self.root_id,
+            body
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .expect("a message");
+        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
+            .await
+            .expect("a queue entry");
+        tx.commit().await.expect("a commit");
+        let session_id = self.session_id(opened, self.root_id).await;
+        session_id
+    }
+
+    async fn mention_in_new_thread_without_start(&self, body: &str) -> Uuid {
+        let mut tx = self.pool.begin().await.expect("a transaction");
+        let root = sqlx::query_as!(
+            shared::types::Message,
+            r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
+               VALUES ($1, $2, (SELECT id FROM accounts LIMIT 1), 'text', $3)
+               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                         actor_agent_id, kind, body, external_origin, created_at"#,
+            self.tenant_id,
+            self.channel_id,
+            body
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .expect("a root message");
+        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &root)
+            .await
+            .expect("a queue entry");
+        tx.commit().await.expect("a commit");
+        self.session_id(opened, root.id).await
+    }
+
     /// Posts a root message in the channel and mentions the agent there, which
     /// opens a session in a new thread.
     async fn mention_in_new_thread(&self, body: &str) -> Uuid {
@@ -376,12 +424,36 @@ fn tool_at(location: ToolLocation) -> String {
         .name
 }
 
+fn publish_call(id: &str, message: &str) -> ChatToolCall {
+    ChatToolCall {
+        id: id.to_string(),
+        name: crate::tools::PUBLISH_TOOL.to_string(),
+        arguments: serde_json::json!({ "message": message }).to_string(),
+    }
+}
+
 fn waiting_tool() -> String {
     crate::tools::specs()
         .into_iter()
         .find(|spec| spec.location == ToolLocation::Client)
         .expect("a client tool")
         .name
+}
+
+/// What people told the session, the engine's own reminders aside.
+fn told(transcript: &Transcript) -> Vec<&str> {
+    transcript
+        .entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::User { text, .. }
+                if text != super::execute::NOTHING_SAID && text != super::execute::REMINDER =>
+            {
+                Some(text.as_str())
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn roles(transcript: &Transcript) -> Vec<&'static str> {
@@ -406,24 +478,19 @@ async fn a_mention_on_a_finished_session_revives_it() {
     assert_eq!(second.status, SessionStatus::Done);
     assert_eq!(
         fixture.calls.load(Ordering::SeqCst),
-        2,
-        "the mention revives the session in its own transaction, so a second execution starts"
+        4,
+        "the mention revives the session in its own transaction, so a second execution starts (two turns each, the second one being the reminder)"
     );
-    let told: Vec<&str> = second
-        .transcript
-        .entries
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::User { text, .. } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(told, vec!["first <@agent>", "second <@agent>"]);
+    assert_eq!(
+        told(&second.transcript),
+        vec!["first <@agent>", "second <@agent>"]
+    );
 }
 
 #[tokio::test]
 async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
-    let Some(fixture) = fixture(None, Vec::new()).await else {
+    let Some(fixture) = fixture(None, vec![vec![publish_call("call_1", "the api is down")]]).await
+    else {
         return;
     };
     let session_id = fixture.mention("which service is down? <@agent>").await;
@@ -432,16 +499,24 @@ async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
         .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
         .await;
     assert_eq!(session.status, SessionStatus::Done);
-    assert_eq!(roles(&session.transcript), vec!["user", "assistant"]);
+    assert_eq!(
+        roles(&session.transcript),
+        vec!["user", "assistant", "tool", "assistant"],
+        "the publish turn, then the turn that ends the execution without a reminder"
+    );
     assert!(session.pending_inputs.is_empty(), "the queue was drained");
     assert!(session.transcript.validate().is_ok());
     assert_eq!(
         fixture.answers(session_id).await,
-        vec!["the answer".to_string()],
-        "the answer lands in the thread of the session"
+        vec!["the api is down".to_string()],
+        "what the session published lands in the thread, not its final text"
     );
     assert_eq!(session.thread_root_id, Some(fixture.root_id));
-    assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        2,
+        "one turn publishes, the next one ends the execution"
+    );
 
     let posted = sqlx::query!(
         r#"SELECT thread_root_id FROM messages WHERE tenant_id = $1 AND session_id = $2"#,
@@ -477,8 +552,8 @@ async fn inputs_arriving_during_a_turn_cost_one_extra_request_not_one_each() {
     assert_eq!(session.status, SessionStatus::Done);
     assert_eq!(
         fixture.calls.load(Ordering::SeqCst),
-        2,
-        "the two queued inputs travel in a single second request"
+        3,
+        "the two queued inputs travel in a single second request, which the reminder follows"
     );
     let requests = fixture.requests.lock().expect("the recorded requests");
     let second: Vec<&str> = requests[1]
@@ -494,7 +569,16 @@ async fn inputs_arriving_during_a_turn_cost_one_extra_request_not_one_each() {
     drop(requests);
     assert_eq!(
         roles(&session.transcript),
-        vec!["user", "assistant", "user", "user", "assistant"]
+        vec![
+            "user",
+            "assistant",
+            "user",
+            "user",
+            "assistant",
+            "user",
+            "assistant"
+        ],
+        "the two queued inputs travel together, then the reminder asks for a message"
     );
 }
 
@@ -544,20 +628,14 @@ async fn an_input_taken_back_out_of_the_queue_never_reaches_the_transcript() {
     assert_eq!(session.status, SessionStatus::Done);
     assert_eq!(
         fixture.calls.load(Ordering::SeqCst),
-        1,
-        "the removed input is not worth a second request"
+        2,
+        "the removed input is not worth a second request; the reminder is the second"
     );
-    let told: Vec<&str> = session
-        .transcript
-        .entries
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::User { text, .. } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(told, vec!["first <@agent>"]);
-    assert_eq!(roles(&session.transcript), vec!["user", "assistant"]);
+    assert_eq!(told(&session.transcript), vec!["first <@agent>"]);
+    assert_eq!(
+        roles(&session.transcript),
+        vec!["user", "assistant", "user", "assistant"]
+    );
 }
 
 #[tokio::test]
@@ -578,7 +656,15 @@ async fn a_call_without_a_tool_gets_an_error_result_and_the_turn_continues() {
     assert_eq!(session.status, SessionStatus::Done);
     assert_eq!(
         roles(&session.transcript),
-        vec!["user", "assistant", "tool", "assistant"]
+        vec![
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "user",
+            "assistant"
+        ],
+        "the error result keeps the turn going, then the reminder asks for a message"
     );
     assert!(session.transcript.validate().is_ok());
     match &session.transcript.entries[2] {
@@ -594,7 +680,7 @@ async fn a_call_without_a_tool_gets_an_error_result_and_the_turn_continues() {
         }
         other => panic!("expected a tool result, got {other:?}"),
     }
-    assert_eq!(fixture.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(fixture.calls.load(Ordering::SeqCst), 3);
 }
 
 #[tokio::test]
@@ -645,18 +731,22 @@ async fn a_question_stops_the_session_and_the_answer_resumes_it() {
         vec![
             ("question".to_string(), "prod or staging?".to_string()),
             ("answer".to_string(), "staging".to_string()),
-            ("text".to_string(), "the answer".to_string()),
         ],
-        "the answer is written in the thread too, then the session publishes"
+        "the answer is written in the thread too, whoever answered"
     );
     assert_eq!(
         roles(&done.transcript),
-        vec!["user", "assistant", "tool", "assistant"]
+        vec![
+            "user",
+            "assistant",
+            "tool",
+            "assistant",
+            "user",
+            "assistant"
+        ],
+        "the answer resolves the call, then the reminder asks for a message"
     );
-    assert_eq!(
-        fixture.answers(session_id).await,
-        vec!["the answer".to_string()]
-    );
+    assert_eq!(fixture.answers(session_id).await, Vec::<String>::new());
     assert!(resumed.id == session_id);
 }
 
@@ -690,7 +780,9 @@ async fn the_reader_tool_never_leaves_the_thread_of_its_session() {
                 "a tool only reads the thread of its session"
             );
         }
-        crate::tools::Outcome::Waits(_) => panic!("the reader must answer"),
+        crate::tools::Outcome::Waits(_) | crate::tools::Outcome::Published(_) => {
+            panic!("the reader must answer")
+        }
     }
 }
 
@@ -748,8 +840,10 @@ async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() 
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
-    let session_id = fixture.mention("hello <@agent>").await;
-    let waiting_id = fixture.mention_in_new_thread("hello again <@agent>").await;
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let waiting_id = fixture
+        .mention_in_new_thread_without_start("hello again <@agent>")
+        .await;
     let unanswered = Transcript {
         version: shared::transcript::TRANSCRIPT_VERSION,
         entries: vec![

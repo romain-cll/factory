@@ -20,7 +20,6 @@ use shared::transcript::{Entry, ToolCall};
 use shared::types::{Agent, Session, SessionStatus, WsEvent};
 
 use super::drain::{commit_and_drain, commit_entries, commit_stopped};
-use super::publish::publish;
 use super::wake::log_event;
 use super::{finish, load};
 use crate::models::{elapsed_ms, ResolvedStream, Turn};
@@ -37,7 +36,11 @@ const DELTA_FLUSH: Duration = Duration::from_millis(50);
 const MAX_TURNS: usize = 12;
 
 /// What a session without a destination is told once its answer reached nobody.
-const REMINDER: &str = "Your last answer reached nobody: this session has no destination yet. Find where you work, then answer again.";
+/// Sent once when an execution ends without anything published: the conclusion
+/// stays private, so the thread would learn nothing.
+pub(crate) const NOTHING_SAID: &str = "You finished without a message in the thread: nobody saw your work. Say in one or two sentences what a person must know, with the tool that writes in the thread, then finish.";
+
+pub(crate) const REMINDER: &str = "Your last answer reached nobody: this session has no destination yet. Find where you work, then answer again.";
 
 /// Runs an execution to its end and records how it ended. Nothing escapes: a
 /// failure becomes `failed` with its code, a stop is already `cancelled`.
@@ -67,6 +70,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
     let key_id = load_key(state, tenant_id).await?;
     let mut cancel = state.stops.register(session_id);
     let mut reminded = false;
+    let mut published = false;
     let offered = tools::offered();
 
     for _ in 0..MAX_TURNS {
@@ -110,37 +114,23 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
 
         let entry = assistant_entry(&answer.response);
         if answer.response.calls.is_empty() {
-            let committed = commit_entries(state, tenant_id, session_id, vec![entry]).await?;
-            if committed.queued > 0 {
-                continue;
+            let closing = end_of_turn(
+                state,
+                &session,
+                tenant_id,
+                session_id,
+                entry,
+                published,
+                &mut reminded,
+            )
+            .await?;
+            if closing == TurnEnd::Close {
+                return Ok(());
             }
-            if session.thread_root_id.is_none() {
-                if reminded {
-                    return Err(AppError::coded(
-                        ErrorCode::MissingDestination,
-                        409,
-                        "the session produced text but has no destination to publish in",
-                    ));
-                }
-                reminded = true;
-                commit_and_drain(
-                    state,
-                    tenant_id,
-                    session_id,
-                    vec![Entry::User {
-                        id: Uuid::new_v4(),
-                        at: Utc::now(),
-                        text: REMINDER.to_string(),
-                    }],
-                )
-                .await?;
-                continue;
-            }
-            publish(state, tenant_id, &session, &answer.response.content).await?;
-            return Ok(());
+            continue;
         }
 
-        if record_calls(
+        let recorded = record_calls(
             state,
             &session,
             tenant_id,
@@ -148,8 +138,9 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             entry,
             &answer.response.calls,
         )
-        .await?
-        {
+        .await?;
+        published = published || recorded.published;
+        if recorded.waiting {
             return Ok(());
         }
     }
@@ -159,6 +150,65 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
         500,
         format!("the session took {MAX_TURNS} turns without finishing"),
     ))
+}
+
+/// What to do with a turn that asked for no call: either the execution goes on with
+/// one more turn, or it is over.
+#[derive(PartialEq, Eq)]
+enum TurnEnd {
+    Continue,
+    Close,
+}
+
+/// The end of an execution: nothing more to call. A session says something in the
+/// thread before it stops, so an execution that published nothing gets one reminder
+/// turn - its conclusion stays private, and silence teaches the thread nothing.
+async fn end_of_turn(
+    state: &AppState,
+    session: &Session,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    entry: Entry,
+    published: bool,
+    reminded: &mut bool,
+) -> AppResult<TurnEnd> {
+    let committed = commit_entries(state, tenant_id, session_id, vec![entry]).await?;
+    if committed.queued > 0 {
+        return Ok(TurnEnd::Continue);
+    }
+    let next_text = if session.thread_root_id.is_none() {
+        Some(REMINDER)
+    } else if !published && !*reminded {
+        Some(NOTHING_SAID)
+    } else {
+        None
+    };
+    if let Some(text) = next_text {
+        if *reminded {
+            return Err(AppError::coded(
+                ErrorCode::MissingDestination,
+                409,
+                "the session produced text but has no destination to publish in",
+            ));
+        }
+        *reminded = true;
+        commit_and_drain(
+            state,
+            tenant_id,
+            session_id,
+            vec![Entry::User {
+                id: Uuid::new_v4(),
+                at: Utc::now(),
+                text: text.to_string(),
+            }],
+        )
+        .await?;
+        return Ok(TurnEnd::Continue);
+    }
+    if let Some(session) = finish(state, tenant_id, session_id, SessionStatus::Done, None).await? {
+        super::broadcast(state, &session);
+    }
+    Ok(TurnEnd::Close)
 }
 
 /// One finished turn, with what the log needs about how it was obtained.
@@ -249,10 +299,19 @@ fn tool_call_of(call: &ChatToolCall) -> ToolCall {
     }
 }
 
-/// What one call of the turn produced: its result, or the question a person reads.
+/// What one call of the turn produced: its result, the message it published, or the
+/// question a person reads.
 enum Ran {
     Result(ToolResult),
+    Published(ToolResult),
     Waits(String),
+}
+
+/// What a turn of calls left behind: whether the session stopped to wait for a
+/// person, and whether it said something in the thread.
+struct Recorded {
+    waiting: bool,
+    published: bool,
 }
 
 /// Runs the calls of a turn and records them with the assistant entry that asked
@@ -265,18 +324,24 @@ async fn record_calls(
     session_id: Uuid,
     entry: Entry,
     calls: &[ChatToolCall],
-) -> AppResult<bool> {
+) -> AppResult<Recorded> {
     let outcomes = run_calls(state, session, tenant_id, calls).await?;
     if let [(_, Ran::Waits(question))] = outcomes.as_slice() {
         super::wait_for_a_person(state, tenant_id, session_id, entry, question).await?;
-        return Ok(true);
+        return Ok(Recorded {
+            waiting: true,
+            published: false,
+        });
     }
+    let published = outcomes
+        .iter()
+        .any(|(_, outcome)| matches!(outcome, Ran::Published(_)));
 
     let mut entries = Vec::with_capacity(outcomes.len() + 1);
     entries.push(entry);
     for (tool_call, outcome) in outcomes {
         let result = match outcome {
-            Ran::Result(result) => result,
+            Ran::Result(result) | Ran::Published(result) => result,
             Ran::Waits(_) => ToolResult::error(
                 "a call that waits for a person must be the only call of the turn",
             ),
@@ -291,7 +356,10 @@ async fn record_calls(
         });
     }
     commit_and_drain(state, tenant_id, session_id, entries).await?;
-    Ok(false)
+    Ok(Recorded {
+        waiting: false,
+        published,
+    })
 }
 
 /// Runs the calls of one turn, in the order the model made them, and logs each
@@ -337,6 +405,21 @@ async fn run_calls(
                 outcomes.push((tool_call, Ran::Result(result)));
             }
             Outcome::Waits(question) => outcomes.push((tool_call, Ran::Waits(question))),
+            Outcome::Published(result) => {
+                log_event(
+                    state,
+                    session,
+                    "tool",
+                    "result",
+                    serde_json::json!({
+                        "name": tool_call.name,
+                        "duration_ms": elapsed_ms(started),
+                        "is_error": false,
+                    }),
+                )
+                .await?;
+                outcomes.push((tool_call, Ran::Published(result)));
+            }
         }
     }
     Ok(outcomes)

@@ -13,8 +13,8 @@ use crate::model::{ChatMessage, ChatRequest, ChatTool, ChatToolCall};
 use crate::transcript::{Entry, ToolCall, Transcript};
 
 /// The framework rule of every session: the work happens in the session, the
-/// verdict happens in the thread.
-const PUBLISH_RULE: &str = "Your session is private: the workspace does not read it. End every turn by publishing what you have to say in the thread, your conclusion rather than your working notes.";
+/// verdict happens in the thread, and the thread is a chat.
+const PUBLISH_RULE: &str = "Your session is private: nobody reads it. Say what matters in the thread with the tool that writes there, in one or two sentences: your conclusion, a decision you need, a result somebody waited for. Never narrate what you are doing, and never repeat yourself.";
 
 /// What an automatic wake is told: it was started without a destination.
 const NO_DESTINATION_RULE: &str =
