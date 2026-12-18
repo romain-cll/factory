@@ -68,6 +68,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
     let session = load(state, tenant_id, session_id).await?;
     let agent = load_agent(state, tenant_id, session.agent_id).await?;
     let key_id = load_key(state, tenant_id).await?;
+    let instructions = super::instructions(state, tenant_id, &session).await?;
     let mut cancel = state.stops.register(session_id);
     let mut reminded = false;
     let mut published = false;
@@ -79,7 +80,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
 
         let destination = destination(state, tenant_id, &session).await?;
         let prompt = SessionPrompt {
-            mission: &agent.mission,
+            instructions: &instructions,
             destination: destination.as_deref(),
             model: agent.model.as_deref().unwrap_or_default(),
             max_tokens: DEFAULT_MAX_TOKENS,

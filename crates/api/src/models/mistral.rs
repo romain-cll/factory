@@ -634,7 +634,14 @@ mod tests {
 
     fn two_call_prompt() -> SessionPrompt<'static> {
         SessionPrompt {
-            mission: "You watch the deployments.",
+            instructions: Box::leak(
+                shared::projection::frozen_instructions(
+                    Uuid::parse_str("01a28484-1e3a-767e-a0bc-3e36805d9179").expect("an agent id"),
+                    "poet",
+                    "You watch the deployments.",
+                )
+                .into_boxed_str(),
+            ),
             destination: Some("#infra"),
             model: "mistral-large-latest",
             max_tokens: 512,

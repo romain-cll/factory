@@ -51,6 +51,7 @@ pub(crate) struct SessionRow {
     pub error_message: Option<String>,
     pub pending_inputs: Json<Transcript>,
     pub transcript: Json<Transcript>,
+    pub system_prompt: Option<String>,
     pub last_activity_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
@@ -72,6 +73,7 @@ impl From<SessionRow> for Session {
             error_message: row.error_message,
             pending_inputs: row.pending_inputs.0,
             transcript: row.transcript.0,
+            system_prompt: row.system_prompt,
             last_activity_at: row.last_activity_at,
             created_at: row.created_at,
             archived_at: row.archived_at,
@@ -87,7 +89,7 @@ pub async fn load(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppRes
                   kind, status AS "status: SessionStatus", error_code, error_message,
                   pending_inputs AS "pending_inputs: Json<Transcript>",
                   transcript AS "transcript: Json<Transcript>",
-                  last_activity_at, created_at, archived_at
+                  system_prompt, last_activity_at, created_at, archived_at
            FROM agent_sessions WHERE id = $1 AND tenant_id = $2"#,
         session_id,
         tenant_id
@@ -117,7 +119,7 @@ pub async fn list_for_thread(
                   kind, status AS "status: SessionStatus", error_code, error_message,
                   pending_inputs AS "pending_inputs: Json<Transcript>",
                   transcript AS "transcript: Json<Transcript>",
-                  last_activity_at, created_at, archived_at
+                  system_prompt, last_activity_at, created_at, archived_at
            FROM agent_sessions
            WHERE tenant_id = $1 AND thread_root_id = $2 AND archived_at IS NULL
            ORDER BY created_at"#,
@@ -171,7 +173,7 @@ pub(crate) async fn claim(
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",
                      transcript AS "transcript: Json<Transcript>",
-                     last_activity_at, created_at, archived_at"#,
+                     system_prompt, last_activity_at, created_at, archived_at"#,
         session_id,
         tenant_id
     )
@@ -203,7 +205,7 @@ pub(crate) async fn finish(
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",
                      transcript AS "transcript: Json<Transcript>",
-                     last_activity_at, created_at, archived_at"#,
+                     system_prompt, last_activity_at, created_at, archived_at"#,
         session_id,
         tenant_id,
         status as SessionStatus,
@@ -214,4 +216,46 @@ pub(crate) async fn finish(
     .await
     .map_err(AppError::Database)?;
     Ok(row.map(Session::from))
+}
+
+/// The instructions a session was born with: stored on its row before its first
+/// execution, then read-only, so editing an agent never re-instructs a session
+/// that already exists. A row created before the column existed gets them
+/// written once, here, before anything is sent to the provider.
+pub(crate) async fn instructions(
+    state: &AppState,
+    tenant_id: Uuid,
+    session: &Session,
+) -> AppResult<String> {
+    if let Some(stored) = session.system_prompt.as_deref() {
+        return Ok(stored.to_string());
+    }
+    let agent = sqlx::query!(
+        r#"SELECT name, mission FROM agents WHERE id = $1 AND tenant_id = $2"#,
+        session.agent_id,
+        tenant_id
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| {
+        AppError::coded(
+            ErrorCode::AgentNotFound,
+            404,
+            format!("agent {} not found", session.agent_id),
+        )
+    })?;
+    let text =
+        shared::projection::frozen_instructions(session.agent_id, &agent.name, &agent.mission);
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET system_prompt = $3
+           WHERE id = $1 AND tenant_id = $2 AND system_prompt IS NULL"#,
+        session.id,
+        tenant_id,
+        text
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(text)
 }

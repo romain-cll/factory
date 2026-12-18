@@ -44,13 +44,17 @@ pub async fn start(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppRe
 }
 
 async fn launch(state: &AppState, session: &Session) -> AppResult<()> {
+    let instructions = super::instructions(state, session.tenant_id, session).await?;
     broadcast(state, session);
     log_event(
         state,
         session,
         "session",
         "started",
-        serde_json::json!({ "agent_id": session.agent_id }),
+        serde_json::json!({
+            "agent_id": session.agent_id,
+            "system_prompt_hash": shared::projection::instructions_fingerprint(&instructions),
+        }),
     )
     .await?;
     let state = state.clone();

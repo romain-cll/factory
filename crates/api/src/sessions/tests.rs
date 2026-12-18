@@ -530,6 +530,82 @@ async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
 }
 
 #[tokio::test]
+async fn a_session_keeps_the_instructions_it_was_born_with() {
+    let Some(fixture) = fixture(
+        None,
+        vec![
+            vec![publish_call("call_1", "first answer")],
+            vec![],
+            vec![publish_call("call_2", "second answer")],
+            vec![],
+        ],
+    )
+    .await
+    else {
+        return;
+    };
+    let session_id = fixture.mention("first <@agent>").await;
+    let first = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(first.status, SessionStatus::Done);
+
+    let stored = sqlx::query_scalar!(
+        r#"SELECT system_prompt FROM agent_sessions WHERE id = $1 AND tenant_id = $2"#,
+        session_id,
+        fixture.tenant_id
+    )
+    .fetch_one(&fixture.pool)
+    .await
+    .expect("the session row")
+    .expect("the instructions were stored before the first execution");
+    assert!(
+        stored.contains(&format!("<@{}>", fixture.agent_id)),
+        "the session knows which agent it is"
+    );
+    assert!(stored.contains("Watcher"), "and its name");
+    assert!(stored.contains("Watch the deployments."), "and its mission");
+
+    sqlx::query!(
+        r#"UPDATE agents SET mission = 'A brand new mission.' WHERE id = $1 AND tenant_id = $2"#,
+        fixture.agent_id,
+        fixture.tenant_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("the mission edit");
+
+    fixture.mention("second <@agent>").await;
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while fixture.calls.load(Ordering::SeqCst) < 4 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the second execution never ran"
+        );
+        tokio::time::sleep(POLL).await;
+    }
+    let second = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(second.status, SessionStatus::Done);
+
+    let requests = fixture.requests.lock().expect("the recorded requests");
+    let system = requests
+        .last()
+        .and_then(|messages| messages.first())
+        .expect("a system message");
+    assert_eq!(system.role, "system");
+    assert!(
+        system.content.contains("Watch the deployments."),
+        "the execution still reads the mission it was born with"
+    );
+    assert!(
+        !system.content.contains("A brand new mission."),
+        "editing an agent never re-instructs a session that exists"
+    );
+}
+
+#[tokio::test]
 async fn an_execution_publishes_once_and_the_second_call_is_an_error_result() {
     let Some(fixture) = fixture(
         None,

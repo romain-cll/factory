@@ -11,11 +11,16 @@
 
 use crate::model::{ChatMessage, ChatRequest, ChatTool, ChatToolCall};
 use crate::transcript::{Entry, ToolCall, Transcript};
+use uuid::Uuid;
 
 /// The framework rule of every session: the work happens in the session, the
 /// verdict happens in the thread. Condensed is asked for, never imposed: a limit
 /// on the message would lose the audit somebody asked for.
 const PUBLISH_RULE: &str = "Your session is private: nobody reads it. What the people in the thread must know, you say there with the tool that writes in it, in one message per execution: your conclusion, a decision you need, a result somebody waited for. Be condensed - complete, but tight, the way a colleague writes. Never narrate what you are doing, and never repeat yourself. A person may ask for something long, an audit or a report: produce all of it, and let the one message carry it.";
+
+/// How a mention is written and copied. An id is an identifier to copy, not a
+/// concept to reason about: the model must never invent one, nor pick its own.
+const MENTION_RULE: &str = "Mentions are written `<@uuid>`. When you mention a person or another agent, copy the `<@uuid>` that introduces their messages, never the `<@uuid>` inside a message text, and never your own.";
 
 /// What an automatic wake is told: it was started without a destination.
 const NO_DESTINATION_RULE: &str =
@@ -29,19 +34,53 @@ const ERROR_PREFIX: &str = "error: ";
 /// identifier added here would cost one full re-read of the transcript on every
 /// turn, on every provider that caches its prefix.
 pub struct SessionPrompt<'a> {
-    /// The agent's mission, the first thing the model reads. Empty sends none.
-    pub mission: &'a str,
+    /// The instructions the session was born with, stored on its row: identity,
+    /// mission, rules. Assembled once, never reassembled, so editing an agent
+    /// never re-instructs a session that already exists.
+    pub instructions: &'a str,
     /// Where the session publishes, once it knows, in words: context the model
     /// reads, never an address it resolves. The session row already carries
     /// `channel_id` and `thread_root_id`, so the publish tool writes into its own
     /// thread without an argument and two threads of the same title cannot be
     /// confused. A model that must really choose gets the identifiers from a
-    /// tool result.
+    /// tool result. This line is context, not instruction, so it is not frozen:
+    /// a session born without a thread must be able to acquire one.
     pub destination: Option<&'a str>,
     pub model: &'a str,
     pub max_tokens: u32,
     /// The tools offered for this turn, from the registry.
     pub tools: Vec<ChatTool>,
+}
+
+/// The instructions a session is born with: who it is, what its mission is, and
+/// the rules of the house. Pure and deterministic - same agent, same mission,
+/// same text - so it can be assembled once and stored on the session row.
+#[must_use]
+pub fn frozen_instructions(agent_id: Uuid, agent_name: &str, mission: &str) -> String {
+    let mut parts = Vec::with_capacity(4);
+    parts.push(format!(
+        "You are the agent <@{agent_id}>, named \"{}\".",
+        agent_name.trim()
+    ));
+    if !mission.trim().is_empty() {
+        parts.push(mission.trim().to_string());
+    }
+    parts.push(PUBLISH_RULE.to_string());
+    parts.push(MENTION_RULE.to_string());
+    parts.join("\n\n")
+}
+
+/// A correlation label for the instructions of a session: stable, dependency
+/// free, and never a security hash. It lets an event say which instructions an
+/// execution ran under without carrying the text itself.
+#[must_use]
+pub fn instructions_fingerprint(instructions: &str) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in instructions.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
 }
 
 /// Builds the request the provider receives: the system message assembled from
@@ -59,19 +98,14 @@ pub fn project(transcript: &Transcript, prompt: &SessionPrompt) -> ChatRequest {
     }
 }
 
-/// The assembled system prompt. Deterministic by construction: same mission,
-/// same destination, same text.
+/// The system message of one turn: the frozen instructions, then the destination
+/// line, which is context derived from the session row rather than instruction.
 fn system_text(prompt: &SessionPrompt) -> String {
-    let mut parts: Vec<String> = Vec::with_capacity(3);
-    if !prompt.mission.trim().is_empty() {
-        parts.push(prompt.mission.trim().to_string());
-    }
-    parts.push(match prompt.destination {
+    let destination = match prompt.destination {
         Some(destination) => format!("You work in {destination}."),
         None => NO_DESTINATION_RULE.to_string(),
-    });
-    parts.push(PUBLISH_RULE.to_string());
-    parts.join("\n\n")
+    };
+    format!("{}\n\n{destination}", prompt.instructions)
 }
 
 fn message_of(entry: &Entry) -> ChatMessage {
@@ -124,9 +158,17 @@ mod tests {
         }
     }
 
+    fn instructions() -> String {
+        frozen_instructions(
+            Uuid::parse_str("01a28484-1e3a-767e-a0bc-3e36805d9179").expect("an agent id"),
+            "poet",
+            "You watch the deployments.",
+        )
+    }
+
     fn prompt() -> SessionPrompt<'static> {
         SessionPrompt {
-            mission: "You watch the deployments.",
+            instructions: Box::leak(instructions().into_boxed_str()),
             destination: Some(
                 "#infra, thread started by user <@01a25f89-e710-7a34-aef8-b58581ea0d26>",
             ),
@@ -188,13 +230,49 @@ mod tests {
     }
 
     #[test]
-    fn the_system_text_holds_the_mission_the_destination_and_the_publish_rule() {
+    fn the_system_text_holds_the_frozen_instructions_and_the_destination() {
         let request = project(&Transcript::new(), &prompt());
         assert_eq!(
             request.messages[0].content,
             format!(
-                "You watch the deployments.\n\nYou work in #infra, thread started by user <@01a25f89-e710-7a34-aef8-b58581ea0d26>.\n\n{PUBLISH_RULE}"
+                "{}\n\nYou work in #infra, thread started by user <@01a25f89-e710-7a34-aef8-b58581ea0d26>.",
+                instructions()
             )
+        );
+    }
+
+    #[test]
+    fn the_instructions_name_the_agent_its_mission_and_the_rules() {
+        let text = instructions();
+        assert!(
+            text.starts_with(
+                "You are the agent <@01a28484-1e3a-767e-a0bc-3e36805d9179>, named \"poet\"."
+            ),
+            "the model must know which agent it is: {text}"
+        );
+        assert!(text.contains("You watch the deployments."));
+        assert!(text.contains(PUBLISH_RULE));
+        assert!(text.contains(MENTION_RULE));
+    }
+
+    #[test]
+    fn an_empty_mission_sends_no_mission_line() {
+        let text = frozen_instructions(Uuid::new_v4(), "poet", "   ");
+        assert_eq!(
+            text.matches("\n\n").count(),
+            2,
+            "identity, publish rule, mention rule: no blank mission line"
+        );
+    }
+
+    #[test]
+    fn the_fingerprint_is_stable_and_changes_with_the_text() {
+        let first = instructions_fingerprint(&instructions());
+        assert_eq!(first, instructions_fingerprint(&instructions()));
+        assert_eq!(first.len(), 16);
+        assert_ne!(
+            first,
+            instructions_fingerprint(&format!("{}\nanother rule", instructions()))
         );
     }
 
@@ -202,11 +280,10 @@ mod tests {
     fn a_session_without_destination_is_told_to_find_one() {
         let mut prompt = prompt();
         prompt.destination = None;
-        prompt.mission = "   ";
         let request = project(&Transcript::new(), &prompt);
         assert_eq!(
             request.messages[0].content,
-            format!("{NO_DESTINATION_RULE}\n\n{PUBLISH_RULE}")
+            format!("{}\n\n{NO_DESTINATION_RULE}", instructions())
         );
     }
 

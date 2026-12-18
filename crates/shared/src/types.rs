@@ -259,6 +259,10 @@ pub struct Session {
     pub pending_inputs: Transcript,
     /// What the provider read, append-only.
     pub transcript: Transcript,
+    /// The instructions the session was born with, assembled once before its
+    /// first execution and never rewritten. `None` only for a row created before
+    /// the column existed, which the engine fills in before its next execution.
+    pub system_prompt: Option<String>,
     pub last_activity_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,

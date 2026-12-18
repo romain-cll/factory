@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                  kind, status AS \"status: SessionStatus\", error_code, error_message,\n                  pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                  transcript AS \"transcript: Json<Transcript>\",\n                  last_activity_at, created_at, archived_at\n           FROM agent_sessions WHERE id = $1 AND tenant_id = $2",
+  "query": "UPDATE agent_sessions\n           SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now()\n           WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')\n           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                     kind, status AS \"status: SessionStatus\", error_code, error_message,\n                     pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                     transcript AS \"transcript: Json<Transcript>\",\n                     system_prompt, last_activity_at, created_at, archived_at",
   "describe": {
     "columns": [
       {
@@ -70,16 +70,21 @@
       },
       {
         "ordinal": 13,
+        "name": "system_prompt",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
         "name": "last_activity_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "archived_at",
         "type_info": "Timestamptz"
       }
@@ -104,10 +109,11 @@
       true,
       false,
       false,
+      true,
       false,
       false,
       true
     ]
   },
-  "hash": "cd4916bce57be33d37c4236a325acde502589740309a35d9f7aa7991294209b1"
+  "hash": "a138ef53156f6f68166c804a209de632332e97dfe77ec1cbc073b0e010fb9450"
 }
