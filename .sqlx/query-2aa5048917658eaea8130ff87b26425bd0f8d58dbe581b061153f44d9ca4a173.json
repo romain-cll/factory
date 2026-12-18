@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions SET system_prompt = $3\n           WHERE id = $1 AND tenant_id = $2 AND system_prompt IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2aa5048917658eaea8130ff87b26425bd0f8d58dbe581b061153f44d9ca4a173"
+}

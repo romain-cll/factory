@@ -24,11 +24,83 @@ pub struct ModelCallRequest {
     pub prompt: String,
 }
 
-/// A chat message, neutral (role + content).
+/// One call the model asked for, as the provider exchanges it: `arguments` is a
+/// JSON string here, because that is what the wire wants. The transcript keeps
+/// the arguments structured and serializes them at projection time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ChatToolCall {
+    /// Opaque identifier, paired with the `tool` message that answers it.
+    pub id: String,
+    pub name: String,
+    /// JSON object, already serialized.
+    pub arguments: String,
+}
+
+/// A tool offered to the model for this request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+pub struct ChatTool {
+    pub name: String,
+    pub description: String,
+    /// JSON schema of the arguments.
+    #[schema(value_type = Object)]
+    pub input_schema: serde_json::Value,
+}
+
+/// A chat message, neutral. `tool_calls` is filled on an assistant message that
+/// asks for tools, `tool_call_id` on the `tool` message that answers one.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ChatToolCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+}
+
+impl ChatMessage {
+    #[must_use]
+    pub fn system(content: impl Into<String>) -> Self {
+        Self {
+            role: "system".to_string(),
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn user(content: impl Into<String>) -> Self {
+        Self {
+            role: "user".to_string(),
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
+    /// A finished turn of the model. An empty text is normal when the turn is
+    /// nothing but calls.
+    #[must_use]
+    pub fn assistant(content: impl Into<String>, tool_calls: Vec<ChatToolCall>) -> Self {
+        Self {
+            role: "assistant".to_string(),
+            content: content.into(),
+            tool_calls,
+            tool_call_id: None,
+        }
+    }
+
+    /// The outcome of one call, paired by `call_id`.
+    #[must_use]
+    pub fn tool(call_id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: "tool".to_string(),
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(call_id.into()),
+        }
+    }
 }
 
 /// Neutral request to any chat provider.
@@ -37,6 +109,7 @@ pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<ChatMessage>,
     pub max_tokens: u32,
+    pub tools: Vec<ChatTool>,
 }
 
 /// Usage of a streamed turn, known when the provider closes the stream.
@@ -47,12 +120,27 @@ pub struct ChatUsage {
     pub total_tokens: u32,
 }
 
-/// One chunk of a streamed chat turn: text deltas, then a single `Done`.
+/// One chunk of a streamed chat turn: text and call deltas as they arrive, then
+/// a single `Done` that closes the turn.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatEvent {
-    Delta { content: String },
-    Done { model: String, usage: ChatUsage },
+    Delta {
+        content: String,
+    },
+    /// A fragment of one call. `index` says which call of the turn it belongs
+    /// to, `id` and `name` arrive on the first fragment of each call only, and
+    /// `arguments_delta` must be concatenated in arrival order.
+    ToolCallDelta {
+        index: u32,
+        id: Option<String>,
+        name: Option<String>,
+        arguments_delta: String,
+    },
+    Done {
+        model: String,
+        usage: ChatUsage,
+    },
 }
 
 /// Assembles the chunks of a streamed turn into the same `ChatResponse` a
@@ -61,6 +149,7 @@ pub enum ChatEvent {
 #[derive(Debug, Default)]
 pub struct ChatStreamBuilder {
     content: String,
+    calls: Vec<ChatToolCall>,
     model: Option<String>,
     usage: ChatUsage,
 }
@@ -74,6 +163,30 @@ impl ChatStreamBuilder {
     pub fn push(&mut self, event: &ChatEvent) {
         match event {
             ChatEvent::Delta { content } => self.content.push_str(content),
+            ChatEvent::ToolCallDelta {
+                index,
+                id,
+                name,
+                arguments_delta,
+            } => {
+                let index = usize::try_from(*index).unwrap_or(usize::MAX);
+                while self.calls.len() <= index {
+                    self.calls.push(ChatToolCall {
+                        id: String::new(),
+                        name: String::new(),
+                        arguments: String::new(),
+                    });
+                }
+                if let Some(call) = self.calls.get_mut(index) {
+                    if let Some(id) = id {
+                        call.id.push_str(id);
+                    }
+                    if let Some(name) = name {
+                        call.name.push_str(name);
+                    }
+                    call.arguments.push_str(arguments_delta);
+                }
+            }
             ChatEvent::Done { model, usage } => {
                 if !model.is_empty() {
                     self.model = Some(model.clone());
@@ -96,6 +209,7 @@ impl ChatStreamBuilder {
             ),
             model,
             content: self.content,
+            calls: self.calls,
             prompt_tokens: self.usage.prompt_tokens,
             completion_tokens: self.usage.completion_tokens,
             total_tokens: self.usage.total_tokens,
@@ -111,6 +225,9 @@ impl ChatStreamBuilder {
 pub struct ChatResponse {
     pub model: String,
     pub content: String,
+    /// Calls the model asked for during this turn. Empty on a plain answer.
+    #[serde(default)]
+    pub calls: Vec<ChatToolCall>,
     pub prompt_tokens: u32,
     pub completion_tokens: u32,
     pub total_tokens: u32,
@@ -139,24 +256,6 @@ pub fn cost_eur(model: &str, prompt_tokens: u32, completion_tokens: u32) -> Opti
     )
 }
 
-/// Builds the messages of an agent run: mission in `system`, input in `user`.
-/// An empty mission sends no system message.
-#[must_use]
-pub fn build_agent_messages(mission: &str, input: &str) -> Vec<ChatMessage> {
-    let mut messages = Vec::new();
-    if !mission.trim().is_empty() {
-        messages.push(ChatMessage {
-            role: "system".to_string(),
-            content: mission.to_string(),
-        });
-    }
-    messages.push(ChatMessage {
-        role: "user".to_string(),
-        content: input.to_string(),
-    });
-    messages
-}
-
 /// `data` jsonb of the `model.call` event. Never contains the prompt or the response.
 /// `provider` and `secret_id` are added by the caller (handler).
 #[must_use]
@@ -181,6 +280,7 @@ mod tests {
         ChatResponse {
             model: "mistral-small-latest".to_string(),
             content: "hello".to_string(),
+            calls: Vec::new(),
             prompt_tokens: 1_000_000,
             completion_tokens: 500_000,
             total_tokens: 1_500_000,
@@ -204,23 +304,6 @@ mod tests {
     #[test]
     fn cost_zero_tokens() {
         assert_eq!(cost_eur("mistral-small-latest", 0, 0), Some(0.0));
-    }
-
-    #[test]
-    fn agent_messages_ont_mission_en_system_et_input_en_user() {
-        let messages = build_agent_messages("You are a monitoring agent.", "summarize this");
-        assert_eq!(messages.len(), 2);
-        assert_eq!(messages[0].role, "system");
-        assert_eq!(messages[0].content, "You are a monitoring agent.");
-        assert_eq!(messages[1].role, "user");
-        assert_eq!(messages[1].content, "summarize this");
-    }
-
-    #[test]
-    fn agent_messages_sans_mission() {
-        let messages = build_agent_messages("   ", "hi");
-        assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].role, "user");
     }
 
     #[test]
@@ -308,5 +391,80 @@ mod tests {
         assert_eq!(data["model"], "mistral-small-latest");
         assert_eq!(data["usage"]["total_tokens"], 1_500_000);
         assert_eq!(data["latency_ms"], 42);
+    }
+
+    fn call_delta(index: u32, id: Option<&str>, name: Option<&str>, args: &str) -> ChatEvent {
+        ChatEvent::ToolCallDelta {
+            index,
+            id: id.map(ToString::to_string),
+            name: name.map(ToString::to_string),
+            arguments_delta: args.to_string(),
+        }
+    }
+
+    #[test]
+    fn stream_builder_accumulates_calls_by_index() {
+        let mut builder = ChatStreamBuilder::new();
+        builder.push(&call_delta(
+            0,
+            Some("call_a"),
+            Some("read_thread"),
+            "{\"path\":",
+        ));
+        builder.push(&call_delta(
+            1,
+            Some("call_b"),
+            Some("ask_question"),
+            "{\"question\":",
+        ));
+        builder.push(&call_delta(0, None, None, "\"docs\"}"));
+        builder.push(&call_delta(1, None, None, "\"which one?\"}"));
+        let resp = builder.finish("mistral-large-latest", 7);
+        assert_eq!(resp.calls.len(), 2);
+        assert_eq!(resp.calls[0].id, "call_a");
+        assert_eq!(resp.calls[0].name, "read_thread");
+        assert_eq!(resp.calls[0].arguments, "{\"path\":\"docs\"}");
+        assert_eq!(resp.calls[1].id, "call_b");
+        assert_eq!(resp.calls[1].arguments, "{\"question\":\"which one?\"}");
+    }
+
+    #[test]
+    fn stream_builder_keeps_text_and_calls_on_the_same_turn() {
+        let mut builder = ChatStreamBuilder::new();
+        builder.push(&ChatEvent::Delta {
+            content: "Let me look. ".to_string(),
+        });
+        builder.push(&call_delta(0, Some("call_a"), Some("read_thread"), "{}"));
+        builder.push(&ChatEvent::Done {
+            model: "mistral-large-latest".to_string(),
+            usage: ChatUsage::default(),
+        });
+        let resp = builder.finish("mistral-large-latest", 3);
+        assert_eq!(resp.content, "Let me look. ");
+        assert_eq!(resp.calls.len(), 1);
+    }
+
+    #[test]
+    fn a_call_delta_serializes_in_snake_case() {
+        let json =
+            serde_json::to_value(call_delta(0, Some("c1"), Some("read_thread"), "{}")).unwrap();
+        assert_eq!(json["type"], "tool_call_delta");
+        assert_eq!(json["index"], 0);
+        assert_eq!(json["arguments_delta"], "{}");
+    }
+
+    #[test]
+    fn a_plain_message_carries_no_tool_field() {
+        let json = serde_json::to_value(ChatMessage::user("hi")).unwrap();
+        assert_eq!(json["role"], "user");
+        assert!(json.get("tool_calls").is_none());
+        assert!(json.get("tool_call_id").is_none());
+    }
+
+    #[test]
+    fn a_tool_message_carries_its_call_id() {
+        let json = serde_json::to_value(ChatMessage::tool("call_a", "result")).unwrap();
+        assert_eq!(json["role"], "tool");
+        assert_eq!(json["tool_call_id"], "call_a");
     }
 }

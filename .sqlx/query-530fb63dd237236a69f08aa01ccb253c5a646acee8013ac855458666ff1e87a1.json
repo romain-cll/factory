@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT body FROM messages\n               WHERE tenant_id = $1 AND session_id = $2 AND kind = 'text'\n               ORDER BY created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "body",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "530fb63dd237236a69f08aa01ccb253c5a646acee8013ac855458666ff1e87a1"
+}

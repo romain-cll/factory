@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -13,6 +14,8 @@ export type ChatMessageData = {
   streaming?: boolean
   thread?: number
   writing?: boolean
+  footer?: ReactNode
+  card?: ReactNode
 }
 
 type Props = ChatMessageData & {
@@ -28,6 +31,8 @@ export function ChatMessage({
   streaming = false,
   thread = 0,
   writing = false,
+  footer,
+  card,
   resolveMention,
   onOpenThread,
 }: Props) {
@@ -77,26 +82,29 @@ export function ChatMessage({
             </Button>
           )}
         </div>
-        <p className="text-sm break-words whitespace-pre-wrap text-foreground">
-          {chunks.map((chunk) =>
-            chunk.mention ? (
+        {card ?? (
+          <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+            {chunks.map((chunk) =>
+              chunk.mention ? (
+                <span
+                  key={chunk.key}
+                  className="rounded-sm bg-foreground/10 px-(--inset-sm) font-medium text-foreground"
+                >
+                  {chunk.text}
+                </span>
+              ) : (
+                <span key={chunk.key}>{chunk.text}</span>
+              ),
+            )}
+            {streaming && (
               <span
-                key={chunk.key}
-                className="rounded-sm bg-foreground/10 px-(--inset-sm) font-medium text-foreground"
-              >
-                {chunk.text}
-              </span>
-            ) : (
-              <span key={chunk.key}>{chunk.text}</span>
-            ),
-          )}
-          {streaming && (
-            <span
-              aria-hidden="true"
-              className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-current align-text-bottom"
-            />
-          )}
-        </p>
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-current align-text-bottom"
+              />
+            )}
+          </p>
+        )}
+        {footer}
       </div>
     </article>
   )

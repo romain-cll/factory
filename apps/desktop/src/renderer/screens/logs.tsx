@@ -27,7 +27,7 @@ export default function Logs() {
   }
 
   const reference = (event: Event) => {
-    const id = event.run_id ?? event.channel_id ?? null
+    const id = event.session_id ?? event.channel_id ?? null
     return id === null ? t('logs.none') : id.slice(0, 8)
   }
 

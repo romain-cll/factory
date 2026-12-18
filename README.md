@@ -69,7 +69,29 @@ SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings   # bloc
 cargo fmt --all                                # formatting
 cargo watch -x run -p api                      # auto reload during dev
 cargo sqlx prepare --workspace                 # regenerate .sqlx/ after a migration
+cargo run -p xtask -- check                    # fmt + clippy + linters + tests (what the pre-push hook runs)
 ```
+
+### Tests that need a database
+
+CI runs nextest with `SQLX_OFFLINE=true` and **no Postgres**, so the tests that
+exercise a real database are skipped there: they start with no
+`FACTORY_TEST_DATABASE_URL` in the environment and return early. Run them locally
+against a disposable database, never the development one:
+
+```bash
+docker compose exec -T postgres createdb -U factory factory_test
+set -a && . ./.env && set +a
+cargo nextest run -p api
+```
+
+`FACTORY_TEST_DATABASE_URL` sits in `.env` (git-ignored) and points at the
+`factory_test` database of the same Postgres container; the tests apply the
+migrations themselves. Each test seeds its own workspace with fresh ids and
+never deletes it, so drop and recreate `factory_test` when it grows. Today:
+`crates/api/src/sessions/tests.rs`
+(mention to published answer, inputs queued during a turn, tool loop, restart,
+stop).
 
 ## Deployment (identical local → VPS)
 

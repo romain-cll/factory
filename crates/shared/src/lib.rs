@@ -7,7 +7,10 @@ pub mod identity;
 pub mod jwt;
 pub mod license;
 pub mod model;
+pub mod projection;
 pub mod search;
+pub mod tool;
+pub mod transcript;
 pub mod types;
 
 pub use error::AppError;

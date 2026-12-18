@@ -9,6 +9,8 @@ mod middleware;
 mod models;
 mod modules;
 mod routes;
+mod sessions;
+mod tools;
 mod ws;
 
 use std::net::SocketAddr;
@@ -51,6 +53,12 @@ async fn main() -> anyhow::Result<()> {
         "0".repeat(64)
     });
     let master_key = shared::crypto::MasterKey::from_hex(&master_key_hex)?;
+
+    let reconciled = sessions::reconcile(&pool, None).await?;
+    tracing::info!(
+        sessions = reconciled,
+        "restart reconciliation: in-flight sessions marked failed"
+    );
 
     let email_sender = build_email_sender();
 

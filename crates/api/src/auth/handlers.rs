@@ -297,7 +297,7 @@ async fn create_account(
         r#"INSERT INTO accounts (email, name, unique_username) VALUES ($1, $2, $3)
            RETURNING id, email, unique_username"#,
         email,
-        email,
+        lowercase.as_str(),
         lowercase
     )
     .fetch_one(pool)

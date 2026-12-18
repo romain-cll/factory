@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT status AS \"status: SessionStatus\",\n                  transcript AS \"transcript: Json<Transcript>\",\n                  pending_inputs AS \"pending_inputs: Json<Transcript>\"\n           FROM agent_sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status: SessionStatus",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "transcript: Json<Transcript>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "pending_inputs: Json<Transcript>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "39ce977ed585d0dab48f99716805fc1c6b2925d950b1e47d66a31884731ce187"
+}

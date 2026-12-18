@@ -13,7 +13,9 @@ use futures_util::stream::{self, Stream};
 use serde::{Deserialize, Serialize};
 
 use shared::error::{AppError, AppResult, ErrorCode};
-use shared::model::{self, ChatEvent, ChatRequest, ChatResponse, ChatUsage};
+use shared::model::{
+    self, ChatEvent, ChatMessage, ChatRequest, ChatResponse, ChatTool, ChatToolCall, ChatUsage,
+};
 
 use super::{elapsed_ms, Capability, ModelProvider};
 
@@ -56,12 +58,15 @@ impl ModelProvider for MistralProvider {
             let latency_ms = elapsed_ms(started);
             let usage = parsed.usage;
             let cost = model::cost_eur(&parsed.model, usage.input, usage.output);
+            let (content, calls) = parsed
+                .choices
+                .into_iter()
+                .next()
+                .map_or_else(|| (String::new(), Vec::new()), MistralChoice::into_parts);
             Ok(ChatResponse {
                 model: parsed.model,
-                content: parsed
-                    .choices
-                    .first()
-                    .map_or_else(String::new, |c| c.message.content.clone()),
+                content,
+                calls,
                 prompt_tokens: usage.input,
                 completion_tokens: usage.output,
                 total_tokens: usage.total,
@@ -219,13 +224,27 @@ impl SseDecoder {
             };
             self.saw_usage = true;
         }
-        parsed
-            .choices
-            .into_iter()
-            .filter_map(|choice| choice.delta.content)
-            .filter(|content| !content.is_empty())
-            .map(|content| Ok(ChatEvent::Delta { content }))
-            .collect()
+        let mut events = Vec::new();
+        for choice in parsed.choices {
+            if let Some(content) = choice.delta.content.filter(|text| !text.is_empty()) {
+                events.push(Ok(ChatEvent::Delta { content }));
+            }
+            for call in choice.delta.tool_calls {
+                events.push(Ok(ChatEvent::ToolCallDelta {
+                    index: call.index,
+                    id: call.id,
+                    name: call
+                        .function
+                        .as_ref()
+                        .and_then(|function| function.name.clone()),
+                    arguments_delta: call
+                        .function
+                        .and_then(|function| function.arguments)
+                        .unwrap_or_default(),
+                }));
+            }
+        }
+        events
     }
 }
 
@@ -274,30 +293,108 @@ struct MistralChatRequest {
     messages: Vec<MistralMessage>,
     max_tokens: u32,
     stream: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<MistralTool>,
 }
 
 impl MistralChatRequest {
     fn new(req: ChatRequest, stream: bool) -> Self {
         Self {
             model: req.model,
-            messages: req
-                .messages
-                .into_iter()
-                .map(|m| MistralMessage {
-                    role: m.role,
-                    content: m.content,
-                })
-                .collect(),
+            messages: req.messages.into_iter().map(MistralMessage::from).collect(),
             max_tokens: req.max_tokens,
             stream,
+            tools: req.tools.into_iter().map(MistralTool::from).collect(),
         }
     }
+}
+
+/// A tool as the request declares it: a function with a JSON schema.
+#[derive(Debug, Serialize)]
+struct MistralTool {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    function: MistralToolSpec,
+}
+
+impl From<ChatTool> for MistralTool {
+    fn from(tool: ChatTool) -> Self {
+        Self {
+            kind: FUNCTION_KIND,
+            function: MistralToolSpec {
+                name: tool.name,
+                description: tool.description,
+                parameters: tool.input_schema,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct MistralToolSpec {
+    name: String,
+    description: String,
+    parameters: serde_json::Value,
 }
 
 #[derive(Debug, Serialize)]
 struct MistralMessage {
     role: String,
     content: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tool_calls: Vec<MistralToolCall>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_call_id: Option<String>,
+}
+
+impl From<ChatMessage> for MistralMessage {
+    fn from(message: ChatMessage) -> Self {
+        Self {
+            role: message.role,
+            content: message.content,
+            tool_calls: message
+                .tool_calls
+                .into_iter()
+                .map(MistralToolCall::from)
+                .collect(),
+            tool_call_id: message.tool_call_id,
+        }
+    }
+}
+
+const FUNCTION_KIND: &str = "function";
+
+fn function_kind() -> String {
+    FUNCTION_KIND.to_string()
+}
+
+/// One call, both ways: what the request sends and what the provider answers.
+/// `arguments` is a JSON string on the wire, structured in the transcript.
+#[derive(Debug, Serialize, Deserialize)]
+struct MistralToolCall {
+    id: String,
+    #[serde(rename = "type", default = "function_kind")]
+    kind: String,
+    function: MistralCallFunction,
+}
+
+impl From<ChatToolCall> for MistralToolCall {
+    fn from(call: ChatToolCall) -> Self {
+        Self {
+            id: call.id,
+            kind: function_kind(),
+            function: MistralCallFunction {
+                name: call.name,
+                arguments: call.arguments,
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct MistralCallFunction {
+    name: String,
+    arguments: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -312,9 +409,29 @@ struct MistralChoice {
     message: MistralReplyMessage,
 }
 
+impl MistralChoice {
+    /// The text and the calls of one answer, in the neutral shape.
+    fn into_parts(self) -> (String, Vec<ChatToolCall>) {
+        let calls = self
+            .message
+            .tool_calls
+            .into_iter()
+            .map(|call| ChatToolCall {
+                id: call.id,
+                name: call.function.name,
+                arguments: call.function.arguments,
+            })
+            .collect();
+        (self.message.content.unwrap_or_default(), calls)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct MistralReplyMessage {
-    content: String,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    tool_calls: Vec<MistralToolCall>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -346,11 +463,40 @@ struct MistralStreamChoice {
 struct MistralDelta {
     #[serde(default)]
     content: Option<String>,
+    #[serde(default)]
+    tool_calls: Vec<MistralDeltaToolCall>,
+}
+
+/// A fragment of one call: the name arrives on the first fragment, the arguments
+/// are split across the following ones.
+#[derive(Debug, Deserialize)]
+struct MistralDeltaToolCall {
+    #[serde(default)]
+    index: u32,
+    #[serde(default)]
+    id: Option<String>,
+    #[serde(default)]
+    function: Option<MistralDeltaFunction>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MistralDeltaFunction {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    arguments: Option<String>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::{DateTime, Utc};
+    use serde_json::json;
+    use shared::model::ChatStreamBuilder;
+    use shared::projection::{project, SessionPrompt};
+    use shared::tool::ToolResult;
+    use shared::transcript::{Entry, Transcript};
+    use uuid::Uuid;
 
     fn delta_of(events: &[AppResult<ChatEvent>]) -> String {
         events
@@ -444,5 +590,198 @@ mod tests {
             + 1;
         assert!(decoder.feed(&bytes[..cut]).is_empty());
         assert_eq!(delta_of(&decoder.feed(&bytes[cut..])), "中");
+    }
+    fn at(seconds: i64) -> DateTime<Utc> {
+        DateTime::from_timestamp(seconds, 0).unwrap()
+    }
+
+    fn sse(chunk: &serde_json::Value) -> Vec<u8> {
+        format!("data: {chunk}\n\n").into_bytes()
+    }
+
+    fn two_call_transcript() -> Transcript {
+        let mut transcript = Transcript::new();
+        transcript.entries.push(Entry::User {
+            id: Uuid::new_v4(),
+            at: at(0),
+            text: "which service is down?".to_string(),
+        });
+        transcript.entries.push(Entry::Assistant {
+            id: Uuid::new_v4(),
+            at: at(1),
+            text: "Let me look.".to_string(),
+            calls: vec![
+                shared::transcript::ToolCall {
+                    id: "call_a".to_string(),
+                    name: "lookup".to_string(),
+                    args: json!({ "path": "docs" }),
+                },
+                shared::transcript::ToolCall {
+                    id: "call_b".to_string(),
+                    name: "question".to_string(),
+                    args: json!({ "question": "prod?" }),
+                },
+            ],
+        });
+        transcript
+            .record_result("call_a", ToolResult::ok("the docs"), Uuid::new_v4(), at(2))
+            .unwrap();
+        transcript
+            .record_result("call_b", ToolResult::ok("prod"), Uuid::new_v4(), at(3))
+            .unwrap();
+        transcript
+    }
+
+    fn two_call_prompt() -> SessionPrompt<'static> {
+        SessionPrompt {
+            instructions: Box::leak(
+                shared::projection::frozen_instructions(
+                    Uuid::parse_str("01a28484-1e3a-767e-a0bc-3e36805d9179").expect("an agent id"),
+                    "poet",
+                    "You watch the deployments.",
+                )
+                .into_boxed_str(),
+            ),
+            destination: Some("#infra"),
+            model: "mistral-large-latest",
+            max_tokens: 512,
+            tools: vec![shared::model::ChatTool {
+                name: "lookup".to_string(),
+                description: "Read a thread.".to_string(),
+                input_schema: json!({ "type": "object" }),
+            }],
+        }
+    }
+
+    #[test]
+    fn a_two_call_transcript_serializes_into_the_expected_body() {
+        let prompt = two_call_prompt();
+        let mut request = project(&two_call_transcript(), &prompt);
+        let system = request.messages[0].content.clone();
+        request.max_tokens = 512;
+        let body = serde_json::to_value(MistralChatRequest::new(request, true)).unwrap();
+        assert_eq!(
+            body,
+            json!({
+                "model": "mistral-large-latest",
+                "messages": [
+                    { "role": "system", "content": system },
+                    { "role": "user", "content": "which service is down?" },
+                    {
+                        "role": "assistant",
+                        "content": "Let me look.",
+                        "tool_calls": [
+                            {
+                                "id": "call_a",
+                                "type": "function",
+                                "function": { "name": "lookup", "arguments": "{\"path\":\"docs\"}" }
+                            },
+                            {
+                                "id": "call_b",
+                                "type": "function",
+                                "function": { "name": "question", "arguments": "{\"question\":\"prod?\"}" }
+                            }
+                        ]
+                    },
+                    { "role": "tool", "content": "the docs", "tool_call_id": "call_a" },
+                    { "role": "tool", "content": "prod", "tool_call_id": "call_b" }
+                ],
+                "max_tokens": 512,
+                "stream": true,
+                "tools": [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "lookup",
+                            "description": "Read a thread.",
+                            "parameters": { "type": "object" }
+                        }
+                    }
+                ]
+            })
+        );
+    }
+
+    #[test]
+    fn a_request_without_tools_carries_no_tools_field() {
+        let request = ChatRequest {
+            model: "mistral-small-latest".to_string(),
+            messages: vec![ChatMessage::user("hi")],
+            max_tokens: 16,
+            tools: Vec::new(),
+        };
+        let body = serde_json::to_value(MistralChatRequest::new(request, false)).unwrap();
+        assert!(body.get("tools").is_none());
+        assert_eq!(body["stream"], false);
+    }
+
+    #[test]
+    fn tool_call_frames_accumulate_into_one_call() {
+        let mut decoder = SseDecoder::new();
+        let first = decoder.feed(&sse(&json!({
+            "model": "mistral-large-latest",
+            "choices": [{ "delta": { "tool_calls": [{
+                "index": 0,
+                "id": "call_a",
+                "function": { "name": "lookup", "arguments": "{\"path\":" }
+            }] } }]
+        })));
+        let second = decoder.feed(&sse(&json!({
+            "choices": [{ "delta": { "tool_calls": [{
+                "index": 0,
+                "function": { "arguments": "\"docs\"}" }
+            }] } }]
+        })));
+        let mut builder = ChatStreamBuilder::new();
+        for event in first.iter().chain(second.iter()) {
+            match event {
+                Ok(event) => builder.push(event),
+                Err(e) => panic!("unexpected provider error: {e}"),
+            }
+        }
+        let resp = builder.finish("mistral-large-latest", 12);
+        assert_eq!(resp.calls.len(), 1);
+        assert_eq!(resp.calls[0].id, "call_a");
+        assert_eq!(resp.calls[0].name, "lookup");
+        assert_eq!(resp.calls[0].arguments, "{\"path\":\"docs\"}");
+    }
+
+    #[test]
+    fn a_frame_holding_text_and_calls_yields_both() {
+        let mut decoder = SseDecoder::new();
+        let events = decoder.feed(&sse(&json!({
+            "choices": [{ "delta": {
+                "content": "Let me look.",
+                "tool_calls": [{ "index": 0, "id": "call_a", "function": { "name": "lookup", "arguments": "{}" } }]
+            } }]
+        })));
+        assert_eq!(delta_of(&events), "Let me look.");
+        assert!(matches!(
+            events.last(),
+            Some(Ok(ChatEvent::ToolCallDelta { index: 0, .. }))
+        ));
+    }
+
+    #[test]
+    fn a_blocking_answer_maps_its_tool_calls() {
+        let parsed: MistralChatResponse = serde_json::from_value(json!({
+            "model": "mistral-large-latest",
+            "usage": { "prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3 },
+            "choices": [{ "message": {
+                "content": null,
+                "tool_calls": [{
+                    "id": "call_a",
+                    "type": "function",
+                    "function": { "name": "lookup", "arguments": "{}" }
+                }]
+            } }]
+        }))
+        .unwrap();
+        let (content, calls) = parsed.choices.into_iter().next().unwrap().into_parts();
+        assert_eq!(content, "");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].id, "call_a");
+        assert_eq!(calls[0].name, "lookup");
+        assert_eq!(calls[0].arguments, "{}");
     }
 }
