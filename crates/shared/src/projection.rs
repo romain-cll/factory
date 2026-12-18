@@ -127,7 +127,9 @@ mod tests {
     fn prompt() -> SessionPrompt<'static> {
         SessionPrompt {
             mission: "You watch the deployments.",
-            destination: Some("#infra, thread started by romain"),
+            destination: Some(
+                "#infra, thread started by user <@01a25f89-e710-7a34-aef8-b58581ea0d26>",
+            ),
             model: "mistral-large-latest",
             max_tokens: 512,
             tools: Vec::new(),
@@ -191,7 +193,7 @@ mod tests {
         assert_eq!(
             request.messages[0].content,
             format!(
-                "You watch the deployments.\n\nYou work in #infra, thread started by romain.\n\n{PUBLISH_RULE}"
+                "You watch the deployments.\n\nYou work in #infra, thread started by user <@01a25f89-e710-7a34-aef8-b58581ea0d26>.\n\n{PUBLISH_RULE}"
             )
         );
     }

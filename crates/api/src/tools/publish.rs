@@ -18,7 +18,7 @@ pub const NAME: &str = "publish";
 pub fn spec() -> ToolSpec {
     ToolSpec {
         name: NAME.to_string(),
-        description: "Say in the thread you work in what the people there must know: your conclusion, a result somebody waited for, a decision you need. One message per execution, so let it carry everything that matters. Be condensed: complete, but tight, the way a colleague writes between two other messages. Never narrate your work - nobody reads your session. Call it when you have something to say, and always before you finish.".to_string(),
+        description: "Say in the thread you work in what the people there must know: your conclusion, a result somebody waited for, a decision you need. One message per execution, so let it carry everything that matters. Be condensed: complete, but tight, the way a colleague writes between two other messages. Never narrate your work - nobody reads your session. Call it once, when your answer is ready, just before you finish.".to_string(),
         location: ToolLocation::Server,
         input_schema: json!({
             "type": "object",
@@ -64,7 +64,7 @@ fn check_arguments(args: &Value) -> Result<String, ToolResult> {
 pub async fn run(context: &ToolContext<'_>, args: &Value) -> Outcome {
     if context.already_published {
         return Outcome::Result(ToolResult::error(
-            "this execution already published its message: one execution says one thing, in one message",
+            "this execution already published its message: one execution says one thing, in one message. Do not call this tool again: finish your turn.",
         ));
     }
     let message = match check_arguments(args) {

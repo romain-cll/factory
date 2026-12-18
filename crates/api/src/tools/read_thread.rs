@@ -1,8 +1,9 @@
 //! `read_thread`: what was said in the thread the session works in. The scope is
 //! the session's own thread, never an identifier the model passes, so a call
-//! cannot reach another conversation. A person is named by her mention, `<@uuid>`,
-//! the exact format the composer writes: the model can answer by mentioning her,
-//! and no name nor email of a person ever reaches the provider.
+//! cannot reach another conversation. Every message is introduced by its author,
+//! `from user <@uuid>:` or `from agent <@uuid>:`: the model can mention a person
+//! or another agent by copying that id, and no name nor email of a person ever
+//! reaches the provider.
 
 use serde_json::{json, Value};
 
@@ -20,7 +21,7 @@ const MAX_BODY: usize = 2_000;
 pub fn spec() -> ToolSpec {
     ToolSpec {
         name: NAME.to_string(),
-        description: "Read the messages of the thread you are working in, oldest first. Use it before answering when the earlier part of the conversation matters.".to_string(),
+        description: "Read the messages of the thread you are working in, oldest first. Use it before answering when the earlier part of the conversation matters. Each message is introduced by its author: `from user <@uuid>:` for a person, `from agent <@uuid>:` for an agent. To mention someone in your answer, copy the `<@uuid>` that introduces their messages, never the `<@uuid>` inside a message text: that one names whom the message called.".to_string(),
         location: ToolLocation::Server,
         input_schema: json!({
             "type": "object",
@@ -76,9 +77,8 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
 
     let rows = sqlx::query!(
         r#"SELECT m.id, m.thread_root_id, m.body, m.created_at,
-                  m.actor_account_id AS "account?", ag.name AS "agent?"
+                  m.actor_account_id AS "account?", m.actor_agent_id AS "agent?"
            FROM messages m
-           LEFT JOIN agents ag ON ag.id = m.actor_agent_id
            WHERE m.tenant_id = $1 AND m.channel_id = $2
              AND (m.id = $3 OR m.thread_root_id = $3)
            ORDER BY m.created_at DESC
@@ -106,11 +106,11 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
         .iter()
         .rev()
         .map(|row| {
-            let author = row
-                .account
-                .map(|id| format!("<@{id}>"))
-                .or_else(|| row.agent.as_deref().map(|name| format!("agent {name}")))
-                .unwrap_or_else(|| "someone".to_string());
+            let author = match (row.account, row.agent) {
+                (Some(id), _) => format!("from user <@{id}>"),
+                (None, Some(id)) => format!("from agent <@{id}>"),
+                (None, None) => "from someone".to_string(),
+            };
             let body = truncate_middle(row.body.trim(), MAX_BODY);
             let kind = if row.thread_root_id.is_none() {
                 " (thread start)"

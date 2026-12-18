@@ -508,8 +508,9 @@ async fn load_key(state: &AppState, tenant_id: Uuid) -> AppResult<Uuid> {
 
 /// Where the session publishes, in words. Never resolved by the model: the row
 /// already carries the ids, so this is context, and publishing needs no argument.
-/// A person is named by her mention, never by her name or email: the prompt goes
-/// to the provider, and only the ids of the workspace may leave it.
+/// The author is named by her mention, `user <@uuid>` or `agent <@uuid>`: the
+/// prompt goes to the provider, and no name nor email of a person may leave the
+/// workspace.
 async fn destination(
     state: &AppState,
     tenant_id: Uuid,
@@ -521,10 +522,9 @@ async fn destination(
     };
     let row = sqlx::query!(
         r#"SELECT c.name AS "channel", m.body AS "root",
-                  m.actor_account_id AS "account?", ag.name AS "agent?"
+                  m.actor_account_id AS "account?", m.actor_agent_id AS "agent?"
            FROM channels c
            JOIN messages m ON m.tenant_id = c.tenant_id AND m.id = $3
-           LEFT JOIN agents ag ON ag.id = m.actor_agent_id
            WHERE c.tenant_id = $1 AND c.id = $2"#,
         tenant_id,
         channel_id,
@@ -540,11 +540,11 @@ async fn destination(
         .channel
         .unwrap_or_else(|| "an unnamed channel".to_string());
     let title = first_line(&row.root, 80);
-    let author = row
-        .account
-        .map(|id| format!("<@{id}>"))
-        .or_else(|| row.agent.map(|name| format!("agent {name}")))
-        .unwrap_or_else(|| "someone".to_string());
+    let author = match (row.account, row.agent) {
+        (Some(id), _) => format!("user <@{id}>"),
+        (None, Some(id)) => format!("agent <@{id}>"),
+        (None, None) => "someone".to_string(),
+    };
     Ok(Some(format!(
         "#{channel}, thread \"{title}\" started by {author}"
     )))

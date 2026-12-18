@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.name AS \"channel\", m.body AS \"root\",\n                  m.actor_account_id AS \"account?\", ag.name AS \"agent?\"\n           FROM channels c\n           JOIN messages m ON m.tenant_id = c.tenant_id AND m.id = $3\n           LEFT JOIN agents ag ON ag.id = m.actor_agent_id\n           WHERE c.tenant_id = $1 AND c.id = $2",
+  "query": "SELECT c.name AS \"channel\", m.body AS \"root\",\n                  m.actor_account_id AS \"account?\", m.actor_agent_id AS \"agent?\"\n           FROM channels c\n           JOIN messages m ON m.tenant_id = c.tenant_id AND m.id = $3\n           WHERE c.tenant_id = $1 AND c.id = $2",
   "describe": {
     "columns": [
       {
@@ -21,7 +21,7 @@
       {
         "ordinal": 3,
         "name": "agent?",
-        "type_info": "Text"
+        "type_info": "Uuid"
       }
     ],
     "parameters": {
@@ -35,8 +35,8 @@
       true,
       false,
       true,
-      false
+      true
     ]
   },
-  "hash": "d94659f46a191cc5a176767372a03be76374539db936f730653d1719120aa7bd"
+  "hash": "7be6236f77d06f3e2782b6aab89b2f8e7b6d6d3b52c3508316149db7a3c80386"
 }
