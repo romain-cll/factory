@@ -77,15 +77,19 @@ cargo run -p xtask -- check                    # fmt + clippy + linters + tests 
 CI runs nextest with `SQLX_OFFLINE=true` and **no Postgres**, so the tests that
 exercise a real database are skipped there: they start with no
 `FACTORY_TEST_DATABASE_URL` in the environment and return early. Run them locally
-against the dev database:
+against a disposable database, never the development one:
 
 ```bash
+docker compose exec -T postgres createdb -U factory factory_test
 set -a && . ./.env && set +a
-FACTORY_TEST_DATABASE_URL="$DATABASE_URL" cargo nextest run -p api
+cargo nextest run -p api
 ```
 
-They create their own workspace with fresh ids and never truncate a table, so
-they are safe on a database you use. Today: `crates/api/src/sessions/tests.rs`
+`FACTORY_TEST_DATABASE_URL` sits in `.env` (git-ignored) and points at the
+`factory_test` database of the same Postgres container; the tests apply the
+migrations themselves. Each test seeds its own workspace with fresh ids and
+never deletes it, so drop and recreate `factory_test` when it grows. Today:
+`crates/api/src/sessions/tests.rs`
 (mention to published answer, inputs queued during a turn, tool loop, restart,
 stop).
 

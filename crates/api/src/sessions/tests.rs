@@ -1,11 +1,11 @@
 //! Integration tests of the session engine against a real database.
 //!
 //! Skipped unless `FACTORY_TEST_DATABASE_URL` is set, because CI runs nextest
-//! with no Postgres. Run them locally with:
-//! `FACTORY_TEST_DATABASE_URL=$DATABASE_URL cargo nextest run -p api sessions::`
+//! with no Postgres. Point it at a disposable database, never the development
+//! one, and see the README for the local setup.
 //!
-//! Every test creates its own workspace with fresh ids and never truncates a
-//! table, so it is safe against a development database.
+//! Every test creates its own workspace with fresh ids and never deletes it,
+//! so the database must be disposable.
 
 use std::collections::VecDeque;
 use std::future::Future;
