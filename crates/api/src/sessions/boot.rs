@@ -6,6 +6,7 @@
 
 use chrono::Utc;
 use sqlx::types::Json;
+use uuid::Uuid;
 
 use super::document;
 use sqlx::PgPool;
@@ -16,14 +17,18 @@ use shared::transcript::Transcript;
 const INTERRUPTED: &str = "the API restarted during this execution";
 
 /// Marks every execution the restart killed. Returns how many were reconciled.
-pub async fn reconcile(pool: &PgPool) -> AppResult<usize> {
+/// The boot sweeps every workspace (None); a test scopes the sweep to its own
+/// workspace, because it shares the database with other tests running in
+/// parallel and must not touch their sessions.
+pub async fn reconcile(pool: &PgPool, tenant_id: Option<Uuid>) -> AppResult<usize> {
     let rows = sqlx::query!(
         r#"UPDATE agent_sessions
            SET status = 'failed', error_code = $1, error_message = $2, last_activity_at = now()
-           WHERE status = 'running'
+           WHERE status = 'running' AND ($3::uuid IS NULL OR tenant_id = $3)
            RETURNING id, transcript AS "transcript: Json<Transcript>""#,
         ErrorCode::Interrupted.as_str(),
-        INTERRUPTED
+        INTERRUPTED,
+        tenant_id
     )
     .fetch_all(pool)
     .await

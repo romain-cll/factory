@@ -250,12 +250,13 @@ impl Fixture {
         let message = sqlx::query_as!(
             shared::types::Message,
             r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
-               VALUES ($1, $2, $3, (SELECT id FROM accounts LIMIT 1), 'text', $4)
+               VALUES ($1, $2, $3, $4, 'text', $5)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
                          actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
             self.root_id,
+            self.account_id,
             body
         )
         .fetch_one(&mut *tx)
@@ -274,11 +275,12 @@ impl Fixture {
         let root = sqlx::query_as!(
             shared::types::Message,
             r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
-               VALUES ($1, $2, (SELECT id FROM accounts LIMIT 1), 'text', $3)
+               VALUES ($1, $2, $3, 'text', $4)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
                          actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
+            self.account_id,
             body
         )
         .fetch_one(&mut *tx)
@@ -298,11 +300,12 @@ impl Fixture {
         let root = sqlx::query_as!(
             shared::types::Message,
             r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
-               VALUES ($1, $2, (SELECT id FROM accounts LIMIT 1), 'text', $3)
+               VALUES ($1, $2, $3, 'text', $4)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
                          actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
+            self.account_id,
             body
         )
         .fetch_one(&mut *tx)
@@ -326,12 +329,13 @@ impl Fixture {
         let message = sqlx::query_as!(
             shared::types::Message,
             r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
-               VALUES ($1, $2, $3, (SELECT id FROM accounts LIMIT 1), 'text', $4)
+               VALUES ($1, $2, $3, $4, 'text', $5)
                RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
                          actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
             self.root_id,
+            self.account_id,
             body
         )
         .fetch_one(&mut *tx)
@@ -1014,7 +1018,9 @@ async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() 
     .await
     .expect("a waiting session");
 
-    let reconciled = reconcile(&fixture.pool).await.expect("a reconciliation");
+    let reconciled = reconcile(&fixture.pool, Some(fixture.tenant_id))
+        .await
+        .expect("a reconciliation");
     assert!(reconciled >= 1);
 
     let failed = super::load(&fixture.state, fixture.tenant_id, session_id)

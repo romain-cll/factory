@@ -54,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
     });
     let master_key = shared::crypto::MasterKey::from_hex(&master_key_hex)?;
 
-    let reconciled = sessions::reconcile(&pool).await?;
+    let reconciled = sessions::reconcile(&pool, None).await?;
     tracing::info!(
         sessions = reconciled,
         "restart reconciliation: in-flight sessions marked failed"

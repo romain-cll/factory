@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)\n               VALUES ($1, $2, $3, (SELECT id FROM accounts LIMIT 1), 'text', $4)\n               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,\n                         actor_agent_id, kind, body, payload, external_origin, created_at",
+  "query": "INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)\n               VALUES ($1, $2, $3, 'text', $4)\n               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,\n                         actor_agent_id, kind, body, payload, external_origin, created_at",
   "describe": {
     "columns": [
       {
@@ -87,5 +87,5 @@
       false
     ]
   },
-  "hash": "790226c99a9863f3bc1c9afebfdb3414df126b24d841cf5087f333d4bcae2f0f"
+  "hash": "b945079f27e69e38ef25547af0b6e44fda591c917f7785ce3144684fd4b1b943"
 }
