@@ -22,8 +22,8 @@ export function SidebarNav({ className }: { className?: string }) {
   const { pathname } = useLocation()
 
   return (
-    <div className={cn(`shrink-0 px-(--inset-md) pt-(--inset-md)`, className)}>
-      <Tree aria-label={t('app.nav.standard')} mode="none" current={pathname}>
+    <div className={cn(`shrink-0 px-(--inset-md) py-(--inset-md)`, className)}>
+      <Tree aria-label={t('app.nav.standard')} className="gap-0.5" mode="none" current={pathname}>
         <NavRow to="/logs" icon={<Icon icon={LogsIcon} size="xs" />}>
           {t('app.nav.logs')}
         </NavRow>

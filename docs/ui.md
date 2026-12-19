@@ -56,30 +56,34 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 
 | Token | Value | Used by |
 | --- | --- | --- |
-| `rounded-sm` | 6 px | `xs` and `sm` controls: buttons, sidebar tree rows, avatars, dialog close |
-| `rounded-md` | 8 px | `md` controls: buttons, inputs, tabs, list and popover items |
-| `rounded-lg` | 10 px | surfaces that own their padding: popover triggers, skeletons, OTP slots |
-| `rounded-xl` | 12 px | popover panels |
-| `rounded-2xl` | 16 px | dialogs, the composer card |
+| `rounded-xs` | 6 px | `sm` text and icon buttons, `sm` tree rows |
+| `rounded-sm` | 8 px | `sm` inputs, inline tokens |
+| `rounded-md` | 10 px | `md` controls and compact surfaces: buttons, inputs, tabs, tree rows, cards, popover triggers, OTP slots |
+| `rounded-lg` | 14 px | popover, menu and select panels |
+| `rounded-xl` | 18 px | dialogs, the composer card |
+| `h-(--button-h-sm)` | 26 px | `sm` text and icon buttons, `sm` tree rows |
+| `h-(--button-h-md)` | 34 px | `md` text and icon buttons, `md` tree rows, menu and popover items |
 | `h-(--control-h-xs)` | 24 px | avatars |
 | `h-(--control-h-sm)` | 28 px | small inputs |
-| `h-(--control-h-md)` | 32 px | inputs, tabs, popover items |
+| `h-(--control-h-md)` | 32 px | inputs, tabs |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
 | `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
 | `text-2xs` | 11 px | avatar initials |
 
 Radius follows the control height, never its role: a control and the surface that
 contains it never disagree. A control nested in a padded surface takes the radius that
-keeps the curves concentric (inner = outer − inset, so a `md` item inside an `xl` panel
-with a 4 px inset). The composer card is the one exception: it keeps `rounded-2xl`
+keeps the curves concentric (inner = outer − inset, so a `md` item inside a `lg` panel
+with a 4 px inset). The composer card is the one exception: it keeps `rounded-xl`
 whatever it contains, because it is a large input surface rather than a control.
 
-A `Button` is sized by its padding (`sm` is `p-1`, `md` is `p-1.5` and the default), not
-by a height, so the gap around a nested control is the same on all four sides the way a
-tinted hover stacks on any surface: an icon button comes out square, a text button taller
-than an icon button of the same size. Sidebar tree rows use the same two sizes, so a row
-and the button nested in it share one inset. Inputs, tabs and popover items take a height
-token instead, so a form keeps a predictable row height.
+Text buttons have fixed heights and more horizontal than vertical padding: `sm` is 26 px
+high with `px-2 py-0.5` and `rounded-xs`, and `md` is 34 px high with `px-3 py-1.5` and
+`rounded-md` and is the default. Use `sm` for compact text controls nested inside another
+control or row, and `md` for standalone actions. `size="icon-sm"` and `size="icon-md"`
+render 26/34 px squares with the matching radius and preserve the chosen color variant; use
+them for icon-only actions. Tree labels use the same 26/34 px heights, so an `icon-sm`
+button nested in a `md` row keeps a 4 px vertical and trailing inset. Inputs and tabs take
+a control height token instead, so a form keeps a predictable row height.
 
 Enforced by ESLint `local/design-tokens`: a file that authors control geometry
 (`src/renderer/components/ui/`) may write numeric padding, because its size matrices are
@@ -105,7 +109,8 @@ block of overrides instead of a sweep through the components.
 | `input` | neutral-300 | control edges: inputs, OTP slots |
 | `ring` | neutral-400 | focus ring, consumed at `/40` |
 | `scrim` | black | dialog backdrop, consumed at `/25` |
-| `primary` / `primary-foreground` | neutral-900 / neutral-50 | filled button, avatar |
+| `primary` / `primary-foreground` | neutral-900 / neutral-50 | avatar, outline button border, filled button ink |
+| `button-primary-background` (+ `-hover`), `button-primary-shadow` | vertical neutral gradient / inset outline and outer shadow | filled button through `bg-button-primary`, `hover:bg-button-primary-hover` and `shadow-button-primary` |
 | `secondary`, `accent` (+ `-foreground`) | neutral-100 / neutral-900 | reserved for a filled secondary control and a filled highlight |
 | `destructive` (+ `-foreground`) | red-600 | field errors, invalid input state |
 | `success` (+ `-foreground`) | green-500 | valid input state |

@@ -22,7 +22,7 @@ export function UserMenu() {
     gcTime: 0,
   })
 
-  if (!account) return <div className="h-10 rounded-lg bg-muted" />
+  if (!account) return <div className="h-10 rounded-md bg-muted" />
 
   return (
     <>

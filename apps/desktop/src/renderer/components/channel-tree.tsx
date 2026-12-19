@@ -110,6 +110,7 @@ export function ChannelTree() {
             ) : (
               <Tree
                 aria-label={t('app.nav.channels')}
+                className="gap-(--inset-md)"
                 items={rows}
                 mode="none"
                 current={params.channelId}

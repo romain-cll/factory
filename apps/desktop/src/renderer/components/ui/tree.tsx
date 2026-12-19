@@ -17,13 +17,13 @@ type GroupVariant = 'indent' | 'flat'
 const labelBase = `flex min-w-0 items-center select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-ring/40`
 
 const labelSizes: Record<LabelSize, string> = {
-  sm: `rounded-sm p-1`,
-  md: `rounded-sm p-1.5`,
+  sm: `h-(--button-h-sm) rounded-xs px-2`,
+  md: `h-(--button-h-md) rounded-md pl-3 pr-3 has-[button]:pr-1`,
 }
 
 const labelVariants: Record<LabelVariant, string> = {
   item: `gap-1 text-sm text-foreground hover:bg-foreground/10 data-[current]:bg-foreground/20 data-[current]:font-medium data-[current]:hover:bg-foreground/30`,
-  section: `group/section gap-1 text-xs leading-4 text-foreground hover:bg-foreground/10`,
+  section: `group/section gap-1 text-xs leading-4 text-muted-foreground hover:bg-foreground/10 hover:text-foreground`,
 }
 
 const groupVariants: Record<GroupVariant, string> = {
@@ -32,7 +32,7 @@ const groupVariants: Record<GroupVariant, string> = {
 }
 
 export function Tree({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTree>>) {
-  return <UiTree className={cn(`flex flex-col gap-0.5 outline-none`, className)} {...props} />
+  return <UiTree className={cn(`flex flex-col outline-none`, className)} {...props} />
 }
 
 export function TreeItem({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTreeItem>>) {

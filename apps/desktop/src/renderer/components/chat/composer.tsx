@@ -67,7 +67,7 @@ export function Composer({ pending, onSend, placeholder }: Props) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mx-(--inset-md) mb-(--inset-md) rounded-2xl border border-border bg-popover p-(--inset-xl) shadow-sm"
+      className="mx-(--inset-md) mb-(--inset-md) rounded-xl border border-border bg-popover p-(--inset-xl) shadow-sm"
     >
       <TokenInput
         value={draft}
@@ -98,10 +98,10 @@ export function Composer({ pending, onSend, placeholder }: Props) {
         </TriggerMenu>
       </TokenInput>
       <div className="flex items-center justify-between">
-        <Button type="button" variant="ghost" size="md" aria-label={t('channels.attach')}>
+        <Button type="button" variant="ghost" size="icon-md" aria-label={t('channels.attach')}>
           <Icon icon={AddIcon} />
         </Button>
-        <Button type="submit" size="md" disabled={!body || pending} aria-label={t('channels.send')}>
+        <Button type="submit" size="icon-md" disabled={!body || pending} aria-label={t('channels.send')}>
           <Icon icon={SendIcon} />
         </Button>
       </div>

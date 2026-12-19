@@ -6,6 +6,7 @@ import {
   DialogContent as UiDialogContent,
   DialogTitle as UiDialogTitle,
 } from '@ui-sdk/react/dialog'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
@@ -33,7 +34,7 @@ export function DialogContent({
   return (
     <UiDialogContent
       className={cn(
-        `fixed inset-0 z-50 m-auto flex flex-col overflow-hidden rounded-2xl border border-border bg-popover p-0 text-sm shadow-xl outline-none`,
+        `fixed inset-0 z-50 m-auto flex flex-col overflow-hidden rounded-xl border border-border bg-popover p-0 text-sm shadow-xl outline-none`,
         dialogSizes[size],
         className,
       )}
@@ -49,7 +50,8 @@ export function DialogTitle({ className, ...props }: ClassNameProp<ComponentProp
 export function DialogClose({ className, ...props }: ClassNameProp<ComponentProps<typeof UiDialogClose>>) {
   return (
     <UiDialogClose
-      className={cn(`flex size-(--control-h-sm) items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground`, className)}
+      render={<Button variant="ghost" size="icon-sm" />}
+      className={cn(`text-muted-foreground hover:text-foreground`, className)}
       {...props}
     />
   )

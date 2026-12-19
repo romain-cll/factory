@@ -68,7 +68,7 @@ export function ChatMessage({
           {onOpenThread && (
             <Button
               variant="ghost"
-              size="sm"
+              size={replies ? 'sm' : 'icon-sm'}
               className={
                 visible
                   ? 'ml-auto shrink-0'
