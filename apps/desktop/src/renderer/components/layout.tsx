@@ -56,7 +56,7 @@ function Shell() {
       </Sidebar>
       <main className="flex h-screen flex-1 flex-col">
         <div className="flex items-center gap-2 p-(--inset-md)">
-          <Button variant="ghost" size="md" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
+          <Button variant="ghost" size="icon-md" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
             <Icon icon={SidebarIcon} />
           </Button>
         </div>

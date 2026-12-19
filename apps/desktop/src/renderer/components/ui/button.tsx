@@ -3,7 +3,7 @@ import { Button as UiButton } from '@ui-sdk/react/button'
 import { cn } from '@/lib/utils'
 
 type ButtonVariant = 'default' | 'destructive' | 'ghost' | 'outline'
-type ButtonSize = 'sm' | 'md'
+type ButtonSize = 'sm' | 'md' | 'icon-sm' | 'icon-md'
 
 type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   className?: string
@@ -14,15 +14,17 @@ type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
 const base = `flex shrink-0 items-center justify-center gap-1.5 text-sm font-medium`
 
 const variants: Record<ButtonVariant, string> = {
-  default: `bg-primary text-primary-foreground hover:bg-primary/80 data-disabled:opacity-50`,
+  default: `bg-button-primary text-primary-foreground shadow-button-primary hover:bg-button-primary-hover data-disabled:opacity-50`,
   destructive: `bg-destructive text-destructive-foreground hover:bg-destructive/90 data-disabled:opacity-50`,
   ghost: `text-foreground hover:bg-foreground/10`,
   outline: `border border-primary bg-transparent text-foreground hover:bg-foreground/10`,
 }
 
 const sizes: Record<ButtonSize, string> = {
-  sm: `rounded-sm p-1`,
-  md: `rounded-sm p-1.5`,
+  sm: `h-(--button-h-sm) rounded-xs px-2 py-0.5`,
+  md: `h-(--button-h-md) rounded-md px-3 py-1.5`,
+  'icon-sm': `size-(--button-h-sm) rounded-xs`,
+  'icon-md': `size-(--button-h-md) rounded-md`,
 }
 
 export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {

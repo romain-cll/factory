@@ -30,7 +30,7 @@ export function ThreadHeader({ sessions, activeSessionId, onOpenSession, onClose
         <span className="truncate text-sm font-medium text-foreground">
           {t('channels.thread.title')}
         </span>
-        <Button variant="ghost" size="sm" onClick={onClose} aria-label={t('channels.thread.close')}>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t('channels.thread.close')}>
           <Icon icon={CloseIcon} />
         </Button>
       </div>

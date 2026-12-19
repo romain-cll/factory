@@ -39,7 +39,7 @@ export function AiProviders() {
     <div className="flex flex-col gap-(--inset-lg)">
       <div className="flex items-center justify-between gap-(--inset-md)">
         <p className="min-w-0 text-sm text-muted-foreground">{t('keys.description')}</p>
-        <Button size="sm" onClick={() => setEditing('new')}>
+        <Button size="md" onClick={() => setEditing('new')}>
           <Icon icon={AddIcon} />
           {t('keys.add')}
         </Button>
@@ -51,7 +51,7 @@ export function AiProviders() {
           {secrets.map((secret) => (
             <li
               key={secret.id}
-              className="flex items-center gap-(--inset-sm) rounded-lg border border-border p-(--inset-md)"
+              className="flex items-center gap-(--inset-sm) rounded-md border border-border p-(--inset-md)"
             >
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium text-foreground">{secret.name}</span>
@@ -62,7 +62,7 @@ export function AiProviders() {
               </div>
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 aria-label={t('keys.update')}
                 onClick={() => setEditing(secret)}
               >
@@ -70,7 +70,7 @@ export function AiProviders() {
               </Button>
               <Button
                 variant="ghost"
-                size="sm"
+                size="icon-sm"
                 aria-label={t('keys.delete')}
                 onClick={() => setRemoval(secret)}
               >

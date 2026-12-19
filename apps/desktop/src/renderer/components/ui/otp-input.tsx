@@ -31,7 +31,7 @@ export function OTPInputSlot({ className, ...props }: ClassNameProp<ComponentPro
   return (
     <UiOTPInputSlot
       className={cn(
-        `flex h-(--control-h-xl) w-9 items-center justify-center rounded-lg border border-input bg-background text-center text-sm data-filled:border-muted-foreground data-active:border-foreground data-[invalid]:border-destructive`,
+        `flex h-(--control-h-xl) w-9 items-center justify-center rounded-md border border-input bg-background text-center text-sm data-filled:border-muted-foreground data-active:border-foreground data-[invalid]:border-destructive`,
         className,
       )}
       {...props}

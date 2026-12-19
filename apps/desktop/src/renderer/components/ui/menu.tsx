@@ -26,7 +26,7 @@ export function MenuContent({ className, ...props }: ClassNameProp<ComponentProp
   return (
     <UiMenuContent
       className={cn(
-        `min-w-56 rounded-xl border border-border bg-popover p-(--inset-sm) text-popover-foreground shadow-lg outline-none`,
+        `min-w-56 rounded-lg border border-border bg-popover p-(--inset-sm) text-popover-foreground shadow-lg outline-none`,
         className,
       )}
       {...props}
@@ -41,7 +41,7 @@ export function MenuItem({
   return (
     <UiMenuItem
       className={cn(
-        `flex cursor-pointer items-center gap-(--inset-sm) rounded-lg p-(--inset-sm) text-sm text-popover-foreground outline-none data-destructive:text-destructive data-highlighted:bg-foreground/10 data-destructive:data-highlighted:bg-destructive/10`,
+        `flex h-(--button-h-md) cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-popover-foreground outline-none data-destructive:text-destructive data-highlighted:bg-foreground/10 data-destructive:data-highlighted:bg-destructive/10`,
         className,
       )}
       {...props}

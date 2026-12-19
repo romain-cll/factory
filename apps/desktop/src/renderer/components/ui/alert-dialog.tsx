@@ -7,6 +7,7 @@ import {
   AlertDialogDescription as UiAlertDialogDescription,
   AlertDialogTitle as UiAlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
@@ -29,7 +30,7 @@ export function AlertDialogContent({
   return (
     <UiAlertDialogContent
       className={cn(
-        `fixed inset-0 z-50 m-auto flex h-fit w-[min(24rem,92vw)] flex-col rounded-2xl border border-border bg-popover text-sm text-popover-foreground shadow-xl outline-none`,
+        `fixed inset-0 z-50 m-auto flex h-fit w-[min(24rem,92vw)] flex-col rounded-xl border border-border bg-popover text-sm text-popover-foreground shadow-xl outline-none`,
         className,
       )}
       {...props}
@@ -70,10 +71,8 @@ export function AlertDialogClose({
 }: ClassNameProp<ComponentProps<typeof UiAlertDialogClose>>) {
   return (
     <UiAlertDialogClose
-      className={cn(
-        `cursor-pointer rounded-sm border border-input p-1.5 text-sm font-medium text-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/40`,
-        className,
-      )}
+      render={<Button variant="outline" size="md" />}
+      className={cn(`border-input outline-none focus-visible:ring-2 focus-visible:ring-ring/40`, className)}
       {...props}
     />
   )

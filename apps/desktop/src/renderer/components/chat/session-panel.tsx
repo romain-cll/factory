@@ -63,11 +63,11 @@ export function SessionPanel({
           className="ml-auto"
         />
         {isLive(session) && (
-          <Button variant="ghost" size="sm" onClick={onStop} aria-label={t('session.stop')}>
+          <Button variant="ghost" size="icon-sm" onClick={onStop} aria-label={t('session.stop')}>
             <Icon icon={StopIcon} />
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={onClose} aria-label={t('session.close')}>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t('session.close')}>
           <Icon icon={CloseIcon} />
         </Button>
       </header>

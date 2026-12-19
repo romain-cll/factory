@@ -27,7 +27,7 @@ export function SidebarCategory({
         </TreeItemIndicator>
         <Button
           variant="ghost"
-          size="sm"
+          size="icon-sm"
           aria-label={t('channels.add', { category: label })}
           className="ml-auto opacity-0 group-hover/section:opacity-100 group-focus-within/section:opacity-100 focus-visible:opacity-100"
           onPointerDown={(event) => event.stopPropagation()}

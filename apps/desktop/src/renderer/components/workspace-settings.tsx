@@ -11,7 +11,7 @@ export function WorkspaceSettings() {
 
   return (
     <>
-      <Button variant="ghost" size="md" aria-label={t('app.workspaceSettings')} onClick={() => setOpen(true)}>
+      <Button variant="ghost" size="icon-md" aria-label={t('app.workspaceSettings')} onClick={() => setOpen(true)}>
         <Icon icon={SettingsIcon} />
       </Button>
       <WorkspaceSettingsDialog open={open} onOpenChange={setOpen} />

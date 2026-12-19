@@ -30,7 +30,7 @@ export default function Agents() {
     <div className="flex min-h-0 flex-1 flex-col gap-(--inset-lg) px-(--inset-md) pt-(--inset-md)">
       <div className="flex items-center justify-between gap-(--inset-md)">
         <h1 className="text-base font-semibold text-foreground">{t('agents.title')}</h1>
-        <Button size="sm" onClick={() => setEditing('new')}>
+        <Button size="md" onClick={() => setEditing('new')}>
           <Icon icon={AddIcon} />
           {t('agents.create')}
         </Button>
@@ -42,7 +42,7 @@ export default function Agents() {
           {agents.map((agent) => (
             <li
               key={agent.id}
-              className="flex flex-col gap-(--inset-sm) rounded-lg border border-border p-(--inset-md)"
+              className="flex flex-col gap-(--inset-sm) rounded-md border border-border p-(--inset-md)"
             >
               <div className="flex items-center gap-(--inset-sm)">
                 <Icon icon={AgentsIcon} className="text-faint-foreground" />
@@ -55,7 +55,7 @@ export default function Agents() {
                 </time>
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon-sm"
                   aria-label={t('agents.edit')}
                   onClick={() => setEditing(agent)}
                 >
@@ -63,7 +63,7 @@ export default function Agents() {
                 </Button>
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon-sm"
                   aria-label={t('agents.archive')}
                   onClick={() => setArchiving(agent)}
                 >
