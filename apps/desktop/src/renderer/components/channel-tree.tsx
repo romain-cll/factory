@@ -5,9 +5,8 @@ import { useTranslation } from 'react-i18next'
 import { CreateChannelDialog } from '@/components/create-channel-dialog'
 import { DeleteChannelDialog } from '@/components/delete-channel-dialog'
 import { RenameChannelDialog } from '@/components/rename-channel-dialog'
-import { SidebarCategory, SidebarChannel } from '@/components/sidebar'
+import { SidebarCategory, SidebarChannel, SidebarTree } from '@/components/sidebar'
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from '@/components/ui/menu'
-import { Tree } from '@/components/ui/tree'
 import { api } from '@/lib/api'
 import { useSession } from '@/lib/session'
 
@@ -108,9 +107,9 @@ export function ChannelTree() {
                 {t('app.channels.empty')}
               </p>
             ) : (
-              <Tree
+              <SidebarTree
                 aria-label={t('app.nav.channels')}
-                className="gap-(--inset-md)"
+                className="gap-(--inset-xl)"
                 items={rows}
                 mode="none"
                 current={params.channelId}
@@ -133,7 +132,7 @@ export function ChannelTree() {
                     </SidebarCategory>
                   ),
                 )}
-              </Tree>
+              </SidebarTree>
             )}
           </div>
         </MenuContextTrigger>

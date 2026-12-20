@@ -59,15 +59,15 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 
 | Token | Value | Used by |
 | --- | --- | --- |
-| `rounded-xs` | 6 px | `sm` text and icon buttons, `sm` tree rows |
-| `rounded-sm` | `calc(var(--ui-radius) - 2 px)` = 8 px | `sm` inputs, inline tokens |
-| `rounded-md` | `calc(var(--ui-radius))` = 10 px | `md` controls and compact surfaces: buttons, inputs, tabs, tree rows, cards, popover triggers, OTP slots |
+| `rounded-xs` | 6 px | `sm` text and icon buttons |
+| `rounded-sm` | `calc(var(--ui-radius) - 2 px)` = 8 px | `sm` inputs, inline tokens, sidebar rows |
+| `rounded-md` | `calc(var(--ui-radius))` = 10 px | `md` controls and compact surfaces: buttons, inputs, tabs, cards, popover triggers, OTP slots |
 | `rounded-lg` | `calc(var(--ui-radius) + 4 px)` = 14 px | popover, menu and select panels |
 | `rounded-xl` | `calc(var(--ui-radius) + 8 px)` = 18 px | dialogs, the composer card |
-| `h-(--button-h-sm)` | 26 px | `sm` text and icon buttons, `sm` tree rows |
-| `h-(--button-h-md)` | 34 px | `md` text and icon buttons, `md` tree rows, menu and popover items |
+| `h-(--button-h-sm)` | 26 px | `sm` text and icon buttons |
+| `h-(--button-h-md)` | 34 px | `md` text and icon buttons, menu and popover items |
 | `h-(--control-h-xs)` | 24 px | avatars |
-| `h-(--control-h-sm)` | 28 px | small inputs |
+| `h-(--control-h-sm)` | 28 px | small inputs, sidebar rows |
 | `h-(--control-h-md)` | 32 px | inputs, tabs |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
 | `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
@@ -84,9 +84,13 @@ high with `px-2 py-0.5` and `rounded-xs`, and `md` is 34 px high with `px-3 py-1
 `rounded-md` and is the default. Use `sm` for compact text controls nested inside another
 control or row, and `md` for standalone actions. `size="icon-sm"` and `size="icon-md"`
 render 26/34 px squares with the matching radius and preserve the chosen color variant; use
-them for icon-only actions. Tree labels use the same 26/34 px heights, so an `icon-sm`
-button nested in a `md` row keeps a 4 px vertical and trailing inset. Inputs and tabs take
-a control height token instead, so a form keeps a predictable row height.
+them for icon-only actions. Inputs and tabs take a control height token instead, so a form
+keeps a predictable row height.
+
+Sidebar tree wrappers in `components/sidebar/tree.tsx` own the row presentation. Navigation,
+category and channel labels share `h-(--control-h-sm)` (28 px), `rounded-sm` and 8 px horizontal
+padding. Categories use medium foreground text; channels use secondary text with foreground
+hover and current states. `ui/tree` keeps only the structure and group animation.
 
 Enforced by ESLint `local/design-tokens`: a file that authors control geometry
 (`src/renderer/components/ui/`) may write numeric padding, because its size matrices are

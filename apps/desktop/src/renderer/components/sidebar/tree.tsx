@@ -1,0 +1,57 @@
+import { type ComponentProps } from 'react'
+import {
+  Tree,
+  TreeGroup,
+  TreeItem,
+  TreeItemIndicator,
+  TreeItemLabel,
+} from '@/components/ui/tree'
+import { cn } from '@/lib/utils'
+
+type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
+type LabelVariant = 'item' | 'section'
+
+const labelVariants: Record<LabelVariant, string> = {
+  item: `text-(--ui-muted-foreground) hover:bg-(--ui-muted) hover:text-(--ui-foreground) data-[current]:bg-(--ui-muted) data-[current]:font-medium data-[current]:text-(--ui-foreground)`,
+  section: `group/section font-medium text-(--ui-foreground) hover:bg-(--ui-muted) has-[button]:pr-(--inset-sm)`,
+}
+
+export function SidebarTree({ className, ...props }: ClassNameProp<ComponentProps<typeof Tree>>) {
+  return <Tree className={cn(`w-full max-w-none`, className)} {...props} />
+}
+
+export function SidebarTreeItem({ className, ...props }: ClassNameProp<ComponentProps<typeof TreeItem>>) {
+  return <TreeItem className={cn(`group/row`, className)} {...props} />
+}
+
+export function SidebarTreeItemLabel({
+  className,
+  variant = 'item',
+  ...props
+}: ClassNameProp<ComponentProps<typeof TreeItemLabel>> & { variant?: LabelVariant }) {
+  return (
+    <TreeItemLabel
+      className={cn(`h-(--control-h-sm) w-full gap-2 rounded-sm px-(--inset-md) text-sm`, labelVariants[variant], className)}
+      {...props}
+    />
+  )
+}
+
+export function SidebarTreeItemIndicator({
+  className,
+  ...props
+}: ClassNameProp<ComponentProps<typeof TreeItemIndicator>>) {
+  return (
+    <TreeItemIndicator
+      className={cn(
+        `rotate-0 text-(--ui-muted-foreground) transition-transform duration-150 ease-out motion-reduce:transition-none data-[expanded]:rotate-90`,
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export function SidebarTreeGroup({ className, ...props }: ClassNameProp<ComponentProps<typeof TreeGroup>>) {
+  return <TreeGroup className={className} {...props} />
+}
