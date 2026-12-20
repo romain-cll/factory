@@ -312,10 +312,10 @@ export default function ChannelView() {
         items={channelItems}
         empty={
           <>
-            <p className="text-base font-medium text-foreground">
+            <p className="text-base font-medium">
               {t('channels.welcome', { channel: channelName })}
             </p>
-            <p className="text-sm text-muted-foreground">{t('channels.empty')}</p>
+            <p className="text-sm">{t('channels.empty')}</p>
           </>
         }
         composer={<Composer pending={posting} onSend={(body) => post(body)} />}

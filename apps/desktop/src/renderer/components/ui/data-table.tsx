@@ -69,8 +69,8 @@ export function DataTable<Row>({
   return (
     <div className={cn(`min-h-0 flex-1 overflow-auto`, className)}>
       <table aria-label={label} className="w-full border-collapse text-sm">
-        <thead className="sticky top-0 bg-background">
-          <tr className="border-b border-border">
+        <thead className="sticky top-0 bg-(--ui-background)">
+          <tr className="border-b">
             {columns.map((column) => {
               const active = sort?.key === column.key
               const direction = sort?.direction ?? 'asc'
@@ -80,7 +80,7 @@ export function DataTable<Row>({
                   scope="col"
                   aria-sort={column.sortValue ? (active ? ariaSort(direction) : 'none') : undefined}
                   className={cn(
-                    `px-(--inset-sm) py-1 text-left font-medium text-faint-foreground`,
+                    `px-(--inset-sm) py-1 text-left font-medium`,
                     column.className,
                   )}
                 >
@@ -97,7 +97,7 @@ export function DataTable<Row>({
                               : UnfoldIcon
                           }
                           size="xs"
-                          className={active ? `text-foreground` : `text-faint-foreground`}
+                          className={active ? 'text-(--ui-foreground)' : 'text-(--ui-muted-foreground)'}
                         />
                       </Button>
                     </span>
@@ -114,19 +114,19 @@ export function DataTable<Row>({
             <tr>
               <td
                 colSpan={columns.length}
-                className="px-(--inset-md) py-(--inset-lg) text-center text-sm text-faint-foreground"
+                className="px-(--inset-md) py-(--inset-lg) text-center text-sm"
               >
                 {rows === undefined ? loading : empty}
               </td>
             </tr>
           ) : (
             ordered.map((row) => (
-              <tr key={getRowId(row)} className="border-b border-border hover:bg-foreground/10">
+              <tr key={getRowId(row)} className="border-b hover:bg-(--ui-muted)">
                 {columns.map((column) => (
                   <td
                     key={column.key}
                     className={cn(
-                      `px-(--inset-md) py-(--inset-sm) text-foreground`,
+                      `px-(--inset-md) py-(--inset-sm)`,
                       align(column) === 'end' ? `text-right` : `text-left`,
                       column.className,
                     )}

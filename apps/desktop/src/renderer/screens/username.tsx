@@ -33,11 +33,6 @@ export default function Username() {
   const tooShort = touched && !focused && value !== '' && value.length < 3
   const rejected = availability === 'taken' || availability === 'invalid' || tooShort
   const invalid = rejected || errorCode !== null
-  const tone = invalid
-    ? 'border-destructive has-[input:focus-visible]:ring-destructive/30'
-    : availability === 'available'
-      ? 'border-success has-[input:focus-visible]:ring-success/30'
-      : 'border-input has-[input:focus-visible]:ring-ring/40'
 
   useEffect(() => {
     if (!USERNAME_RE.test(value)) {
@@ -103,8 +98,8 @@ export default function Username() {
         <h1 className="text-xl font-semibold">{t('login.username.title')}</h1>
         <Field name="username" invalid={invalid || undefined} className="items-center">
           <FieldLabel className="self-stretch text-left">{t('login.username.label')}</FieldLabel>
-          <InputGroup className={tone}>
-            <span className="text-faint-foreground">@</span>
+          <InputGroup>
+            <span>@</span>
             <Input
               variant="bare"
               autoFocus

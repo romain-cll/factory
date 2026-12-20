@@ -53,15 +53,15 @@ export function ChatMessage({
       : t('channels.thread.open')
 
   return (
-    <article className="group flex gap-2 p-(--inset-md) hover:bg-foreground/10">
+    <article className="group flex gap-2 p-(--inset-md) hover:bg-(--ui-muted)">
       <Avatar>
         <AvatarFallback>{author.trim().charAt(0).toUpperCase()}</AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-medium text-foreground">{author}</span>
+          <span className="truncate text-sm font-medium">{author}</span>
           {createdAt && when && (
-            <time dateTime={createdAt} className="shrink-0 text-xs text-faint-foreground">
+            <time dateTime={createdAt} className="shrink-0 text-xs">
               {when}
             </time>
           )}
@@ -83,12 +83,12 @@ export function ChatMessage({
           )}
         </div>
         {card ?? (
-          <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+          <p className="text-sm break-words whitespace-pre-wrap">
             {chunks.map((chunk) =>
               chunk.mention ? (
                 <span
                   key={chunk.key}
-                  className="rounded-sm bg-foreground/10 px-(--inset-sm) font-medium text-foreground"
+                  className="rounded-sm bg-(--ui-muted) px-(--inset-sm) font-medium"
                 >
                   {chunk.text}
                 </span>

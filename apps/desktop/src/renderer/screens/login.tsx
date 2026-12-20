@@ -21,12 +21,6 @@ export default function Login() {
   const authenticated = useSession((s) => s.authenticated)
   const valid = email !== '' && EMAIL_RE.test(email)
   const showError = touched && !focused && email !== '' && !valid
-  const border = showError ? 'border-destructive' : valid ? 'border-success' : 'border-input'
-  const ring = showError
-    ? 'focus-visible:ring-destructive/30'
-    : valid
-      ? 'focus-visible:ring-success/30'
-      : 'focus-visible:ring-ring/40'
 
   const submit = async () => {
     try {
@@ -65,7 +59,6 @@ export default function Login() {
               setFocused(false)
               setTouched(true)
             }}
-            className={`${border} ${ring}`}
           />
           <FieldError>
             {showError ? t('login.email.invalid') : errorCode ? translateError(errorCode) : ''}

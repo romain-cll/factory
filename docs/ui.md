@@ -7,7 +7,8 @@ Stack: TanStack Router + TanStack Query (server state), Zustand (UI state),
 i18next (typed keys), ui-sdk (`@ui-sdk/react`) behaviors with styled components
 vendored in `src/renderer/components/ui/`.
 Spacing / radius / sizing tokens come from the theme CSS (`src/renderer/index.css`,
-see Design tokens below), as do the colors: no component states one of its own.
+see Design tokens below). Colors come from `@ui-sdk/core/web.css` and its `--ui-*`
+tokens: no component states a palette of its own.
 
 ## Rules
 
@@ -44,11 +45,13 @@ screen opened, and visually verified with a screenshot and the accessibility tre
 focus ring, overlay open/close states, empty and loading states. The verified items must
 be reported in the final message.
 
-**R9 — Theme colors only.** A class list names a theme token (`bg-primary`,
-`text-muted-foreground`, `border-border`), never a palette color (`text-neutral-400`,
-`bg-white`, `border-red-500`) and never a raw literal (`bg-[#fff]`). An opacity modifier on
-a token is expected (`bg-foreground/10`, `ring-ring/40`). Enforced by ESLint
-`local/color-tokens` everywhere in `src/renderer/`, vendored components included.
+**R9 — Theme colors only.** Colors come from the ui-sdk `--ui-*` tokens. A class list
+never uses a palette color (`text-neutral-400`, `bg-white`, `border-red-500`), a raw literal
+(`bg-[#fff]`) or a retired semantic token (`text-foreground`, `bg-surface`, `border-line`).
+Custom elements may reference the default tokens directly (`bg-(--ui-muted)`,
+`text-(--ui-muted-foreground)`). Theme iterations override `--ui-*` once in `index.css`.
+Enforced by ESLint `local/color-tokens` everywhere in `src/renderer/`, vendored components
+included.
 
 ## Design tokens
 
@@ -93,39 +96,37 @@ fluid sizes (`full`, `auto`, `screen`) and arbitrary `(...)` or `[...]` values a
 
 ## Color tokens
 
-Declared in the same file, on the same principle: the raw values live in `:root` and are
-mapped to Tailwind utilities in the `@theme inline` block, so a dark theme becomes one
-block of overrides instead of a sweep through the components.
+Colors are reset to the ui-sdk default. `src/renderer/index.css` imports
+`@ui-sdk/core/layer.css`, then Tailwind, then `@ui-sdk/core/web.css` in the `components`
+layer. No custom `--color-*` mapping or standalone color palette remains in the app.
 
-| Token | Value | Used by |
-| --- | --- | --- |
-| `background` | white | the content surface |
-| `foreground` | neutral-900 | default ink, titles, and the ink of every tint |
-| `muted-foreground` | neutral-600 | secondary text: message bodies, row labels, tabs |
-| `faint-foreground` | neutral-500 | tertiary text: category labels, timestamps, placeholders |
-| `popover` / `popover-foreground` | white / foreground | floating surfaces: popover, dialog, composer card |
-| `muted` | neutral-100 | skeleton blocks |
-| `border` | neutral-200 | dividers, separators, panel edges |
-| `input` | neutral-300 | control edges: inputs, OTP slots |
-| `ring` | neutral-400 | focus ring, consumed at `/40` |
-| `scrim` | black | dialog backdrop, consumed at `/25` |
-| `primary` / `primary-foreground` | neutral-900 / neutral-50 | avatar, outline button border, filled button ink |
-| `button-primary-background` (+ `-hover`), `button-primary-shadow` | vertical neutral gradient / inset outline and outer shadow | filled button through `bg-button-primary`, `hover:bg-button-primary-hover` and `shadow-button-primary` |
-| `secondary`, `accent` (+ `-foreground`) | neutral-100 / neutral-900 | reserved for a filled secondary control and a filled highlight |
-| `destructive` (+ `-foreground`) | red-600 | field errors, invalid input state |
-| `success` (+ `-foreground`) | green-500 | valid input state |
+The renderer stores the theme preference (`system`, `light` or `dark`) in localStorage under
+`factory-theme-preference`. `index.html` applies it before the bundle to avoid a flash, and
+`lib/theme.ts` owns updates and cross-window storage events. The matching
+`:root[data-theme=...]` rules set `color-scheme`, so `light-dark()` resolves every token.
 
-The sidebar repeats those names behind a `sidebar` prefix: `sidebar`, `sidebar-foreground`,
-`sidebar-muted-foreground`, `sidebar-faint-foreground`, `sidebar-primary`,
-`sidebar-primary-foreground`, `sidebar-border`, `sidebar-ring`. The
-`<aside data-slot="sidebar">` re-points the unprefixed variables to them, so a component
-dropped in the sidebar picks up the sidebar palette with no prop and no second class
-matrix, and a panel portalled out of the sidebar falls back to the content palette.
+`web.css` declares the following tokens on `:root`, using `light-dark()` and following the
+system color scheme:
 
-Two shades collapse into one token: neutral 400 to 700 is three levels here (500, 600,
-900), which is what a text ramp needs (tertiary, secondary, foreground) and what the 4.5:1
-contrast minimum allows.
+| Token | Used by |
+| --- | --- |
+| `--ui-background` / `--ui-foreground` | page, field and popup surfaces, and their text |
+| `--ui-muted` / `--ui-muted-foreground` | hover and selected fills, hints and secondary text |
+| `--ui-border` | dividers, popup edges and the base border color |
+| `--ui-input` | borders of inputs, selects, checkboxes and buttons |
+| `--ui-primary` / `--ui-primary-foreground` | checked, pressed and filled states, and their text |
+| `--ui-destructive` | errors and invalid borders |
+| `--ui-ring` / `--ui-ring-border` | focus outline and focused field border |
+| `--ui-overlay` / `--ui-shadow` | modal backdrop and popup shadows |
 
-Tints stay alpha on the ink (`hover:bg-foreground/10`, `data-[current]:bg-foreground/15`,
-`hover:bg-primary/80`), never a filled `muted` or `accent`, so a control keeps its hover
-visible on any surface and stacking two of them never hides the second.
+Iterate the theme by overriding only these `--ui-*` color tokens on `:root` in
+`index.css`. The same block keeps the app's non-color foundations: `--ui-spacing`,
+`--ui-radius`, `--ui-font-size`, `--ui-line-height`, `--ui-font-sans` and `--ui-font-mono`.
+The body uses `--ui-background` and `--ui-foreground`; the base layer maps border color to
+`--ui-border`. Ui-sdk parts take their default colors, focus and shadows from `web.css`.
+The only compatibility overrides are for the app's ghost buttons and rounded tabs; they
+reuse `--ui-muted` and transparent borders instead of introducing new colors.
+
+Custom elements outside the ui-sdk catalog reference the same default tokens directly,
+for example `bg-(--ui-muted)`, `bg-(--ui-primary)` or `shadow-(--ui-shadow)`. They do not
+introduce another color scale.

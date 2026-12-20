@@ -53,7 +53,7 @@ export function SidebarChannel({ value, label }: { value: string; label: string 
         data-channel-kind="channel"
         render={<Link to="/channels/$channelId" params={{ channelId: value }} />}
       >
-        <Icon icon={HashIcon} size="xs" className="text-foreground" />
+        <Icon icon={HashIcon} size="xs" />
         <span className="truncate">{label}</span>
       </TreeItemLabel>
     </TreeItem>

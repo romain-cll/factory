@@ -41,7 +41,7 @@ export function ChatView({ items, header, empty, notice, composer, resolveMentio
       {composer}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-background to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-(--ui-background) to-transparent"
       />
     </div>
   )

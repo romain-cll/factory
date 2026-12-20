@@ -3,6 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (() => {
+        try {
+          const value = localStorage.getItem('factory-theme-preference')
+          document.documentElement.dataset.theme =
+            value === 'system' || value === 'light' || value === 'dark' ? value : 'system'
+        } catch {
+          document.documentElement.dataset.theme = 'system'
+        }
+      })()
+    </script>
     <title>Factory</title>
   </head>
   <body>

@@ -51,7 +51,6 @@ export function CreateChannelDialog({ kind, parentId, onClose, onCreated }: Crea
               autoFocus
               value={name}
               onValueChange={setName}
-              className="border-input focus-visible:ring-ring/40"
             />
             <FieldError>{errorCode ? translateError(errorCode) : ''}</FieldError>
           </Field>

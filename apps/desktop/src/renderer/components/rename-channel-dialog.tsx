@@ -50,7 +50,6 @@ export function RenameChannelDialog({ id, kind, name, onClose }: RenameChannelDi
               autoFocus
               value={value}
               onValueChange={setValue}
-              className="border-input focus-visible:ring-ring/40"
             />
             <FieldError>{errorCode ? translateError(errorCode) : ''}</FieldError>
           </Field>

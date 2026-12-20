@@ -40,10 +40,10 @@ export function ThreadPanel({
       <ChatView
         header={<ChatMessage {...root} resolveMention={resolveMention} />}
         items={items}
-        empty={<p className="text-sm text-muted-foreground">{t('channels.thread.empty')}</p>}
+        empty={<p className="text-sm">{t('channels.thread.empty')}</p>}
         notice={
           writing ? (
-            <p aria-live="polite" className="px-(--inset-md) py-(--inset-sm) text-xs text-faint-foreground">
+            <p aria-live="polite" className="px-(--inset-md) py-(--inset-sm) text-xs">
               {t('channels.thread.writing')}
             </p>
           ) : null

@@ -58,14 +58,14 @@ export default function Logs() {
       key: 'reference',
       header: t('logs.column.reference'),
       cell: (event) => (
-        <span className="font-mono text-xs text-faint-foreground">{reference(event)}</span>
+        <span className="font-mono text-xs">{reference(event)}</span>
       ),
     },
     {
       key: 'data',
       header: t('logs.column.details'),
       cell: (event) => (
-        <span className="block max-w-80 truncate font-mono text-xs text-faint-foreground">
+        <span className="block max-w-80 truncate font-mono text-xs">
           {detail(event)}
         </span>
       ),
@@ -75,8 +75,8 @@ export default function Logs() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-(--inset-lg) px-(--inset-md) pt-(--inset-md)">
       <div className="flex items-center justify-between gap-(--inset-md)">
-        <h1 className="text-base font-semibold text-foreground">{t('logs.title')}</h1>
-        <span className="text-xs text-faint-foreground">
+        <h1 className="text-base font-semibold">{t('logs.title')}</h1>
+        <span className="text-xs">
           {t('logs.count', { value: events?.length ?? 0 })}
         </span>
       </div>

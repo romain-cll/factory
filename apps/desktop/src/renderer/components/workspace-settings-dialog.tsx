@@ -28,10 +28,10 @@ export function WorkspaceSettingsDialog({ open, onOpenChange }: WorkspaceSetting
         <AiProviders />
       </TabsPanel>
       <TabsPanel value="agents">
-        <p className="text-muted-foreground">{t('settings.empty')}</p>
+        <p>{t('settings.empty')}</p>
       </TabsPanel>
       <TabsPanel value="roles">
-        <p className="text-muted-foreground">{t('settings.empty')}</p>
+        <p>{t('settings.empty')}</p>
       </TabsPanel>
     </SettingsDialogShell>
   )

@@ -13,11 +13,11 @@ type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
 
 const base = `flex shrink-0 items-center justify-center gap-1.5 text-sm font-medium`
 
-const variants: Record<ButtonVariant, string> = {
-  default: `bg-button-primary text-primary-foreground shadow-button-primary hover:bg-button-primary-hover data-disabled:opacity-50`,
-  destructive: `bg-destructive text-destructive-foreground hover:bg-destructive/90 data-disabled:opacity-50`,
-  ghost: `text-foreground hover:bg-foreground/10`,
-  outline: `border border-primary bg-transparent text-foreground hover:bg-foreground/10`,
+const dataVariants: Record<ButtonVariant, 'solid' | 'destructive' | 'ghost' | undefined> = {
+  default: 'solid',
+  destructive: 'destructive',
+  ghost: 'ghost',
+  outline: undefined,
 }
 
 const sizes: Record<ButtonSize, string> = {
@@ -28,5 +28,5 @@ const sizes: Record<ButtonSize, string> = {
 }
 
 export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {
-  return <UiButton className={cn(base, variants[variant], sizes[size], className)} {...props} />
+  return <UiButton {...props} data-variant={dataVariants[variant]} className={cn(base, sizes[size], className)} />
 }

@@ -24,7 +24,7 @@ export function WorkspaceSwitcher() {
   })
   const current = workspaces?.find((workspace) => workspace.id === selectedId) ?? workspaces?.[0]
 
-  if (!current) return <div className="h-10 rounded-md bg-muted" />
+  if (!current) return <div className="h-10 rounded-md bg-(--ui-muted)" />
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -33,7 +33,7 @@ export function WorkspaceSwitcher() {
           <AvatarFallback>{initial(current.name)}</AvatarFallback>
         </Avatar>
         <span className="min-w-0 flex-1 truncate font-medium">{current.name}</span>
-        <Icon icon={UnfoldIcon} className="text-faint-foreground" />
+        <Icon icon={UnfoldIcon} />
       </PopoverTrigger>
       <PopoverContent side="bottom" align="start" alignOffset={0} sideOffset={6}>
         <PopoverTitle className="sr-only">{t('app.workspaces')}</PopoverTitle>

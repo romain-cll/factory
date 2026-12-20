@@ -33,7 +33,7 @@ export function TokenInputEditor({ className, ...props }: ClassNameProp<Componen
   return (
     <UiTokenInputEditor
       className={cn(
-        `max-h-40 min-h-(--control-h-xl) w-full overflow-y-auto text-sm break-words whitespace-pre-wrap text-foreground outline-none data-empty:before:text-faint-foreground data-empty:before:content-[attr(aria-placeholder)]`,
+        `max-h-40 min-h-(--control-h-xl) w-full overflow-y-auto text-sm break-words whitespace-pre-wrap data-empty:before:content-[attr(aria-placeholder)]`,
         className,
       )}
       {...props}
@@ -42,5 +42,5 @@ export function TokenInputEditor({ className, ...props }: ClassNameProp<Componen
 }
 
 export function TokenInputToken({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTokenInputToken>>) {
-  return <UiTokenInputToken className={cn(`rounded-sm bg-foreground/10 px-(--inset-sm) font-medium`, className)} {...props} />
+  return <UiTokenInputToken className={cn(`rounded-sm px-(--inset-sm) font-medium`, className)} {...props} />
 }

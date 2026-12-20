@@ -62,24 +62,24 @@ export function QuestionCard({
   return (
     <form
       onSubmit={submit}
-      className="mx-(--inset-md) flex flex-col gap-2 rounded-md border border-border bg-muted p-(--inset-md)"
+      className="mx-(--inset-md) flex flex-col gap-2 rounded-md border bg-(--ui-muted) p-(--inset-md)"
     >
-      <span className="text-2xs font-medium tracking-wide text-faint-foreground uppercase">
+      <span className="text-2xs font-medium tracking-wide uppercase">
         {t('session.question.title')}
       </span>
       {question ? (
-        <p className="text-sm break-words whitespace-pre-wrap text-foreground">{question}</p>
+        <p className="text-sm break-words whitespace-pre-wrap">{question}</p>
       ) : (
-        <pre className="max-h-24 overflow-auto text-2xs break-words whitespace-pre-wrap text-foreground">
+        <pre className="max-h-24 overflow-auto text-2xs break-words whitespace-pre-wrap">
           {JSON.stringify(details, null, 2)}
         </pre>
       )}
       {answer ? (
-        <div className="flex flex-col gap-1 border-t border-border pt-(--inset-sm)">
-          <span className="text-2xs font-medium tracking-wide text-faint-foreground uppercase">
+        <div className="flex flex-col gap-1 border-t pt-(--inset-sm)">
+          <span className="text-2xs font-medium tracking-wide uppercase">
             {t('session.question.answered')}
           </span>
-          <p className="text-sm break-words whitespace-pre-wrap text-foreground">{answer.text}</p>
+          <p className="text-sm break-words whitespace-pre-wrap">{answer.text}</p>
         </div>
       ) : (
         open && (

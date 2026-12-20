@@ -22,7 +22,7 @@ export function UserMenu() {
     gcTime: 0,
   })
 
-  if (!account) return <div className="h-10 rounded-md bg-muted" />
+  if (!account) return <div className="h-10 rounded-md bg-(--ui-muted)" />
 
   return (
     <>
@@ -32,7 +32,7 @@ export function UserMenu() {
             <AvatarFallback>{account.unique_username.trim().charAt(0)}</AvatarFallback>
           </Avatar>
           <span className="min-w-0 flex-1 truncate font-medium">@{account.unique_username}</span>
-          <Icon icon={ChevronDownIcon} className="text-faint-foreground" />
+          <Icon icon={ChevronDownIcon} />
         </PopoverTrigger>
         <PopoverContent side="top" align="start" alignOffset={0} sideOffset={6}>
           <PopoverTitle className="sr-only">{t('app.account')}</PopoverTitle>

@@ -14,7 +14,7 @@ type LabelVariant = 'item' | 'section'
 type LabelSize = 'sm' | 'md'
 type GroupVariant = 'indent' | 'flat'
 
-const labelBase = `flex min-w-0 items-center select-none group-focus-visible/tree-item:ring-2 group-focus-visible/tree-item:ring-ring/40`
+const labelBase = `flex min-w-0 items-center select-none`
 
 const labelSizes: Record<LabelSize, string> = {
   sm: `h-(--button-h-sm) rounded-xs px-2`,
@@ -22,8 +22,8 @@ const labelSizes: Record<LabelSize, string> = {
 }
 
 const labelVariants: Record<LabelVariant, string> = {
-  item: `gap-1 text-sm text-foreground hover:bg-foreground/10 data-[current]:bg-foreground/20 data-[current]:font-medium data-[current]:hover:bg-foreground/30`,
-  section: `group/section gap-1 text-xs leading-4 text-muted-foreground hover:bg-foreground/10 hover:text-foreground`,
+  item: `gap-1 text-sm data-[current]:font-medium`,
+  section: `group/section gap-1 text-xs leading-4`,
 }
 
 const groupVariants: Record<GroupVariant, string> = {
@@ -32,13 +32,13 @@ const groupVariants: Record<GroupVariant, string> = {
 }
 
 export function Tree({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTree>>) {
-  return <UiTree className={cn(`flex flex-col outline-none`, className)} {...props} />
+  return <UiTree className={cn(`flex flex-col`, className)} {...props} />
 }
 
 export function TreeItem({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTreeItem>>) {
   return (
     <UiTreeItem
-      className={cn(`group/tree-item flex flex-col gap-0.5 outline-none`, className)}
+      className={cn(`group/tree-item flex flex-col gap-0.5`, className)}
       {...props}
     />
   )

@@ -29,27 +29,27 @@ export default function Agents() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-(--inset-lg) px-(--inset-md) pt-(--inset-md)">
       <div className="flex items-center justify-between gap-(--inset-md)">
-        <h1 className="text-base font-semibold text-foreground">{t('agents.title')}</h1>
+        <h1 className="text-base font-semibold">{t('agents.title')}</h1>
         <Button size="md" onClick={() => setEditing('new')}>
           <Icon icon={AddIcon} />
           {t('agents.create')}
         </Button>
       </div>
       {!agents || agents.length === 0 ? (
-        <p className="text-sm text-faint-foreground">{t('agents.empty')}</p>
+        <p className="text-sm">{t('agents.empty')}</p>
       ) : (
         <ul className="flex min-h-0 flex-1 flex-col gap-(--inset-sm) overflow-y-auto">
           {agents.map((agent) => (
             <li
               key={agent.id}
-              className="flex flex-col gap-(--inset-sm) rounded-md border border-border p-(--inset-md)"
+              className="flex flex-col gap-(--inset-sm) rounded-md border p-(--inset-md)"
             >
               <div className="flex items-center gap-(--inset-sm)">
-                <Icon icon={AgentsIcon} className="text-faint-foreground" />
-                <span className="truncate text-sm font-medium text-foreground">{agent.name}</span>
+                <Icon icon={AgentsIcon} />
+                <span className="truncate text-sm font-medium">{agent.name}</span>
                 <time
                   dateTime={agent.created_at}
-                  className="ml-auto shrink-0 text-xs text-faint-foreground"
+                  className="ml-auto shrink-0 text-xs"
                 >
                   {createdAt(agent.created_at)}
                 </time>
@@ -71,18 +71,18 @@ export default function Agents() {
                 </Button>
               </div>
               {agent.mission === '' ? null : (
-                <p className="text-sm break-words whitespace-pre-wrap text-muted-foreground">
+                <p className="text-sm break-words whitespace-pre-wrap">
                   {agent.mission}
                 </p>
               )}
-              <dl className="flex flex-wrap gap-(--inset-md) text-xs text-faint-foreground">
+              <dl className="flex flex-wrap gap-(--inset-md) text-xs">
                 <div className="flex gap-1">
                   <dt>{t('agents.model')}</dt>
-                  <dd className="text-foreground">{agent.model ?? t('agents.model.auto')}</dd>
+                  <dd>{agent.model ?? t('agents.model.auto')}</dd>
                 </div>
                 <div className="flex gap-1">
                   <dt>{t('agents.fallback')}</dt>
-                  <dd className="text-foreground">{agent.fallback_model ?? t('agents.model.auto')}</dd>
+                  <dd>{agent.fallback_model ?? t('agents.model.auto')}</dd>
                 </div>
               </dl>
             </li>

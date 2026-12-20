@@ -27,7 +27,7 @@ export function ThreadHeader({ sessions, activeSessionId, onOpenSession, onClose
   return (
     <div className="flex shrink-0 flex-col gap-(--inset-sm) px-(--inset-md) py-(--inset-sm)">
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-medium text-foreground">
+        <span className="truncate text-sm font-medium">
           {t('channels.thread.title')}
         </span>
         <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label={t('channels.thread.close')}>
@@ -42,8 +42,8 @@ export function ThreadHeader({ sessions, activeSessionId, onOpenSession, onClose
                 variant="ghost"
                 size="sm"
                 className={cn(
-                  `max-w-full rounded-md border border-border text-xs text-muted-foreground`,
-                  session.id === activeSessionId && 'bg-foreground/10 text-foreground',
+                  `max-w-full rounded-md border text-xs`,
+                  session.id === activeSessionId && 'bg-(--ui-muted)',
                 )}
                 onClick={() => onOpenSession(session.id)}
                 aria-label={t('session.open', { agent: session.agent })}

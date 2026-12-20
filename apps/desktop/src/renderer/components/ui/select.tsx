@@ -27,13 +27,13 @@ export function SelectTrigger({ className, children, ...props }: SelectTriggerPr
   return (
     <UiSelectTrigger
       className={cn(
-        `flex h-(--button-h-md) w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background px-3 text-left text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/40 data-placeholder:text-faint-foreground`,
+        `flex h-(--button-h-md) w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-3 text-left text-sm`,
         className,
       )}
       {...props}
     >
       {children}
-      <Icon icon={ChevronDownIcon} className="text-faint-foreground" />
+      <Icon icon={ChevronDownIcon} />
     </UiSelectTrigger>
   )
 }
@@ -46,7 +46,7 @@ export function SelectContent({ className, ...props }: ClassNameProp<ComponentPr
   return (
     <UiSelectContent
       className={cn(
-        `min-w-(--anchor-width) rounded-lg border border-border bg-popover p-(--inset-sm) text-popover-foreground shadow-lg outline-none`,
+        `min-w-(--anchor-width) rounded-lg border p-(--inset-sm)`,
         className,
       )}
       {...props}
@@ -58,7 +58,7 @@ export function SelectItem({ className, ...props }: ClassNameProp<ComponentProps
   return (
     <UiSelectItem
       className={cn(
-        `flex h-(--button-h-md) cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-popover-foreground outline-none data-highlighted:bg-foreground/10 data-disabled:cursor-default data-disabled:opacity-50`,
+        `flex h-(--button-h-md) cursor-pointer items-center gap-2 rounded-md px-3 text-sm data-disabled:cursor-default data-disabled:opacity-50`,
         className,
       )}
       {...props}
@@ -72,7 +72,7 @@ export function SelectItemIndicator({
   ...props
 }: ClassNameProp<ComponentProps<typeof UiSelectItemIndicator>>) {
   return (
-    <UiSelectItemIndicator className={cn(`ml-auto shrink-0 text-foreground`, className)} {...props}>
+    <UiSelectItemIndicator className={cn(`ml-auto shrink-0`, className)} {...props}>
       {children ?? <Icon icon={CheckIcon} />}
     </UiSelectItemIndicator>
   )

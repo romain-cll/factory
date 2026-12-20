@@ -47,23 +47,23 @@ function CallRow({ call, result }: { call: Call; result?: Result }) {
   const { t } = useTranslation()
 
   return (
-    <li className="rounded-md border border-border p-(--inset-sm)">
+    <li className="rounded-md border p-(--inset-sm)">
       <div className="flex items-center gap-2">
-        <span className="min-w-0 truncate text-2xs font-medium text-foreground">{call.name}</span>
+        <span className="min-w-0 truncate text-2xs font-medium">{call.name}</span>
         <span
           className={cn(
             `ml-auto shrink-0 text-2xs`,
-            result ? (result.is_error ? `text-destructive` : `text-faint-foreground`) : `text-faint-foreground`,
+            result?.is_error ? 'text-(--ui-destructive)' : 'text-(--ui-muted-foreground)',
           )}
         >
           {result ? (result.is_error ? t('session.tools.failed') : t('session.tools.done')) : t('session.tools.running')}
         </span>
       </div>
-      <pre className="mt-1 max-h-24 overflow-auto text-2xs break-words whitespace-pre-wrap text-faint-foreground">
+      <pre className="mt-1 max-h-24 overflow-auto text-2xs break-words whitespace-pre-wrap">
         {JSON.stringify(call.args, null, 2)}
       </pre>
       {result && (
-        <pre className="mt-1 max-h-48 overflow-auto text-2xs break-words whitespace-pre-wrap text-foreground">
+        <pre className="mt-1 max-h-48 overflow-auto text-2xs break-words whitespace-pre-wrap">
           {result.content}
         </pre>
       )}

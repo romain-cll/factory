@@ -36,17 +36,17 @@ export function SettingsDialogShell({ open, onOpenChange, title, categories, chi
           onValueChange={(next) => next && setValue(next)}
           className="flex min-h-0 flex-1"
         >
-          <TabsList aria-label={t('settings.categories')} className="w-52 shrink-0 border-r border-border p-(--inset-md)">
+          <TabsList aria-label={t('settings.categories')} className="w-52 shrink-0 border-r p-(--inset-md)">
             {categories.map((category) => (
               <TabsTab key={category.value} value={category.value}>
-                <Icon icon={category.icon} className="text-faint-foreground" />
+                <Icon icon={category.icon} />
                 {category.label}
               </TabsTab>
             ))}
           </TabsList>
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between gap-(--inset-md) p-(--inset-md)">
-              <p className="min-w-0 truncate text-base font-semibold text-foreground">{current.label}</p>
+              <p className="min-w-0 truncate text-base font-semibold">{current.label}</p>
               <DialogClose aria-label={t('common.close')}>
                 <Icon icon={CloseIcon} />
               </DialogClose>

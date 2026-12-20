@@ -9,8 +9,8 @@ import { cn } from '@/lib/utils'
 
 type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 
-export function Tabs({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTabs>>) {
-  return <UiTabs className={cn(`outline-none`, className)} {...props} />
+export function Tabs(props: ClassNameProp<ComponentProps<typeof UiTabs>>) {
+  return <UiTabs {...props} />
 }
 
 export function TabsList({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTabsList>>) {
@@ -26,7 +26,7 @@ export function TabsTab({ className, ...props }: ClassNameProp<ComponentProps<ty
   return (
     <UiTabsTab
       className={cn(
-        `flex h-(--control-h-md) items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/40 data-selected:bg-foreground/10 data-selected:font-medium data-selected:text-foreground`,
+        `flex h-(--control-h-md) items-center gap-2 rounded-md px-2 text-left text-sm data-selected:font-medium`,
         className,
       )}
       {...props}
@@ -35,5 +35,5 @@ export function TabsTab({ className, ...props }: ClassNameProp<ComponentProps<ty
 }
 
 export function TabsPanel({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTabsPanel>>) {
-  return <UiTabsPanel className={cn(`flex flex-col gap-4 outline-none`, className)} {...props} />
+  return <UiTabsPanel className={cn(`flex flex-col gap-4`, className)} {...props} />
 }

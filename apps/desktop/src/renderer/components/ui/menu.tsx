@@ -15,18 +15,15 @@ export function Menu(props: ComponentProps<typeof UiMenu>) {
   return <UiMenu {...props} />
 }
 
-export function MenuContextTrigger({
-  className,
-  ...props
-}: ClassNameProp<ComponentProps<typeof UiMenuContextTrigger>>) {
-  return <UiMenuContextTrigger className={cn(`outline-none`, className)} {...props} />
+export function MenuContextTrigger(props: ClassNameProp<ComponentProps<typeof UiMenuContextTrigger>>) {
+  return <UiMenuContextTrigger {...props} />
 }
 
 export function MenuContent({ className, ...props }: ClassNameProp<ComponentProps<typeof UiMenuContent>>) {
   return (
     <UiMenuContent
       className={cn(
-        `min-w-56 rounded-lg border border-border bg-popover p-(--inset-sm) text-popover-foreground shadow-lg outline-none`,
+        `min-w-56 rounded-lg border p-(--inset-sm)`,
         className,
       )}
       {...props}
@@ -41,7 +38,7 @@ export function MenuItem({
   return (
     <UiMenuItem
       className={cn(
-        `flex h-(--button-h-md) cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-popover-foreground outline-none data-destructive:text-destructive data-highlighted:bg-foreground/10 data-destructive:data-highlighted:bg-destructive/10`,
+        `flex h-(--button-h-md) cursor-pointer items-center gap-2 rounded-md px-3 text-sm`,
         className,
       )}
       {...props}
@@ -54,5 +51,5 @@ export function MenuItemIcon({ className, ...props }: ClassNameProp<ComponentPro
 }
 
 export function MenuSeparator({ className, ...props }: ClassNameProp<ComponentProps<typeof UiMenuSeparator>>) {
-  return <UiMenuSeparator className={cn(`my-(--inset-sm) h-px bg-border`, className)} {...props} />
+  return <UiMenuSeparator className={cn(`my-(--inset-sm) h-px`, className)} {...props} />
 }

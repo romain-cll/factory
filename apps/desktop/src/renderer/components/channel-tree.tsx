@@ -104,7 +104,7 @@ export function ChannelTree() {
             onContextMenuCapture={onContextMenu}
           >
             {rows.length === 0 ? (
-              <p className="flex h-(--control-h-sm) items-center text-sm text-faint-foreground">
+              <p className="flex h-(--control-h-sm) items-center text-sm">
                 {t('app.channels.empty')}
               </p>
             ) : (
