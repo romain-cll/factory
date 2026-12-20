@@ -15,7 +15,7 @@ export function Tree({ className, ...props }: ClassNameProp<ComponentProps<typeo
 }
 
 export function TreeItem({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTreeItem>>) {
-  return <UiTreeItem className={cn(`group/tree-item flex flex-col gap-0.5`, className)} {...props} />
+  return <UiTreeItem className={cn(`group/tree-item flex flex-col`, className)} {...props} />
 }
 
 export function TreeItemLabel({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTreeItemLabel>>) {
@@ -33,7 +33,7 @@ export function TreeGroup({ className, ...props }: ClassNameProp<ComponentProps<
   return (
     <UiTreeGroup
       className={cn(
-        `flex h-(--tree-group-height) flex-col gap-0.5 overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none`,
+        `flex h-(--tree-group-height) flex-col overflow-hidden transition-[height] duration-200 ease-out motion-reduce:transition-none`,
         `[&:is([data-starting-style],[data-ending-style])]:h-0`,
         className,
       )}

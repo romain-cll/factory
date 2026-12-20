@@ -12,7 +12,7 @@ import { useSession } from '@/lib/session'
 
 type Channel = Awaited<ReturnType<typeof api.listChannels>>[number]
 
-type Row = { value: string; label: string; kind: 'category' | 'channel'; children: Row[] }
+type Row = { value: string; label: string; kind: 'category' | 'channel'; children?: Row[] }
 type Node = { id: string; kind: 'category' | 'channel'; parentId: string | null; label: string }
 
 function buildTree(channels: Channel[]) {
@@ -25,7 +25,6 @@ function buildTree(channels: Channel[]) {
         value: channel.id,
         label: channel.name ?? '',
         kind: 'channel',
-        children: [],
       }))
   const orphans = channels
     .filter((channel) => channel.kind === 'channel' && !categoryIds.has(channel.parent_id ?? ''))
@@ -33,7 +32,6 @@ function buildTree(channels: Channel[]) {
       value: channel.id,
       label: channel.name ?? '',
       kind: 'channel',
-      children: [],
     }))
   const groups = categories.map<Row>((category) => ({
     value: category.id,
@@ -109,7 +107,6 @@ export function ChannelTree() {
             ) : (
               <SidebarTree
                 aria-label={t('app.nav.channels')}
-                className="gap-(--inset-xl)"
                 items={rows}
                 mode="none"
                 current={params.channelId}
@@ -126,7 +123,7 @@ export function ChannelTree() {
                       label={row.label}
                       onAddChannel={() => setCreate({ kind: 'channel', parentId: row.value })}
                     >
-                      {row.children.map((child) => (
+                      {row.children?.map((child) => (
                         <SidebarChannel key={child.value} value={child.value} label={child.label} />
                       ))}
                     </SidebarCategory>

@@ -23,7 +23,7 @@ export function SidebarNav({ className }: { className?: string }) {
 
   return (
     <div className={cn(`shrink-0 px-(--inset-md) py-(--inset-md)`, className)}>
-      <SidebarTree aria-label={t('app.nav.standard')} className="gap-0.5" mode="none" current={pathname}>
+      <SidebarTree aria-label={t('app.nav.standard')} mode="none" current={pathname}>
         <NavRow to="/logs" icon={<Icon icon={LogsIcon} size="xs" />}>
           {t('app.nav.logs')}
         </NavRow>

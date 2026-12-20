@@ -17,11 +17,16 @@ const labelVariants: Record<LabelVariant, string> = {
 }
 
 export function SidebarTree({ className, ...props }: ClassNameProp<ComponentProps<typeof Tree>>) {
-  return <Tree className={cn(`w-full max-w-none`, className)} {...props} />
+  return <Tree className={cn(`w-full max-w-none gap-0`, className)} {...props} />
 }
 
 export function SidebarTreeItem({ className, ...props }: ClassNameProp<ComponentProps<typeof TreeItem>>) {
-  return <TreeItem className={cn(`group/row`, className)} {...props} />
+  return (
+    <TreeItem
+      className={cn(`group/row gap-0 [&[data-branch]:not(:first-child)]:mt-(--inset-xl)`, className)}
+      {...props}
+    />
+  )
 }
 
 export function SidebarTreeItemLabel({
@@ -53,5 +58,5 @@ export function SidebarTreeItemIndicator({
 }
 
 export function SidebarTreeGroup({ className, ...props }: ClassNameProp<ComponentProps<typeof TreeGroup>>) {
-  return <TreeGroup className={className} {...props} />
+  return <TreeGroup className={cn(`mt-0 gap-0`, className)} {...props} />
 }

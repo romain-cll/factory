@@ -90,7 +90,9 @@ keeps a predictable row height.
 Sidebar tree wrappers in `components/sidebar/tree.tsx` own the row presentation. Navigation,
 category and channel labels share `h-(--control-h-sm)` (28 px), `rounded-sm` and 8 px horizontal
 padding. Categories use medium foreground text; channels use secondary text with foreground
-hover and current states. `ui/tree` keeps only the structure and group animation.
+hover and current states. Rows have no gap; a 16 px margin separates branch groups only.
+Channel rows omit `children`, so only categories are branches and receive that margin.
+`ui/tree` keeps only the structure and group animation, without a default gap.
 
 Enforced by ESLint `local/design-tokens`: a file that authors control geometry
 (`src/renderer/components/ui/`) may write numeric padding, because its size matrices are
