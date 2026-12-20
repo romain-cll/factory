@@ -96,9 +96,11 @@ fluid sizes (`full`, `auto`, `screen`) and arbitrary `(...)` or `[...]` values a
 
 ## Color tokens
 
-Colors are reset to the ui-sdk default. `src/renderer/index.css` imports
-`@ui-sdk/core/layer.css`, then Tailwind, then `@ui-sdk/core/web.css` in the `components`
-layer. No custom `--color-*` mapping or standalone color palette remains in the app.
+Colors override the ui-sdk defaults with a Linear-inspired palette.
+`src/renderer/index.css` imports `@ui-sdk/core/layer.css`, then Tailwind, then
+`@ui-sdk/core/web.css` in the `components` layer. The default declarations stay in `web.css`
+and are not duplicated: `index.css` contains only the overrides and the app foundations.
+No custom `--color-*` mapping is used.
 
 The renderer stores the theme preference (`system`, `light` or `dark`) in localStorage under
 `factory-theme-preference`. `index.html` applies it before the bundle to avoid a flash, and
@@ -111,6 +113,7 @@ system color scheme:
 | Token | Used by |
 | --- | --- |
 | `--ui-background` / `--ui-foreground` | page, field and popup surfaces, and their text |
+| `--ui-sidebar-background` / `--ui-sidebar-foreground` | sidebar surface and text |
 | `--ui-muted` / `--ui-muted-foreground` | hover and selected fills, hints and secondary text |
 | `--ui-border` | dividers, popup edges and the base border color |
 | `--ui-input` | borders of inputs, selects, checkboxes and buttons |
@@ -123,10 +126,12 @@ Iterate the theme by overriding only these `--ui-*` color tokens on `:root` in
 `index.css`. The same block keeps the app's non-color foundations: `--ui-spacing`,
 `--ui-radius`, `--ui-font-size`, `--ui-line-height`, `--ui-font-sans` and `--ui-font-mono`.
 The body uses `--ui-background` and `--ui-foreground`; the base layer maps border color to
-`--ui-border`. Ui-sdk parts take their default colors, focus and shadows from `web.css`.
-The only compatibility overrides are for the app's ghost buttons and rounded tabs; they
-reuse `--ui-muted` and transparent borders instead of introducing new colors.
+`--ui-border`. On `[data-slot='sidebar']`, those two tokens are mapped to the sidebar tokens,
+so children and derived hover states use the sidebar surface while portalled popovers keep
+the page surface. Ui-sdk parts consume the same tokens for colors, focus and shadows.
+Compatibility overrides are limited to the sidebar mapping, ghost buttons and rounded tabs;
+they reuse theme tokens and transparent borders instead of introducing new colors.
 
-Custom elements outside the ui-sdk catalog reference the same default tokens directly,
+Custom elements outside the ui-sdk catalog reference the same theme tokens directly,
 for example `bg-(--ui-muted)`, `bg-(--ui-primary)` or `shadow-(--ui-shadow)`. They do not
 introduce another color scale.

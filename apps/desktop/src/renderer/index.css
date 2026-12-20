@@ -21,6 +21,24 @@
 :root {
   color-scheme: light dark;
 
+  --ui-background: light-dark(#ffffff, #08090a);
+  --ui-foreground: light-dark(#1c1c21, #f4f4f6);
+  --ui-muted: light-dark(#f1f1f4, #1b1c20);
+  --ui-muted-foreground: light-dark(#686870, #a2a3ab);
+  --ui-border: light-dark(#e4e4e9, #26282e);
+  --ui-input: light-dark(#85858e, #767983);
+  --ui-primary: light-dark(#3f4db8, #5e6ad2);
+  --ui-primary-foreground: #ffffff;
+  --ui-destructive: light-dark(#b42318, #ff6369);
+  --ui-ring: var(--ui-primary);
+  --ui-ring-border: var(--ui-primary);
+  --ui-overlay: light-dark(oklch(0 0 0 / 0.32), oklch(0 0 0 / 0.72));
+  --ui-shadow:
+    0 1px 2px light-dark(oklch(0 0 0 / 0.08), oklch(0 0 0 / 0.5)),
+    0 8px 24px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.7));
+  --ui-sidebar-background: light-dark(#f7f7f9, #101114);
+  --ui-sidebar-foreground: light-dark(#24242a, #e8e9ed);
+
   --ui-spacing: 0.25rem;
   --ui-radius: 0.625rem;
   --ui-font-size: 0.875rem;
@@ -57,6 +75,13 @@
 }
 
 @layer components {
+  [data-slot='sidebar'] {
+    --ui-background: var(--ui-sidebar-background);
+    --ui-foreground: var(--ui-sidebar-foreground);
+    background: var(--ui-sidebar-background);
+    color: var(--ui-sidebar-foreground);
+  }
+
   [data-slot='button'][data-variant='ghost'] {
     border-color: transparent;
     background: transparent;
