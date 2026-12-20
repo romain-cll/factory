@@ -10,18 +10,16 @@
   --font-heading: 'Inter Variable', sans-serif;
 
   --radius-xs: 0.375rem;
-  --radius-sm: 0.5rem;
-  --radius-md: 0.625rem;
-  --radius-lg: 0.875rem;
-  --radius-xl: 1.125rem;
-
-  --text-2xs: 0.6875rem;
+  --radius-sm: calc(var(--ui-radius) - 0.125rem);
+  --radius-md: calc(var(--ui-radius));
+  --radius-lg: calc(var(--ui-radius) + 0.25rem);
+  --radius-xl: calc(var(--ui-radius) + 0.5rem);
 }
 
 :root {
   color-scheme: light dark;
 
-  --ui-background: light-dark(#ffffff, #08090a);
+  --ui-background: light-dark(#ffffff, #101114);
   --ui-foreground: light-dark(#1c1c21, #f4f4f6);
   --ui-muted: light-dark(#f1f1f4, #1b1c20);
   --ui-muted-foreground: light-dark(#686870, #a2a3ab);
@@ -36,12 +34,13 @@
   --ui-shadow:
     0 1px 2px light-dark(oklch(0 0 0 / 0.08), oklch(0 0 0 / 0.5)),
     0 8px 24px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.7));
-  --ui-sidebar-background: light-dark(#f7f7f9, #101114);
+  --ui-sidebar-background: light-dark(#f7f7f9, #08090a);
   --ui-sidebar-foreground: light-dark(#24242a, #e8e9ed);
 
   --ui-spacing: 0.25rem;
   --ui-radius: 0.625rem;
   --ui-font-size: 0.875rem;
+  --font-size: calc(var(--ui-font-size) - 0.1875rem);
   --ui-line-height: 1.25rem;
   --ui-font-sans: 'Public Sans Variable', sans-serif;
   --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;

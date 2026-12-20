@@ -80,7 +80,7 @@ export function SessionPanel({
                   key={entry.id}
                   className="mx-(--inset-md) rounded-md border bg-(--ui-muted) p-(--inset-md)"
                 >
-                  <p className="text-2xs font-medium tracking-wide uppercase">
+                  <p className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
                     {t('session.input')}
                   </p>
                   <p className="text-sm break-words whitespace-pre-wrap">

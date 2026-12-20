@@ -12,7 +12,7 @@ export function Avatar({ className, ...props }: ClassNameProp<ComponentProps<typ
   return (
     <UiAvatar
       className={cn(
-        `flex size-(--control-h-xs) shrink-0 items-center justify-center overflow-hidden rounded-full text-2xs font-medium`,
+        `flex size-(--control-h-xs) shrink-0 items-center justify-center overflow-hidden rounded-full text-[length:var(--font-size)] font-medium`,
         className,
       )}
       {...props}

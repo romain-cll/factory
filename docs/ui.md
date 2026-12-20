@@ -60,10 +60,10 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 | Token | Value | Used by |
 | --- | --- | --- |
 | `rounded-xs` | 6 px | `sm` text and icon buttons, `sm` tree rows |
-| `rounded-sm` | 8 px | `sm` inputs, inline tokens |
-| `rounded-md` | 10 px | `md` controls and compact surfaces: buttons, inputs, tabs, tree rows, cards, popover triggers, OTP slots |
-| `rounded-lg` | 14 px | popover, menu and select panels |
-| `rounded-xl` | 18 px | dialogs, the composer card |
+| `rounded-sm` | `calc(var(--ui-radius) - 2 px)` = 8 px | `sm` inputs, inline tokens |
+| `rounded-md` | `calc(var(--ui-radius))` = 10 px | `md` controls and compact surfaces: buttons, inputs, tabs, tree rows, cards, popover triggers, OTP slots |
+| `rounded-lg` | `calc(var(--ui-radius) + 4 px)` = 14 px | popover, menu and select panels |
+| `rounded-xl` | `calc(var(--ui-radius) + 8 px)` = 18 px | dialogs, the composer card |
 | `h-(--button-h-sm)` | 26 px | `sm` text and icon buttons, `sm` tree rows |
 | `h-(--button-h-md)` | 34 px | `md` text and icon buttons, `md` tree rows, menu and popover items |
 | `h-(--control-h-xs)` | 24 px | avatars |
@@ -71,7 +71,7 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 | `h-(--control-h-md)` | 32 px | inputs, tabs |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
 | `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
-| `text-2xs` | 11 px | avatar initials |
+| `--font-size` | `calc(var(--ui-font-size) - 3 px)` = 11 px | avatar initials, small labels and tool details |
 
 Radius follows the control height, never its role: a control and the surface that
 contains it never disagree. A control nested in a padded surface takes the radius that

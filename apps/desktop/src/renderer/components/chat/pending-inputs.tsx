@@ -18,7 +18,7 @@ export function PendingInputs({ entries }: Props) {
       aria-label={t('session.queue.title')}
       className="mx-(--inset-md) mb-(--inset-sm) flex flex-col gap-1 rounded-md border p-(--inset-sm)"
     >
-      <span className="text-2xs font-medium tracking-wide uppercase">
+      <span className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
         {t('session.queue.title')}
       </span>
       <ul className="flex flex-col gap-1">

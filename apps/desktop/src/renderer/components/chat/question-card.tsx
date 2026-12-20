@@ -64,19 +64,19 @@ export function QuestionCard({
       onSubmit={submit}
       className="mx-(--inset-md) flex flex-col gap-2 rounded-md border bg-(--ui-muted) p-(--inset-md)"
     >
-      <span className="text-2xs font-medium tracking-wide uppercase">
+      <span className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
         {t('session.question.title')}
       </span>
       {question ? (
         <p className="text-sm break-words whitespace-pre-wrap">{question}</p>
       ) : (
-        <pre className="max-h-24 overflow-auto text-2xs break-words whitespace-pre-wrap">
+        <pre className="max-h-24 overflow-auto text-[length:var(--font-size)] break-words whitespace-pre-wrap">
           {JSON.stringify(details, null, 2)}
         </pre>
       )}
       {answer ? (
         <div className="flex flex-col gap-1 border-t pt-(--inset-sm)">
-          <span className="text-2xs font-medium tracking-wide uppercase">
+          <span className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
             {t('session.question.answered')}
           </span>
           <p className="text-sm break-words whitespace-pre-wrap">{answer.text}</p>
