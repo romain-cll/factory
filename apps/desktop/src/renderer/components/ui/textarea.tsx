@@ -14,5 +14,5 @@ type TextareaProps = ClassNameProp<ComponentProps<typeof UiTextarea>> & {
 }
 
 export function Textarea({ className, variant = 'bare', ...props }: TextareaProps) {
-  return <UiTextarea className={cn(variants[variant], className)} {...props} />
+  return <UiTextarea {...props} data-variant={variant} className={cn(variants[variant], className)} />
 }

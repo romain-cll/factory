@@ -19,23 +19,27 @@
 :root {
   color-scheme: light dark;
 
-  --ui-background: light-dark(#ffffff, #101114);
-  --ui-foreground: light-dark(#1c1c21, #f4f4f6);
-  --ui-muted: light-dark(#f1f1f4, #1b1c20);
-  --ui-muted-foreground: light-dark(#686870, #a2a3ab);
-  --ui-border: light-dark(#e4e4e9, #26282e);
-  --ui-input: light-dark(#85858e, #767983);
-  --ui-primary: light-dark(#3f4db8, #5e6ad2);
-  --ui-primary-foreground: #ffffff;
+  --ui-background: light-dark(#ffffff, #151516);
+  --ui-foreground: light-dark(#131317, #f7f8f8);
+  --ui-muted: light-dark(#f1f1f4, #222222);
+  --ui-muted-foreground: light-dark(#656568, #acacac);
+  --ui-border: light-dark(#e4e4e9, #2c2c2c);
+  --ui-input: light-dark(#85858e, #2c2c2c);
+  --ui-primary: light-dark(#131317, #f7f8f8);
+  --ui-primary-foreground: light-dark(#f7f8f8, #131317);
   --ui-destructive: light-dark(#b42318, #ff6369);
+  --ui-control-background: light-dark(#ffffff, #222222);
+  --ui-control-background-active: light-dark(#f1f1f4, #3c3c3a);
+  --ui-control-foreground: light-dark(#131317, #acacac);
+  --ui-control-border-active: light-dark(#131317, #5f5f5f);
   --ui-ring: var(--ui-primary);
-  --ui-ring-border: var(--ui-primary);
+  --ui-ring-border: var(--ui-control-border-active);
   --ui-overlay: light-dark(oklch(0 0 0 / 0.32), oklch(0 0 0 / 0.72));
   --ui-shadow:
     0 1px 2px light-dark(oklch(0 0 0 / 0.08), oklch(0 0 0 / 0.5)),
     0 8px 24px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.7));
   --ui-sidebar-background: light-dark(#f7f7f9, #08090a);
-  --ui-sidebar-foreground: light-dark(#24242a, #e8e9ed);
+  --ui-sidebar-foreground: light-dark(#131317, #acacac);
 
   --ui-spacing: 0.25rem;
   --ui-radius: 0.625rem;
@@ -81,20 +85,81 @@
     color: var(--ui-sidebar-foreground);
   }
 
+  :is(
+    [data-slot='button']:not([data-variant]),
+    [data-slot='input'][data-variant='default'],
+    [data-slot='input-group'],
+    [data-slot='select-trigger'],
+    [data-slot='textarea'][data-variant='default']
+  ) {
+    border-color: var(--ui-input);
+    background: var(--ui-control-background);
+  }
+
+  [data-slot='select-content'] {
+    border-color: var(--ui-border);
+    background: var(--ui-control-background);
+    color: var(--ui-control-foreground);
+  }
+
+  :is([data-slot='button']:not([data-variant]), [data-slot='select-content']) {
+    color: var(--ui-control-foreground);
+  }
+
+  :is(
+    [data-slot='input'][data-variant='default'],
+    [data-slot='select-trigger'],
+    [data-slot='textarea'][data-variant='default'],
+    [data-slot='input-group'] [data-slot='input']
+  ) {
+    color: var(--ui-primary);
+  }
+
+  [data-slot='input-group'] {
+    color: var(--ui-muted-foreground);
+  }
+
+  :is([data-slot='field-label'], [data-slot='select-label']) {
+    color: var(--ui-control-foreground);
+  }
+
+  :is(
+    [data-slot='button']:not([data-variant]),
+    [data-slot='input'][data-variant='default'],
+    [data-slot='input-group'],
+    [data-slot='select-trigger'],
+    [data-slot='textarea'][data-variant='default']
+  ):is(:hover, :focus-visible, :focus-within, [data-open], [data-pressed]):not([data-disabled]):not(:has([data-disabled])) {
+    border-color: var(--ui-control-border-active);
+    background: var(--ui-control-background-active);
+    color: var(--ui-primary);
+  }
+
+  [data-slot='select-content'] [data-slot='select-item'][data-highlighted] {
+    background: var(--ui-control-background-active);
+    color: var(--ui-primary);
+  }
+
   [data-slot='button'][data-variant='ghost'] {
     border-color: transparent;
     background: transparent;
+    color: var(--ui-control-foreground);
 
-    &:hover:not([data-disabled]) {
-      background: var(--ui-muted);
+    &:is(:hover, :focus-visible, [data-open], [data-pressed]):not([data-disabled]) {
+      background: var(--ui-control-background-active);
+      color: var(--ui-primary);
     }
   }
 
   [data-slot='tabs-tab'] {
-    border: 0;
+    border: 1px solid var(--ui-input);
+    background: var(--ui-control-background);
+    color: var(--ui-muted-foreground);
 
-    &[data-selected] {
-      background: var(--ui-muted);
+    &:is(:hover, :focus-visible, [data-selected]):not([data-disabled]) {
+      border-color: var(--ui-control-border-active);
+      background: var(--ui-control-background-active);
+      color: var(--ui-primary);
     }
   }
 }

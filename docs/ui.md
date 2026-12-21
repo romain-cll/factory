@@ -91,8 +91,9 @@ Sidebar tree wrappers in `components/sidebar/tree.tsx` own the row presentation.
 `SidebarNavigation` renders one `SidebarTree`: a static Logs/Agents `SidebarTreeSection`, an
 optional orphan-channel section, then one `SidebarCategory` branch per category. Navigation,
 category and channel labels share `h-(--control-h-sm)` (28 px), `rounded-sm` and 8 px horizontal
-padding. Categories use medium foreground text; channels use secondary text with foreground
-hover and current states. The root tree's `gap-(--inset-xl)` (16 px) separates its direct
+padding. Categories use medium sidebar-foreground text at rest and primary text on hover;
+channels use muted-foreground text at rest and primary text on hover and current states. The
+root tree's `gap-(--inset-xl)` (16 px) separates its direct
 children. Sections and category groups use `gap-0`, and items have no margin, so rows inside a
 section or branch stay contiguous. Channel rows omit `children`, so only categories are branches.
 `ui/tree` keeps only the structure and group animation, without a default gap.
@@ -121,25 +122,37 @@ system color scheme:
 
 | Token | Used by |
 | --- | --- |
-| `--ui-background` / `--ui-foreground` | page, field and popup surfaces, and their text |
-| `--ui-sidebar-background` / `--ui-sidebar-foreground` | sidebar surface and text |
+| `--ui-background` / `--ui-foreground` | page and popup surfaces, and their content text |
+| `--ui-sidebar-background` / `--ui-sidebar-foreground` | sidebar surface and base text |
 | `--ui-muted` / `--ui-muted-foreground` | hover and selected fills, hints and secondary text |
 | `--ui-border` | dividers, popup edges and the base border color |
-| `--ui-input` | borders of inputs, selects, checkboxes and buttons |
-| `--ui-primary` / `--ui-primary-foreground` | checked, pressed and filled states, and their text |
+| `--ui-input` | default borders of inputs, selects, checkboxes and buttons |
+| `--ui-primary` / `--ui-primary-foreground` | active and content text, checked and filled states, and their text |
+| `--ui-control-background` | default surface of neutral buttons, inputs, selects, tabs and textareas |
+| `--ui-control-foreground` | base text of neutral controls and field labels |
+| `--ui-control-background-active` | hover, active and focused surface of neutral controls |
+| `--ui-control-border-active` | hover, active and focused control borders |
 | `--ui-destructive` | errors and invalid borders |
 | `--ui-ring` / `--ui-ring-border` | focus outline and focused field border |
 | `--ui-overlay` / `--ui-shadow` | modal backdrop and popup shadows |
 
-Iterate the theme by overriding only these `--ui-*` color tokens on `:root` in
-`index.css`. The same block keeps the app's non-color foundations: `--ui-spacing`,
+The four app-level control tokens are semantic extensions: ui-sdk has no separate
+token for a control surface that differs from the page surface. The dark palette uses `#151516`
+for the page, `#08090a` for the sidebar, `#222222` for neutral controls and muted fills, `#3c3c3a`
+for control hover/active backgrounds, `#2c2c2c` for borders, `#5f5f5f` for active borders, `#acacac`
+for base UI text and `#f7f8f8` for primary/content text. Solid, ghost and destructive button
+variants keep their semantics; bare inputs and textareas stay transparent.
+
+Iterate the theme by overriding these `--ui-*` color tokens on `:root` in `index.css`.
+The same block keeps the app's non-color foundations: `--ui-spacing`,
 `--ui-radius`, `--ui-font-size`, `--ui-line-height`, `--ui-font-sans` and `--ui-font-mono`.
 The body uses `--ui-background` and `--ui-foreground`; the base layer maps border color to
 `--ui-border`. On `[data-slot='sidebar']`, those two tokens are mapped to the sidebar tokens,
-so children and derived hover states use the sidebar surface while portalled popovers keep
-the page surface. Ui-sdk parts consume the same tokens for colors, focus and shadows.
-Compatibility overrides are limited to the sidebar mapping, ghost buttons and rounded tabs;
-they reuse theme tokens and transparent borders instead of introducing new colors.
+so base children use the sidebar surface and text while portalled popovers keep the page
+surface. Active sidebar rows use `--ui-primary` explicitly. Ui-sdk parts consume the same
+tokens for colors, focus and shadows. Component overrides cover the sidebar mapping, neutral
+control surfaces and states, ghost buttons, field labels, select content and rounded tabs;
+they reuse theme tokens instead of introducing another color scale.
 
 Custom elements outside the ui-sdk catalog reference the same theme tokens directly,
 for example `bg-(--ui-muted)`, `bg-(--ui-primary)` or `shadow-(--ui-shadow)`. They do not

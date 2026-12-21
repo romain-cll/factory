@@ -28,7 +28,7 @@ type InputProps = Omit<ComponentProps<typeof UiInput>, 'className' | 'size'> & {
 
 export function Input({ className, variant = 'default', size = 'md', ...props }: InputProps) {
   const sizing = variant === 'default' ? inputSizes[size] : ''
-  return <UiInput className={cn(inputVariants[variant], sizing, className)} {...props} />
+  return <UiInput {...props} data-variant={variant} className={cn(inputVariants[variant], sizing, className)} />
 }
 
 export function InputGroup({
