@@ -1,14 +1,17 @@
-import { useState, type MouseEvent } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useParams } from '@tanstack/react-router'
+import { Link, useLocation, useParams } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { CreateChannelDialog } from '@/components/create-channel-dialog'
 import { DeleteChannelDialog } from '@/components/delete-channel-dialog'
 import { RenameChannelDialog } from '@/components/rename-channel-dialog'
-import { SidebarCategory, SidebarChannel, SidebarTree } from '@/components/sidebar'
+import { Icon } from '@/components/ui/icon'
+import { AgentsIcon, LogsIcon } from '@/components/ui/icons'
 import { Menu, MenuContent, MenuContextTrigger, MenuItem, MenuSeparator } from '@/components/ui/menu'
 import { api } from '@/lib/api'
 import { useSession } from '@/lib/session'
+import { SidebarCategory, SidebarChannel } from './sidebar-tree'
+import { SidebarTree, SidebarTreeItem, SidebarTreeItemLabel, SidebarTreeSection } from './tree'
 
 type Channel = Awaited<ReturnType<typeof api.listChannels>>[number]
 
@@ -50,17 +53,27 @@ function buildTree(channels: Channel[]) {
       },
     ]),
   )
-  return { rows: [...orphans, ...groups], index }
+  return { rows: [...orphans, ...groups], orphans, groups, index }
 }
 
-export function ChannelTree() {
+function NavRow({ to, icon, children }: { to: '/logs' | '/agents'; icon: ReactNode; children: ReactNode }) {
+  return (
+    <SidebarTreeItem value={to} data-sidebar-nav>
+      <SidebarTreeItemLabel render={<Link to={to} />}>
+        {icon}
+        <span className="truncate">{children}</span>
+      </SidebarTreeItemLabel>
+    </SidebarTreeItem>
+  )
+}
+
+export function SidebarNavigation() {
   const { t } = useTranslation()
   const authenticated = useSession((s) => s.authenticated)
   const params = useParams({ strict: false }) as { channelId?: string }
+  const { pathname } = useLocation()
   const [target, setTarget] = useState<Node | null>(null)
-  const [create, setCreate] = useState<{ kind: 'category' | 'channel'; parentId: string | null } | null>(
-    null,
-  )
+  const [create, setCreate] = useState<{ kind: 'category' | 'channel'; parentId: string | null } | null>(null)
   const [renaming, setRenaming] = useState<Node | null>(null)
   const [removal, setRemoval] = useState<Node | null>(null)
   const [toggled, setToggled] = useState<string[] | null>(null)
@@ -73,9 +86,19 @@ export function ChannelTree() {
 
   if (!channels) return null
 
-  const { rows, index } = buildTree(channels)
-  const categories = rows.filter((row) => row.kind === 'category').map((row) => row.value)
+  const { rows, orphans, groups, index } = buildTree(channels)
+  const categories = groups.map((row) => row.value)
+  const items = [
+    { value: '/logs', label: t('app.nav.logs') },
+    { value: '/agents', label: t('app.nav.agents') },
+    ...rows,
+  ]
   const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('[data-sidebar-nav]')) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     const row = (event.target as HTMLElement).closest('[data-channel-id]')
     const id = row?.getAttribute('data-channel-id')
     setTarget((id && index.get(id)) || null)
@@ -100,23 +123,36 @@ export function ChannelTree() {
             className="flex min-h-0 flex-1 flex-col overflow-y-auto p-(--inset-md)"
             onContextMenuCapture={onContextMenu}
           >
-            {rows.length === 0 ? (
-              <p className="flex h-(--control-h-sm) items-center text-sm">
-                {t('app.channels.empty')}
-              </p>
-            ) : (
-              <SidebarTree
-                aria-label={t('app.nav.channels')}
-                items={rows}
-                mode="none"
-                current={params.channelId}
-                expanded={toggled ?? categories}
-                onExpandedChange={setToggled}
-              >
-                {rows.map((row) =>
-                  row.kind === 'channel' ? (
-                    <SidebarChannel key={row.value} value={row.value} label={row.label} />
-                  ) : (
+            <SidebarTree
+              aria-label={t('app.nav.standard')}
+              items={items}
+              mode="none"
+              current={params.channelId ?? pathname}
+              expanded={toggled ?? categories}
+              onExpandedChange={setToggled}
+            >
+              <SidebarTreeSection>
+                <NavRow to="/logs" icon={<Icon icon={LogsIcon} size="xs" />}>
+                  {t('app.nav.logs')}
+                </NavRow>
+                <NavRow to="/agents" icon={<Icon icon={AgentsIcon} size="xs" />}>
+                  {t('app.nav.agents')}
+                </NavRow>
+              </SidebarTreeSection>
+              {rows.length === 0 ? (
+                <p className="m-0 flex h-(--control-h-sm) items-center text-sm text-(--ui-muted-foreground)">
+                  {t('app.channels.empty')}
+                </p>
+              ) : (
+                <>
+                  {orphans.length > 0 && (
+                    <SidebarTreeSection>
+                      {orphans.map((row) => (
+                        <SidebarChannel key={row.value} value={row.value} label={row.label} />
+                      ))}
+                    </SidebarTreeSection>
+                  )}
+                  {groups.map((row) => (
                     <SidebarCategory
                       key={row.value}
                       value={row.value}
@@ -127,10 +163,10 @@ export function ChannelTree() {
                         <SidebarChannel key={child.value} value={child.value} label={child.label} />
                       ))}
                     </SidebarCategory>
-                  ),
-                )}
-              </SidebarTree>
-            )}
+                  ))}
+                </>
+              )}
+            </SidebarTree>
           </div>
         </MenuContextTrigger>
         <MenuContent>

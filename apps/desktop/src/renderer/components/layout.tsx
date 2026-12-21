@@ -5,11 +5,10 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarNav,
+  SidebarNavigation,
   SidebarProvider,
   useSidebar,
 } from '@/components/sidebar'
-import { ChannelTree } from '@/components/channel-tree'
 import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
 import { SidebarIcon } from '@/components/ui/icons'
@@ -46,8 +45,7 @@ function Shell() {
           <WorkspaceSettings />
         </SidebarHeader>
         <SidebarContent>
-          <SidebarNav />
-          <ChannelTree />
+          <SidebarNavigation />
         </SidebarContent>
         <Separator />
         <SidebarFooter>

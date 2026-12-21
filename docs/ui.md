@@ -87,11 +87,14 @@ render 26/34 px squares with the matching radius and preserve the chosen color v
 them for icon-only actions. Inputs and tabs take a control height token instead, so a form
 keeps a predictable row height.
 
-Sidebar tree wrappers in `components/sidebar/tree.tsx` own the row presentation. Navigation,
+Sidebar tree wrappers in `components/sidebar/tree.tsx` own the row presentation.
+`SidebarNavigation` renders one `SidebarTree`: a static Logs/Agents `SidebarTreeSection`, an
+optional orphan-channel section, then one `SidebarCategory` branch per category. Navigation,
 category and channel labels share `h-(--control-h-sm)` (28 px), `rounded-sm` and 8 px horizontal
 padding. Categories use medium foreground text; channels use secondary text with foreground
-hover and current states. Rows have no gap; a 16 px margin separates branch groups only.
-Channel rows omit `children`, so only categories are branches and receive that margin.
+hover and current states. The root tree's `gap-(--inset-xl)` (16 px) separates its direct
+children. Sections and category groups use `gap-0`, and items have no margin, so rows inside a
+section or branch stay contiguous. Channel rows omit `children`, so only categories are branches.
 `ui/tree` keeps only the structure and group animation, without a default gap.
 
 Enforced by ESLint `local/design-tokens`: a file that authors control geometry
