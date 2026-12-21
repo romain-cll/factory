@@ -92,7 +92,8 @@ Sidebar tree wrappers in `components/sidebar/tree.tsx` own the row presentation.
 optional orphan-channel section, then one `SidebarCategory` branch per category. Navigation,
 category and channel labels share `h-(--control-h-sm)` (28 px), `rounded-sm` and 8 px horizontal
 padding. Categories use medium sidebar-foreground text at rest and primary text on hover;
-channels use muted-foreground text at rest and primary text on hover and current states. The
+channels use muted-foreground text at rest and primary text on hover and current states. Rows use
+sidebar-item-background-hover on hover and muted on current, with current taking precedence. The
 root tree's `gap-(--inset-xl)` (16 px) separates its direct
 children. Sections and category groups use `gap-0`, and items have no margin, so rows inside a
 section or branch stay contiguous. Channel rows omit `children`, so only categories are branches.
@@ -124,24 +125,27 @@ system color scheme:
 | --- | --- |
 | `--ui-background` / `--ui-foreground` | page and popup surfaces, and their content text |
 | `--ui-sidebar-background` / `--ui-sidebar-foreground` | sidebar surface and base text |
+| `--ui-sidebar-item-background-hover` | hover surface of sidebar tree rows |
 | `--ui-muted` / `--ui-muted-foreground` | hover and selected fills, hints and secondary text |
 | `--ui-border` | dividers, popup edges and the base border color |
 | `--ui-input` | default borders of inputs, selects, checkboxes and buttons |
 | `--ui-primary` / `--ui-primary-foreground` | active and content text, checked and filled states, and their text |
 | `--ui-control-background` | default surface of neutral buttons, inputs, selects, tabs and textareas |
+| `--ui-control-background-hover` | hover surface of neutral controls |
+| `--ui-control-background-active` | active, pressed and focused surface of neutral controls |
 | `--ui-control-foreground` | base text of neutral controls and field labels |
-| `--ui-control-background-active` | hover, active and focused surface of neutral controls |
 | `--ui-control-border-active` | hover, active and focused control borders |
 | `--ui-destructive` | errors and invalid borders |
 | `--ui-ring` / `--ui-ring-border` | focus outline and focused field border |
 | `--ui-overlay` / `--ui-shadow` | modal backdrop and popup shadows |
 
-The four app-level control tokens are semantic extensions: ui-sdk has no separate
-token for a control surface that differs from the page surface. The dark palette uses `#151516`
-for the page, `#08090a` for the sidebar, `#222222` for neutral controls and muted fills, `#3c3c3a`
-for control hover/active backgrounds, `#2c2c2c` for borders, `#5f5f5f` for active borders, `#acacac`
-for base UI text and `#f7f8f8` for primary/content text. Solid, ghost and destructive button
-variants keep their semantics; bare inputs and textareas stay transparent.
+The app-level control and sidebar-row tokens are semantic extensions: ui-sdk has no separate
+tokens for surfaces that differ from the page or sidebar surface. The dark palette uses `#151516`
+for the page, `#08090a` for the sidebar, `#222222` for neutral controls, muted fills and current
+sidebar rows, `#2f2f2e` for control hover backgrounds, `#3c3c3a` for control active/focused
+backgrounds, `#151616` for sidebar row hover backgrounds, `#2c2c2c` for borders, `#5f5f5f` for
+active borders, `#acacac` for base UI text and `#f7f8f8` for primary/content text. Solid, ghost
+and destructive button variants keep their semantics; bare inputs and textareas stay transparent.
 
 Iterate the theme by overriding these `--ui-*` color tokens on `:root` in `index.css`.
 The same block keeps the app's non-color foundations: `--ui-spacing`,

@@ -57,6 +57,12 @@ function Shell() {
           <Button variant="ghost" size="icon-md" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
             <Icon icon={SidebarIcon} />
           </Button>
+          <Button type="button" variant="outline" className="ml-auto">
+            {t('app.outlineSample')}
+          </Button>
+          <Button type="button" variant="outline">
+            {t('app.outlineSampleHover')}
+          </Button>
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <Outlet />

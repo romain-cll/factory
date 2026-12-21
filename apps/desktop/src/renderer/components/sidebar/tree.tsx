@@ -12,8 +12,8 @@ type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 type LabelVariant = 'item' | 'section'
 
 const labelVariants: Record<LabelVariant, string> = {
-  item: `text-(--ui-muted-foreground) hover:bg-(--ui-muted) hover:text-(--ui-primary) data-[current]:bg-(--ui-muted) data-[current]:font-medium data-[current]:text-(--ui-primary)`,
-  section: `group/section font-medium text-(--ui-sidebar-foreground) hover:bg-(--ui-muted) hover:text-(--ui-primary) has-[button]:pr-(--inset-sm)`,
+  item: `text-(--ui-muted-foreground) hover:bg-(--ui-sidebar-item-background-hover) hover:text-(--ui-primary) data-[current]:bg-(--ui-muted) data-[current]:font-medium data-[current]:text-(--ui-primary) data-[current]:hover:bg-(--ui-muted)`,
+  section: `group/section font-medium text-(--ui-sidebar-foreground) hover:bg-(--ui-sidebar-item-background-hover) hover:text-(--ui-primary) has-[button]:pr-(--inset-sm)`,
 }
 
 export function SidebarTree({ className, ...props }: ClassNameProp<ComponentProps<typeof Tree>>) {
