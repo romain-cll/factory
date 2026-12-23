@@ -11,8 +11,8 @@ type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 type InputSize = 'sm' | 'md'
 
 const inputSizes: Record<InputSize, string> = {
-  sm: `h-(--control-h-sm) rounded-sm px-2`,
-  md: `h-(--control-h-md) rounded-md px-3`,
+  sm: `h-(--control-h-sm) rounded-lg px-2`,
+  md: `h-(--control-h-md) rounded-lg px-3`,
 }
 
 const inputVariants = {
@@ -51,7 +51,7 @@ export function InputGroup({
 export function InputClear({ className, ...props }: ClassNameProp<ComponentProps<typeof UiInputClear>>) {
   return (
     <UiInputClear
-      className={cn(`flex shrink-0 items-center rounded-sm`, className)}
+      className={cn(`flex shrink-0 items-center rounded-full`, className)}
       {...props}
     />
   )

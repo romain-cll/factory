@@ -6,7 +6,7 @@ type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 
 const variants = {
   bare: `w-full resize-none p-0 text-sm`,
-  default: `w-full resize-none rounded-md border px-3 py-2 text-sm`,
+  default: `w-full resize-none rounded-lg border px-3 py-2 text-sm`,
 }
 
 type TextareaProps = ClassNameProp<ComponentProps<typeof UiTextarea>> & {

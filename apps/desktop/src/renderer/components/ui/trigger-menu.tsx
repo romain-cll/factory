@@ -25,7 +25,7 @@ export function TriggerMenu(props: TriggerMenuProps) {
 }
 
 export function TriggerMenuInput({ className, ...props }: TriggerMenuInputProps) {
-  return <UiTriggerMenuInput className={className} {...props} />
+  return <UiTriggerMenuInput className={cn(`rounded-lg`, className)} {...props} />
 }
 
 export function TriggerMenuContent({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTriggerMenuContent>>) {

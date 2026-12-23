@@ -11,7 +11,7 @@ type ButtonProps = Omit<ComponentProps<typeof UiButton>, 'className'> & {
   size?: ButtonSize
 }
 
-const base = `flex shrink-0 items-center justify-center gap-1.5 text-sm font-medium`
+const base = `flex shrink-0 items-center justify-center gap-1.5 rounded-full text-sm font-medium`
 
 const dataVariants: Record<ButtonVariant, 'solid' | 'destructive' | 'ghost' | undefined> = {
   default: 'solid',
@@ -21,10 +21,10 @@ const dataVariants: Record<ButtonVariant, 'solid' | 'destructive' | 'ghost' | un
 }
 
 const sizes: Record<ButtonSize, string> = {
-  sm: `h-(--button-h-sm) rounded-xs px-2 py-0.5`,
-  md: `h-(--button-h-md) rounded-md px-3 py-1.5`,
-  'icon-sm': `size-(--button-h-sm) rounded-xs`,
-  'icon-md': `size-(--button-h-md) rounded-md`,
+  sm: `h-(--button-h-sm) px-2 py-0.5`,
+  md: `h-(--button-h-md) px-3 py-1.5`,
+  'icon-sm': `size-(--button-h-sm)`,
+  'icon-md': `size-(--button-h-md)`,
 }
 
 export function Button({ className, variant = 'default', size = 'md', ...props }: ButtonProps) {

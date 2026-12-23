@@ -42,7 +42,7 @@ export function ThreadHeader({ sessions, activeSessionId, onOpenSession, onClose
                 variant="ghost"
                 size="sm"
                 className={cn(
-                  `max-w-full rounded-md border text-xs`,
+                  `max-w-full border text-xs`,
                   session.id === activeSessionId && 'bg-(--ui-muted)',
                 )}
                 onClick={() => onOpenSession(session.id)}

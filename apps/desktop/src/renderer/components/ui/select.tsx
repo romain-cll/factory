@@ -27,7 +27,7 @@ export function SelectTrigger({ className, children, ...props }: SelectTriggerPr
   return (
     <UiSelectTrigger
       className={cn(
-        `flex h-(--button-h-md) w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-3 text-left text-sm`,
+        `flex h-(--button-h-md) w-full cursor-pointer items-center justify-between gap-2 rounded-full border px-3 text-left text-sm`,
         className,
       )}
       {...props}

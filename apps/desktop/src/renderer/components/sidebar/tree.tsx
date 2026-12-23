@@ -12,8 +12,8 @@ type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 type LabelVariant = 'item' | 'section'
 
 const labelVariants: Record<LabelVariant, string> = {
-  item: `text-(--ui-muted-foreground) hover:bg-(--ui-sidebar-item-background-hover) hover:text-(--ui-primary) data-[current]:bg-(--ui-muted) data-[current]:font-medium data-[current]:text-(--ui-primary) data-[current]:hover:bg-(--ui-muted)`,
-  section: `group/section font-medium text-(--ui-sidebar-foreground) hover:bg-(--ui-sidebar-item-background-hover) hover:text-(--ui-primary) has-[button]:pr-(--inset-sm)`,
+  item: `text-sm text-(--ui-muted-foreground) hover:bg-(--ui-sidebar-item-background-hover) hover:text-(--ui-primary) data-[current]:bg-(--ui-muted) data-[current]:font-medium data-[current]:text-(--ui-primary) data-[current]:hover:bg-(--ui-muted)`,
+  section: `text-xs group/section font-normal text-(--ui-sidebar-foreground) hover:bg-(--ui-sidebar-item-background-hover) hover:text-(--ui-primary) has-[button]:pr-(--inset-sm)`,
 }
 
 export function SidebarTree({ className, ...props }: ClassNameProp<ComponentProps<typeof Tree>>) {
@@ -31,7 +31,7 @@ export function SidebarTreeItemLabel({
 }: ClassNameProp<ComponentProps<typeof TreeItemLabel>> & { variant?: LabelVariant }) {
   return (
     <TreeItemLabel
-      className={cn(`h-(--control-h-sm) w-full gap-2 rounded-sm px-(--inset-md) text-sm`, labelVariants[variant], className)}
+      className={cn(`h-(--control-h-sm) w-full gap-2 rounded-(--ui-sidebar-radius) px-(--inset-md)`, labelVariants[variant], className)}
       {...props}
     />
   )

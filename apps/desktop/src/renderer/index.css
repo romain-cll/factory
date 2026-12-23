@@ -9,11 +9,10 @@
   --font-sans: 'Public Sans Variable', sans-serif;
   --font-heading: 'Inter Variable', sans-serif;
 
-  --radius-xs: 0.375rem;
-  --radius-sm: calc(var(--ui-radius) - 0.125rem);
-  --radius-md: calc(var(--ui-radius));
+  --radius-md: var(--ui-radius);
   --radius-lg: calc(var(--ui-radius) + 0.25rem);
   --radius-xl: calc(var(--ui-radius) + 0.5rem);
+  --radius-full: 9999px;
 }
 
 :root {
@@ -21,16 +20,16 @@
 
   --ui-background: light-dark(#ffffff, #151516);
   --ui-foreground: light-dark(#131317, #f7f8f8);
-  --ui-muted: light-dark(#f1f1f4, #222222);
+  --ui-muted: light-dark(#d4d4dc, #222222);
   --ui-muted-foreground: light-dark(#656568, #acacac);
-  --ui-border: light-dark(#e4e4e9, #2c2c2c);
-  --ui-input: light-dark(#85858e, #2c2c2c);
+  --ui-border: light-dark(#d4d4dc, #2c2c2c);
+  --ui-input: var(--ui-border);
   --ui-primary: light-dark(#131317, #f7f8f8);
   --ui-primary-foreground: light-dark(#f7f8f8, #131317);
   --ui-destructive: light-dark(#b42318, #ff6369);
-  --ui-control-background: light-dark(#ffffff, #222222);
-  --ui-control-background-hover: light-dark(#f8f8fa, #2f2f2e);
-  --ui-control-background-active: light-dark(#f1f1f4, #3c3c3a);
+  --ui-control-background: light-dark(#f1f1f4, #222222);
+  --ui-control-background-hover: light-dark(#e4e4e9, #2f2f2e);
+  --ui-control-background-active: light-dark(#d4d4dc, #3c3c3a);
   --ui-control-foreground: light-dark(#131317, #acacac);
   --ui-control-border-active: light-dark(#131317, #5f5f5f);
   --ui-ring: var(--ui-primary);
@@ -40,11 +39,12 @@
     0 1px 2px light-dark(oklch(0 0 0 / 0.08), oklch(0 0 0 / 0.5)),
     0 8px 24px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.7));
   --ui-sidebar-background: light-dark(#f7f7f9, #08090a);
-  --ui-sidebar-item-background-hover: light-dark(#f4f4f7, #151616);
+  --ui-sidebar-item-background-hover: light-dark(#e4e4e9, #151616);
   --ui-sidebar-foreground: light-dark(#131317, #acacac);
 
   --ui-spacing: 0.25rem;
   --ui-radius: 0.625rem;
+  --ui-sidebar-radius: var(--radius-md);
   --ui-font-size: 0.875rem;
   --font-size: calc(var(--ui-font-size) - 0.1875rem);
   --ui-line-height: 1.25rem;
@@ -80,18 +80,12 @@
 }
 
 @layer components {
-  [data-slot='sidebar'] {
-    --ui-background: var(--ui-sidebar-background);
-    --ui-foreground: var(--ui-sidebar-foreground);
-    background: var(--ui-sidebar-background);
-    color: var(--ui-sidebar-foreground);
-  }
-
   :is(
     [data-slot='button']:not([data-variant]),
     [data-slot='input'][data-variant='default'],
     [data-slot='input-group'],
     [data-slot='select-trigger'],
+    [data-slot='popover-trigger'],
     [data-slot='textarea'][data-variant='default']
   ) {
     border-color: var(--ui-input);
@@ -102,6 +96,10 @@
     border-color: var(--ui-border);
     background: var(--ui-control-background);
     color: var(--ui-control-foreground);
+  }
+
+  [data-slot='popover-content'] {
+    background: var(--ui-control-background);
   }
 
   :is([data-slot='button']:not([data-variant]), [data-slot='select-content']) {
@@ -141,6 +139,7 @@
     [data-slot='input'][data-variant='default'],
     [data-slot='input-group'],
     [data-slot='select-trigger'],
+    [data-slot='popover-trigger'],
     [data-slot='textarea'][data-variant='default']
   ):hover:not([data-disabled]):not(:has([data-disabled])) {
     background: var(--ui-control-background-hover);
@@ -154,6 +153,22 @@
     [data-slot='textarea'][data-variant='default']
   ):is(:active, :focus-visible, :focus-within, [data-open], [data-pressed]):not([data-disabled]):not(:has([data-disabled])) {
     background: var(--ui-control-background-active);
+  }
+
+  [data-slot='popover-trigger']:is(:active, [data-open], [data-pressed]):not([data-disabled]):not(:has([data-disabled])) {
+    background: var(--ui-control-background-active);
+  }
+
+  [data-slot='sidebar'] [data-slot='popover-trigger'] {
+    background: var(--ui-sidebar-background);
+  }
+
+  [data-slot='sidebar'] [data-slot='popover-trigger']:hover:not([data-disabled]):not(:has([data-disabled])) {
+    background: var(--ui-sidebar-item-background-hover);
+  }
+
+  [data-slot='sidebar'] [data-slot='popover-trigger']:is(:active, [data-open], [data-pressed]):not([data-disabled]):not(:has([data-disabled])) {
+    background: var(--ui-muted);
   }
 
   [data-slot='select-content'] [data-slot='select-item'][data-highlighted] {

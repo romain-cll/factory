@@ -51,7 +51,7 @@ export function AiProviders() {
           {secrets.map((secret) => (
             <li
               key={secret.id}
-              className="flex items-center gap-(--inset-sm) rounded-md border p-(--inset-md)"
+              className="flex items-center gap-(--inset-sm) rounded-xl border p-(--inset-md)"
             >
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{secret.name}</span>

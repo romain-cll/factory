@@ -62,7 +62,7 @@ export function QuestionCard({
   return (
     <form
       onSubmit={submit}
-      className="mx-(--inset-md) flex flex-col gap-2 rounded-md border bg-(--ui-muted) p-(--inset-md)"
+      className="mx-(--inset-md) flex flex-col gap-2 rounded-xl border bg-(--ui-muted) p-(--inset-md)"
     >
       <span className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
         {t('session.question.title')}

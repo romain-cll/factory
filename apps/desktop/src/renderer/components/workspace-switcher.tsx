@@ -24,7 +24,7 @@ export function WorkspaceSwitcher() {
   })
   const current = workspaces?.find((workspace) => workspace.id === selectedId) ?? workspaces?.[0]
 
-  if (!current) return <div className="h-10 rounded-md bg-(--ui-muted)" />
+  if (!current) return <div className="h-10 rounded-full bg-(--ui-muted)" />
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -35,9 +35,16 @@ export function WorkspaceSwitcher() {
         <span className="min-w-0 flex-1 truncate font-medium">{current.name}</span>
         <Icon icon={UnfoldIcon} />
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="start" alignOffset={0} sideOffset={6}>
+      <PopoverContent
+        className="bg-(--ui-sidebar-background)"
+        side="bottom"
+        align="start"
+        alignOffset={0}
+        sideOffset={6}
+      >
         <PopoverTitle className="sr-only">{t('app.workspaces')}</PopoverTitle>
         <Listbox
+          variant="bare"
           label={t('app.workspaces')}
           value={current.id}
           onValueChange={(value) => {

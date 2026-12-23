@@ -79,8 +79,6 @@ const en = {
   'workspace.settings.roles': 'Roles',
   'app.logout': 'Log out',
   'app.sidebar.toggle': 'Toggle sidebar',
-  'app.outlineSample': 'Outline sample',
-  'app.outlineSampleHover': 'Outline hover',
   'home.title': 'Home',
   'home.channels': 'Channels',
   'home.agents': 'Agents',

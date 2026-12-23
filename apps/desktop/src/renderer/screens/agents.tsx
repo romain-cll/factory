@@ -42,7 +42,7 @@ export default function Agents() {
           {agents.map((agent) => (
             <li
               key={agent.id}
-              className="flex flex-col gap-(--inset-sm) rounded-md border p-(--inset-md)"
+              className="flex flex-col gap-(--inset-sm) rounded-xl border p-(--inset-md)"
             >
               <div className="flex items-center gap-(--inset-sm)">
                 <Icon icon={AgentsIcon} />

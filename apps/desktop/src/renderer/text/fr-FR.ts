@@ -80,8 +80,6 @@ const frFR: typeof en = {
   'workspace.settings.roles': 'Rôles',
   'app.logout': 'Se déconnecter',
   'app.sidebar.toggle': 'Afficher la barre latérale',
-  'app.outlineSample': 'Exemple outline',
-  'app.outlineSampleHover': 'Survol outline',
   'home.title': 'Accueil',
   'home.channels': 'Salons',
   'home.agents': 'Agents',

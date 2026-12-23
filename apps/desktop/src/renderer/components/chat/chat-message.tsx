@@ -53,7 +53,7 @@ export function ChatMessage({
       : t('channels.thread.open')
 
   return (
-    <article className="group flex gap-2 p-(--inset-md) hover:bg-(--ui-muted)">
+    <article className="group flex gap-2 p-(--inset-md)">
       <Avatar>
         <AvatarFallback>{author.trim().charAt(0).toUpperCase()}</AvatarFallback>
       </Avatar>
@@ -88,7 +88,7 @@ export function ChatMessage({
               chunk.mention ? (
                 <span
                   key={chunk.key}
-                  className="rounded-sm bg-(--ui-muted) px-(--inset-sm) font-medium"
+                  className="rounded-md bg-(--ui-muted) px-(--inset-sm) font-medium"
                 >
                   {chunk.text}
                 </span>

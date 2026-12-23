@@ -22,7 +22,7 @@ export function UserMenu() {
     gcTime: 0,
   })
 
-  if (!account) return <div className="h-10 rounded-md bg-(--ui-muted)" />
+  if (!account) return <div className="h-10 rounded-full bg-(--ui-muted)" />
 
   return (
     <>
@@ -34,7 +34,13 @@ export function UserMenu() {
           <span className="min-w-0 flex-1 truncate font-medium">@{account.unique_username}</span>
           <Icon icon={ChevronDownIcon} />
         </PopoverTrigger>
-        <PopoverContent side="top" align="start" alignOffset={0} sideOffset={6}>
+        <PopoverContent
+          className="bg-(--ui-sidebar-background)"
+          side="top"
+          align="start"
+          alignOffset={0}
+          sideOffset={6}
+        >
           <PopoverTitle className="sr-only">{t('app.account')}</PopoverTitle>
           <PopoverClose onClick={() => setSettingsOpen(true)}>
             <Icon icon={SettingsIcon} />

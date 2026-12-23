@@ -78,7 +78,7 @@ export function SessionPanel({
               return (
                 <div
                   key={entry.id}
-                  className="mx-(--inset-md) rounded-md border bg-(--ui-muted) p-(--inset-md)"
+                  className="mx-(--inset-md) rounded-xl border bg-(--ui-muted) p-(--inset-md)"
                 >
                   <p className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
                     {t('session.input')}
@@ -88,7 +88,7 @@ export function SessionPanel({
                       chunk.mention ? (
                         <span
                           key={chunk.key}
-                          className="rounded-sm bg-(--ui-muted) px-(--inset-sm) font-medium"
+                          className="rounded-md bg-(--ui-muted) px-(--inset-sm) font-medium"
                         >
                           {chunk.text}
                         </span>

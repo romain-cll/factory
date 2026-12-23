@@ -14,7 +14,7 @@ export function Sidebar({ children, className }: PartProps) {
       data-slot="sidebar"
       data-state={open ? 'open' : 'closed'}
       className={cn(
-        `flex shrink-0 flex-col overflow-hidden border-r transition-all duration-200 ease-out motion-reduce:transition-none`,
+        `flex shrink-0 flex-col overflow-hidden border-r bg-(--ui-sidebar-background) text-(--ui-sidebar-foreground) transition-all duration-200 ease-out motion-reduce:transition-none`,
         open ? 'w-64' : 'w-0 border-transparent',
         className,
       )}

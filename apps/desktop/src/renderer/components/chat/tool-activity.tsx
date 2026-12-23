@@ -47,7 +47,7 @@ function CallRow({ call, result }: { call: Call; result?: Result }) {
   const { t } = useTranslation()
 
   return (
-    <li className="rounded-md border p-(--inset-sm)">
+    <li className="rounded-xl border p-(--inset-sm)">
       <div className="flex items-center gap-2">
         <span className="min-w-0 truncate text-[length:var(--font-size)] font-medium">{call.name}</span>
         <span

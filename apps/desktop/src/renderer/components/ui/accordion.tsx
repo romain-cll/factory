@@ -33,7 +33,7 @@ export function AccordionTrigger({ className, children, ...props }: TriggerProps
   return (
     <UiAccordionTrigger
       className={cn(
-        `group flex w-full cursor-pointer items-center gap-2 text-left text-xs data-disabled:cursor-default`,
+        `group flex w-full cursor-pointer items-center gap-2 rounded-full text-left text-xs data-disabled:cursor-default`,
         className,
       )}
       {...props}
