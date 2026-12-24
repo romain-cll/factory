@@ -1,17 +1,16 @@
 @import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
 @import "@ui-sdk/core/web.css" layer(components);
-@import "@fontsource-variable/public-sans";
-@import "@fontsource-variable/inter";
+@import "@fontsource-variable/geist";
 
 @theme inline {
   --spacing: 0.25rem;
-  --font-sans: 'Public Sans Variable', sans-serif;
-  --font-heading: 'Inter Variable', sans-serif;
+  --font-sans: 'Geist Variable', sans-serif;
+  --font-heading: 'Geist Variable', sans-serif;
 
   --radius-md: var(--ui-radius);
   --radius-lg: calc(var(--ui-radius) + 0.25rem);
-  --radius-xl: calc(var(--ui-radius) + 0.5rem);
+  --radius-xl: calc(var(--ui-radius) + 0.75rem);
   --radius-full: 9999px;
 }
 
@@ -19,7 +18,7 @@
   color-scheme: light dark;
 
   --ui-background: light-dark(#ffffff, #151516);
-  --ui-foreground: light-dark(#131317, #f7f8f8);
+  --ui-foreground: light-dark(#131317, #e8e8e9);
   --ui-muted: light-dark(#d4d4dc, #222222);
   --ui-muted-foreground: light-dark(#656568, #acacac);
   --ui-border: light-dark(#d4d4dc, #2c2c2c);
@@ -48,7 +47,7 @@
   --ui-font-size: 0.875rem;
   --font-size: calc(var(--ui-font-size) - 0.1875rem);
   --ui-line-height: 1.25rem;
-  --ui-font-sans: 'Public Sans Variable', sans-serif;
+  --ui-font-sans: 'Geist Variable', sans-serif;
   --ui-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 
   --control-h-xs: 1.5rem;
@@ -123,8 +122,12 @@
     color: var(--ui-control-foreground);
   }
 
+  [data-slot='button']:not([data-variant]):is(:hover, :active, :focus-visible, [data-open], [data-pressed]):not([data-disabled]):not(:has([data-disabled])) {
+    border-color: var(--ui-control-border-active);
+    color: var(--ui-primary);
+  }
+
   :is(
-    [data-slot='button']:not([data-variant]),
     [data-slot='input'][data-variant='default'],
     [data-slot='input-group'],
     [data-slot='select-trigger'],
@@ -145,8 +148,11 @@
     background: var(--ui-control-background-hover);
   }
 
+  [data-slot='button']:not([data-variant]):is(:active, :focus-visible, [data-open], [data-pressed]):not([data-disabled]):not(:has([data-disabled])) {
+    background: var(--ui-control-background-active);
+  }
+
   :is(
-    [data-slot='button']:not([data-variant]),
     [data-slot='input'][data-variant='default'],
     [data-slot='input-group'],
     [data-slot='select-trigger'],
@@ -192,6 +198,10 @@
     &:is(:active, :focus-visible, [data-open], [data-pressed]):not([data-disabled]) {
       background: var(--ui-control-background-active);
     }
+  }
+
+  [data-slot='token-input-editor'].composer-input:focus-visible {
+    outline: none;
   }
 
   [data-slot='tabs-tab'] {

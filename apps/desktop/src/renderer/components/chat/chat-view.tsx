@@ -29,7 +29,7 @@ export function ChatView({ items, header, empty, notice, composer, resolveMentio
             <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center">{empty}</div>
           </div>
         ) : (
-          <div className="flex w-full flex-col pt-(--inset-lg) pb-(--inset-md)">
+          <div className="flex w-full flex-col gap-(--inset-md)">
             {header}
             {items.map((item) => (
               <ChatMessage key={item.id} {...item} resolveMention={resolveMention} onOpenThread={onOpenThread} />

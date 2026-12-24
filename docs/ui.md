@@ -53,6 +53,15 @@ Custom elements may reference the default tokens directly (`bg-(--ui-muted)`,
 Enforced by ESLint `local/color-tokens` everywhere in `src/renderer/`, vendored components
 included.
 
+## Layout
+
+`AppLayout` owns the sidebar and the main element. The main renders route shells
+directly: `AppShell` composes one header and one content area, and the channel and
+thread each own one. Their `Resizable` handle spans the full available height and
+supports pointer and keyboard resizing. Other routes use `DefaultAppShell` for the
+standard app chrome. `SessionPanel` keeps its existing static separator until the
+session layout is designed.
+
 ## Design tokens
 
 Declared once in `src/renderer/index.css`; components never restate the value.
@@ -151,7 +160,7 @@ Input borders alias the classic border token in both color schemes. The dark pal
 for the page, `#08090a` for the sidebar, `#222222` for neutral controls, muted fills and current
 sidebar rows, `#2f2f2e` for control hover backgrounds, `#3c3c3a` for control active/focused
 backgrounds, `#151616` for sidebar row hover backgrounds, `#2c2c2c` for borders, `#5f5f5f` for
-active borders, `#acacac` for base UI text and `#f7f8f8` for primary/content text. Solid, ghost
+active borders, `#acacac` for secondary UI text, `#e8e8e9` for foreground and `#f7f8f8` for primary/content text. Solid, ghost
 and destructive button variants keep their semantics; bare inputs and textareas stay transparent.
 
 Iterate the theme by overriding these `--ui-*` color tokens on `:root` in `index.css`.
