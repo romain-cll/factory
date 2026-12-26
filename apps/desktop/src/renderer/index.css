@@ -37,7 +37,11 @@
   --ui-shadow:
     0 1px 2px light-dark(oklch(0 0 0 / 0.08), oklch(0 0 0 / 0.5)),
     0 8px 24px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.7));
-  --ui-shadow-left: -8px 0 24px -8px light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.7));
+  --ui-shadow-left: linear-gradient(
+    to left,
+    light-dark(oklch(0 0 0 / 0.14), oklch(0 0 0 / 0.7)),
+    transparent
+  );
   --ui-sidebar-background: light-dark(#f7f7f9, #08090a);
   --ui-sidebar-item-background-hover: light-dark(#e4e4e9, #151616);
   --ui-sidebar-foreground: light-dark(#131317, #acacac);
@@ -205,12 +209,15 @@
     outline: none;
   }
 
-  [data-slot='resizable-handle'].thread-separator {
-    box-shadow: var(--ui-shadow-left);
-
-    &:focus-visible {
-      box-shadow: var(--ui-shadow-left), 0 0 0 3px var(--ui-ring);
-    }
+  [data-slot='resizable-handle'].thread-separator::after {
+    position: absolute;
+    top: 0;
+    right: 100%;
+    bottom: 0;
+    width: calc(var(--ui-spacing) * 8);
+    content: '';
+    pointer-events: none;
+    background: var(--ui-shadow-left);
   }
 
   [data-slot='tabs-tab'] {
