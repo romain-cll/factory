@@ -26,7 +26,7 @@ export function ResizablePanel({
 }: ClassNameProp<ComponentProps<typeof UiResizablePanel>>) {
   return (
     <UiResizablePanel
-      className={cn(`flex min-h-0 min-w-0 flex-col overflow-hidden p-0`, className)}
+      className={cn(`isolate flex min-h-0 min-w-0 flex-col overflow-hidden p-0`, className)}
       {...props}
     />
   )
