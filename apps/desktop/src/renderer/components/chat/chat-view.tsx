@@ -31,7 +31,7 @@ export function ChatView({
   }, [items.length, weight])
 
   return (
-    <div className="relative flex min-h-0 w-full flex-1 flex-col gap-2">
+    <div className="relative flex min-h-0 w-full flex-1 flex-col">
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         {items.length === 0 ? (
           <div className="flex h-full flex-col">
@@ -54,7 +54,13 @@ export function ChatView({
         )}
       </div>
       {notice}
-      {composer}
+      <div className="relative flex shrink-0 flex-col">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-full z-10 h-5 bg-gradient-to-t from-(--ui-background) to-transparent"
+        />
+        {composer}
+      </div>
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-(--ui-background) to-transparent"
