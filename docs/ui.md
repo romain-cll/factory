@@ -151,6 +151,7 @@ system color scheme:
 | `--ui-destructive` | errors and invalid borders |
 | `--ui-ring` / `--ui-ring-border` | focus outline and focused field border |
 | `--ui-overlay` / `--ui-shadow` | modal backdrop and popup shadows |
+| `--ui-shadow-left` | directional shadow cast left by the thread separator |
 
 The app-level control and sidebar-row tokens are semantic extensions: ui-sdk has no separate
 tokens for surfaces that differ from the page or sidebar surface. The light palette keeps `#ffffff`

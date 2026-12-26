@@ -21,6 +21,7 @@ export type ChatMessageData = {
 type Props = ChatMessageData & {
   resolveMention: (id: string) => string | null
   onOpenThread?: (id: string) => void
+  active?: boolean
 }
 
 export function ChatMessage({
@@ -35,6 +36,7 @@ export function ChatMessage({
   card,
   resolveMention,
   onOpenThread,
+  active = false,
 }: Props) {
   const { t, i18n } = useTranslation()
   const date = createdAt ? new Date(createdAt) : null
@@ -59,7 +61,11 @@ export function ChatMessage({
       : t('channels.thread.open')
 
   return (
-    <article className="group flex gap-2 px-(--inset-md)">
+    <article
+      data-slot="chat-message"
+      data-active={active ? 'true' : undefined}
+      className="group flex gap-2 px-(--inset-md) data-[active]:bg-(--ui-muted)"
+    >
       <Avatar>
         <AvatarFallback>{author.trim().charAt(0).toUpperCase()}</AvatarFallback>
       </Avatar>

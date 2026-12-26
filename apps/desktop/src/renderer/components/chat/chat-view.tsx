@@ -9,9 +9,19 @@ type Props = {
   composer: ReactNode
   resolveMention: (id: string) => string | null
   onOpenThread?: (id: string) => void
+  activeThreadId?: string | null
 }
 
-export function ChatView({ items, header, empty, notice, composer, resolveMention, onOpenThread }: Props) {
+export function ChatView({
+  items,
+  header,
+  empty,
+  notice,
+  composer,
+  resolveMention,
+  onOpenThread,
+  activeThreadId,
+}: Props) {
   const scroller = useRef<HTMLDivElement | null>(null)
   const weight = items.reduce((total, item) => total + item.body.length, 0)
 
@@ -32,7 +42,13 @@ export function ChatView({ items, header, empty, notice, composer, resolveMentio
           <div className="flex w-full flex-col gap-(--inset-md)">
             {header}
             {items.map((item) => (
-              <ChatMessage key={item.id} {...item} resolveMention={resolveMention} onOpenThread={onOpenThread} />
+              <ChatMessage
+                key={item.id}
+                {...item}
+                active={item.id === activeThreadId}
+                resolveMention={resolveMention}
+                onOpenThread={onOpenThread}
+              />
             ))}
           </div>
         )}

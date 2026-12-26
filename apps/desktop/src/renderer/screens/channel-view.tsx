@@ -328,6 +328,7 @@ export default function ChannelView() {
           composer={<Composer pending={posting} onSend={(body) => post(body)} />}
           resolveMention={mentionName}
           onOpenThread={openThread}
+          activeThreadId={threadId}
         />
       </AppShellContent>
     </AppShell>
@@ -371,13 +372,16 @@ export default function ChannelView() {
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <Resizable key={threadChat ? (threadId ?? 'thread') : 'channel'}>
-        <ResizablePanel defaultSize={threadChat ? 60 : 100} minSize={20}>
+        <ResizablePanel defaultSize={threadChat ? 35 : 100} minSize={20}>
           {channelChat}
         </ResizablePanel>
         {threadChat && (
           <>
-            <ResizableHandle aria-label={t('channels.thread.resize')} />
-            <ResizablePanel defaultSize={40} minSize={20}>
+            <ResizableHandle
+              aria-label={t('channels.thread.resize')}
+              className="thread-separator"
+            />
+            <ResizablePanel defaultSize={65} minSize={20}>
               {threadChat}
             </ResizablePanel>
           </>
