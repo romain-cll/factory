@@ -98,7 +98,10 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
         })
         .collect();
     lines.insert(0, format!("{} channel(s):", lines.len()));
-    ToolResult::ok(truncate_middle(&lines.join("\n"), context.tool_output_chars))
+    ToolResult::ok(truncate_middle(
+        &lines.join("\n"),
+        context.tool_output_chars,
+    ))
 }
 
 #[cfg(test)]

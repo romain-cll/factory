@@ -160,7 +160,12 @@ pub fn resolve_key(rows: &[SettingRow], chain: &Chain, key: SettingKey) -> Resol
 /// row for a defaulted key — yields `fallback`, the consumer's historical
 /// constant. The catalogue is never consulted at read time.
 #[must_use]
-pub fn resolve_usize(rows: &[SettingRow], chain: &Chain, key: SettingKey, fallback: usize) -> usize {
+pub fn resolve_usize(
+    rows: &[SettingRow],
+    chain: &Chain,
+    key: SettingKey,
+    fallback: usize,
+) -> usize {
     let resolved = resolve_key(rows, chain, key);
     let Some(value) = resolved.value else {
         return fallback;
@@ -478,7 +483,14 @@ mod tests {
             Value::from("3"),
             Value::Null,
         ] {
-            let rows = vec![row("limits.max_agent_mentions", broken, None, None, None, None)];
+            let rows = vec![row(
+                "limits.max_agent_mentions",
+                broken,
+                None,
+                None,
+                None,
+                None,
+            )];
             assert_eq!(
                 resolve_usize(&rows, &only_agent, SettingKey::LimitsMaxAgentMentions, 3),
                 3,

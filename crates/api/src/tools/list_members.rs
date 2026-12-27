@@ -81,7 +81,10 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
     let mut lines: Vec<String> = people.iter().map(|id| format!("user <@{id}>")).collect();
     lines.extend(agents.iter().map(|id| format!("agent <@{id}>")));
     lines.insert(0, format!("{} member(s):", lines.len()));
-    ToolResult::ok(truncate_middle(&lines.join("\n"), context.tool_output_chars))
+    ToolResult::ok(truncate_middle(
+        &lines.join("\n"),
+        context.tool_output_chars,
+    ))
 }
 
 #[cfg(test)]

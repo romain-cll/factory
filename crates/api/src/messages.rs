@@ -119,7 +119,7 @@ pub async fn post(
     .await
     .map_err(AppError::Database)?;
 
-    let mention_cap = mention_cap(&mut **tx, tenant_id, new.channel_id, channel.parent_id).await?;
+    let mention_cap = mention_cap(tx, tenant_id, new.channel_id, channel.parent_id).await?;
     let mut woken = Vec::new();
     for agent_id in extract_mentions(new.body, mention_cap) {
         if !agent_can_be_woken(tx, tenant_id, new.channel_id, agent_id).await? {
@@ -151,8 +151,8 @@ async fn mention_cap(
         workflow_id: None,
         step_key: None,
     };
-    let rows = crate::settings::load_key_rows(conn, tenant_id, SettingKey::LimitsMaxAgentMentions)
-        .await?;
+    let rows =
+        crate::settings::load_key_rows(conn, tenant_id, SettingKey::LimitsMaxAgentMentions).await?;
     Ok(resolve_usize(
         &rows,
         &chain,
@@ -301,10 +301,13 @@ mod db_tests {
     }
 
     async fn new_workspace(pool: &PgPool, name: &str) -> Uuid {
-        sqlx::query_scalar!(r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#, name)
-            .fetch_one(pool)
-            .await
-            .expect("workspace insert")
+        sqlx::query_scalar!(
+            r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#,
+            name
+        )
+        .fetch_one(pool)
+        .await
+        .expect("workspace insert")
     }
 
     /// A real account row: `messages.actor_account_id` and

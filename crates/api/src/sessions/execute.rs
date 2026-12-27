@@ -10,8 +10,8 @@ use chrono::Utc;
 use futures_util::StreamExt;
 use uuid::Uuid;
 
-use shared::error::{AppError, AppResult, ErrorCode};
 use shared::cascade::{resolve_usize, Chain};
+use shared::error::{AppError, AppResult, ErrorCode};
 use shared::model::{
     self, ChatEvent, ChatResponse, ChatStreamBuilder, ChatToolCall, DEFAULT_MAX_TOKENS,
 };
@@ -78,6 +78,13 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
     let key_id = load_key(state, tenant_id).await?;
     let instructions = super::instructions(state, tenant_id, &session).await?;
     let tool_output_chars = resolve_tool_output_chars(state, tenant_id, &session).await?;
+    let scope = CallScope {
+        state,
+        session: &session,
+        tenant_id,
+        session_id,
+        tool_output_chars,
+    };
     let mut cancel = state.stops.register(session_id);
     let mut reminded = false;
     let mut published = false;
@@ -140,17 +147,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             continue;
         }
 
-        let recorded = record_calls(
-            state,
-            &session,
-            tenant_id,
-            session_id,
-            published,
-            tool_output_chars,
-            entry,
-            &answer.response.calls,
-        )
-        .await?;
+        let recorded = record_calls(&scope, published, entry, &answer.response.calls).await?;
         published = published || recorded.published;
         if recorded.waiting {
             return Ok(());
@@ -326,30 +323,37 @@ struct Recorded {
     published: bool,
 }
 
+/// The scope a turn of calls runs in: the execution's session and workspace,
+/// plus the tool output cap resolved from the settings rows once per
+/// execution. Grouped so the cap travels with the execution and the
+/// call-running functions stay small.
+struct CallScope<'a> {
+    state: &'a AppState,
+    session: &'a Session,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    tool_output_chars: usize,
+}
+
 /// Runs the calls of a turn and records them with the assistant entry that asked
 /// for them. Returns whether the session is now waiting for a person, in which
 /// case it is finished for this execution.
 async fn record_calls(
-    state: &AppState,
-    session: &Session,
-    tenant_id: Uuid,
-    session_id: Uuid,
+    scope: &CallScope<'_>,
     already_published: bool,
-    tool_output_chars: usize,
     entry: Entry,
     calls: &[ChatToolCall],
 ) -> AppResult<Recorded> {
-    let outcomes = run_calls(
-        state,
-        session,
-        tenant_id,
-        already_published,
-        tool_output_chars,
-        calls,
-    )
-    .await?;
+    let outcomes = run_calls(scope, already_published, calls).await?;
     if let [(_, Ran::Waits(question))] = outcomes.as_slice() {
-        super::wait_for_a_person(state, tenant_id, session_id, entry, question).await?;
+        super::wait_for_a_person(
+            scope.state,
+            scope.tenant_id,
+            scope.session_id,
+            entry,
+            question,
+        )
+        .await?;
         return Ok(Recorded {
             waiting: true,
             published: false,
@@ -377,7 +381,7 @@ async fn record_calls(
             is_error: result.is_error,
         });
     }
-    commit_and_drain(state, tenant_id, session_id, entries).await?;
+    commit_and_drain(scope.state, scope.tenant_id, scope.session_id, entries).await?;
     Ok(Recorded {
         waiting: false,
         published,
@@ -388,27 +392,24 @@ async fn record_calls(
 /// one without ever logging its arguments nor its content. `None` marks a call
 /// left open for a person.
 async fn run_calls(
-    state: &AppState,
-    session: &Session,
-    tenant_id: Uuid,
+    scope: &CallScope<'_>,
     already_published: bool,
-    tool_output_chars: usize,
     calls: &[ChatToolCall],
 ) -> AppResult<Vec<(ToolCall, Ran)>> {
     let mut published = already_published;
     let mut outcomes = Vec::with_capacity(calls.len());
     for call in calls {
         let context = ToolContext {
-            state,
-            session,
-            tenant_id,
+            state: scope.state,
+            session: scope.session,
+            tenant_id: scope.tenant_id,
             already_published: published,
-            tool_output_chars,
+            tool_output_chars: scope.tool_output_chars,
         };
         let tool_call = tool_call_of(call);
         log_event(
-            state,
-            session,
+            scope.state,
+            scope.session,
             "tool",
             "call",
             serde_json::json!({ "name": tool_call.name }),
@@ -418,8 +419,8 @@ async fn run_calls(
         match tools::dispatch(&context, &tool_call).await {
             Outcome::Result(result) => {
                 log_event(
-                    state,
-                    session,
+                    scope.state,
+                    scope.session,
                     "tool",
                     "result",
                     serde_json::json!({
@@ -434,8 +435,8 @@ async fn run_calls(
             Outcome::Waits(question) => outcomes.push((tool_call, Ran::Waits(question))),
             Outcome::Published(result) => {
                 log_event(
-                    state,
-                    session,
+                    scope.state,
+                    scope.session,
                     "tool",
                     "result",
                     serde_json::json!({
@@ -558,12 +559,9 @@ async fn resolve_tool_output_chars(
         workflow_id: None,
         step_key: None,
     };
-    let rows = crate::settings::load_key_rows(
-        &mut conn,
-        tenant_id,
-        SettingKey::LimitsToolOutputChars,
-    )
-    .await?;
+    let rows =
+        crate::settings::load_key_rows(&mut conn, tenant_id, SettingKey::LimitsToolOutputChars)
+            .await?;
     Ok(resolve_usize(
         &rows,
         &chain,
