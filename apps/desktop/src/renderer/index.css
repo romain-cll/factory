@@ -47,7 +47,6 @@
   --ui-sidebar-foreground: light-dark(#131317, #acacac);
 
   --ui-spacing: 0.25rem;
-  --titlebar-height: 0px;
   --ui-radius: 0.625rem;
   --ui-sidebar-radius: var(--radius-md);
   --ui-font-size: 0.875rem;
@@ -72,13 +71,6 @@
   --disabled: 0.5;
 }
 
-:root[data-platform='darwin'] {
-  --titlebar-height: env(
-    titlebar-area-height,
-    calc(var(--control-h-xs) + 2 * var(--inset-md))
-  );
-}
-
 :root[data-theme='system'] {
   color-scheme: light dark;
 }
@@ -92,13 +84,6 @@
 }
 
 @layer components {
-  .titlebar-drag-region {
-    left: env(titlebar-area-x, 0px);
-    width: env(titlebar-area-width, 100%);
-    -webkit-app-region: drag;
-    app-region: drag;
-  }
-
   :is(
     [data-slot='button']:not([data-variant]),
     [data-slot='input'][data-variant='default'],

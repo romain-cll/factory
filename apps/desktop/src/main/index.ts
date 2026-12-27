@@ -34,13 +34,6 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
-    ...(process.platform === 'darwin'
-      ? {
-          titleBarStyle: 'hidden' as const,
-          titleBarOverlay: true,
-          trafficLightPosition: { x: 8, y: 8 },
-        }
-      : {}),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.mjs'),
       sandbox: false,

@@ -45,7 +45,7 @@ export function DefaultAppShell() {
 
 function Shell() {
   return (
-    <div className="flex h-screen overflow-hidden pt-(--titlebar-height)">
+    <div className="flex h-screen overflow-hidden">
       <Sidebar>
         <SidebarHeader className="flex items-center gap-(--inset-sm)">
           <div className="min-w-0 flex-1">
@@ -61,7 +61,7 @@ function Shell() {
           <UserMenu />
         </SidebarFooter>
       </Sidebar>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <main className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
         <Outlet />
       </main>
     </div>

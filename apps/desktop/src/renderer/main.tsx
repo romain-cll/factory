@@ -7,8 +7,6 @@ import { initializeTheme } from './lib/theme'
 import App from './app'
 import './index.css'
 
-document.documentElement.dataset.platform = window.platform ?? 'web'
-
 initializeTheme()
 
 const queryClient = new QueryClient()
