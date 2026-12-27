@@ -438,9 +438,21 @@ its typed client with `pnpm gen`.
 | --- | --- | --- |
 | `GET` | `/settings/catalog` | The **write-time reference** (Decision 2): every key with its wire name, description, allowed levels, seeded default (`null` when none), reference kind, merge behavior and value JSON schema. Drives the desktop forms and PUT validation. Never consulted at resolution time. |
 | `GET` | `/settings` | All rows of the workspace (each carries its level columns, `key`, `value`, `updated_at`). Optional level filters (`channel_id`, `agent_id`, `workflow_id`, `step_key`) narrow to one level. Unknown keys are returned flagged `orphaned: true`. |
-| `GET` | `/settings/resolved?channel_id&agent_id&workflow_id&step_key` | `agent_id` is **required** (the executing agent, a runtime parameter of the resolution — the endpoint mirrors what the engine uses, and the engine always resolves under an executing agent). For each catalogue key, the value **from the rows only**, with origin = the level of the winning row or `unset` (no row anywhere — only possible for keys that seed no default; the UI then shows the consumer's fallback, e.g. "provider default at call time"). Mirrors exactly what the engine would use. |
+| `GET` | `/settings/resolved?category_id&channel_id&agent_id&workflow_id&step_key` | **Every rung is optional** (contract revised after review: a channel-only query must work — "what does this channel inherit via workspace / category"). Resolution runs over the rungs provided in the query, plus the workspace rung always as last resort; an empty query resolves at workspace level. For each catalogue key, the value **from the rows only**, with origin = the level of the winning row or `unset`. Per family: `limits.*` (allowed workspace → step) resolve over whichever provided rungs are allowed levels, most specific wins, workspace row as last resort, `unset` if nothing anywhere; the model family resolves **only** over the agent/workflow/step rungs present in the query, with pair coherence (model + key from the same rank) — when none of those rungs is provided (e.g. a channel-only query), the model family is `unset`: a channel has no model setting, that is correct, not an error. |
 | `PUT` | `/settings/{key}` | Upsert at one level. Body: `{ value, channel_id?, agent_id?, workflow_id?, step_key? }`. Validates against the catalogue (write-time reference): key exists, value shape valid, reference valid, level allowed, target exists. Logs the change. |
 | `DELETE` | `/settings/{key}?channel_id&agent_id&workflow_id&step_key` | Deletes the row at that level (a removed setting is deleted, R14). 404 when absent (Q6). Seeded default rows: reset-in-transaction (P2, validated — see below). Logs the change. Works on orphaned keys too. |
+
+**Optional rungs (resolved endpoint contract, revised after review).** The engine always
+resolves under an executing agent (section 5), but the `resolved` endpoint also serves
+display use cases that have no agent context — e.g. "what does this channel inherit via
+workspace / category". Every rung of the `Chain` is therefore optional: a rung absent
+from the query matches no row, the workspace rung (no level column filled) always matches
+as last resort. `limits.*` resolve over the provided rungs that are allowed levels for the
+key, most specific wins, workspace as last resort, `unset` if nothing anywhere. The model
+family resolves only over the agent/workflow/step rungs present in the query (pair
+coherence per rank, section 5); with none of them provided it is `unset` — the consumer
+then applies its own fallback (e.g. the provider default at call time). No 422 for a
+missing `agent_id`.
 
 **Level addressing** uses one shared `SettingTarget` DTO
 (`{ channel_id?, agent_id?, workflow_id?, step_key? }`) with a `validate_shape()` method —
@@ -649,7 +661,12 @@ enforcement.
   (`agent.model` = A, `agent.key` = A) yields different inherited model/key at the workflow
   and non-overridden step ranks, while the "recherche" step override (model B / key B)
   wins in both cases; inheritance is dynamic, from the executing agent (a runtime
-  parameter), never from a static parent.
+  parameter), never from a static parent; **optional rungs (revised resolved contract)** —
+  channel-only query (`limits.*` inherit channel → category → workspace, agent rows do not
+  match, model family `unset`), agent-only query (`limits.*` over agent → workspace, model
+  pair from the agent rank, channel rows do not match), full chain (step row wins for
+  `limits.*`, model pair from the step rank), empty query (workspace level: workspace rows
+  win, model family `unset`).
 - **`api::handlers::settings`** (pure validation paths): `SettingTarget::validate_shape`
   rejects channel+agent, workflow without agent, step without workflow; PUT rejects unknown
   key, invalid value, disallowed level (`agent.model` at workspace → 422

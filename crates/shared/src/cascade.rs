@@ -6,6 +6,12 @@
 //! resolves as a coherent pair per rank (P1): model id and `*.key` reference
 //! from the same rank, walking step → workflow → **executing agent** — a
 //! runtime parameter, never a static parent (dynamic inheritance).
+//!
+//! Every rung of the chain is optional (Romain's resolved-endpoint contract):
+//! resolution runs over the rungs provided in the query, plus the workspace
+//! rung always as last resort. A rung that is not provided matches no row, so
+//! a channel-only query resolves `limits.*` over channel → category →
+//! workspace and the model family as `Unset` (a channel has no model setting).
 
 use serde::Serialize;
 use serde_json::Value;
@@ -21,9 +27,11 @@ pub fn resolve<T: Clone>(levels: &[Option<T>]) -> Option<T> {
     levels.iter().rev().find_map(Clone::clone)
 }
 
-/// The chain a setting resolves against. `agent_id` is the EXECUTING agent — a
-/// runtime parameter of the execution, not a static parent: workflow and step
-/// levels inherit from whoever runs them (P1, Fred/Bob scenario in the tests).
+/// The chain a setting resolves against. Every rung is optional: resolution
+/// runs over the rungs provided, plus the workspace rung always as last
+/// resort. `agent_id` is the EXECUTING agent — a runtime parameter of the
+/// execution, not a static parent: workflow and step levels inherit from
+/// whoever runs them (P1, Fred/Bob scenario in the tests).
 #[derive(Debug, Clone)]
 pub struct Chain {
     /// The category of the origin channel, `None` for a direct channel or an
@@ -31,9 +39,10 @@ pub struct Chain {
     pub category_id: Option<Uuid>,
     /// The origin channel, `None` for an automatic wake without a channel yet.
     pub channel_id: Option<Uuid>,
-    /// The executing agent. Agent-level rows match this id; workflow and step
+    /// The executing agent, `None` when the query targets a channel or the
+    /// workspace only. Agent-level rows match this id; workflow and step
     /// rows are scoped to the workflow and apply to whoever executes it.
-    pub agent_id: Uuid,
+    pub agent_id: Option<Uuid>,
     /// The workflow being executed, `None` for a free agent.
     pub workflow_id: Option<Uuid>,
     /// The step being executed within the workflow.
@@ -85,7 +94,9 @@ pub struct ResolvedModel {
 /// owner metadata the table CHECK requires, not a filter (P1: dynamic
 /// inheritance, Fred/Bob scenario). Agent rows match the executing agent.
 /// Channel rows match the origin channel before the category (validated
-/// Dec 7th rule). Shapes the table CHECKs refuse never match.
+/// Dec 7th rule). A rung absent from the chain matches no row; the workspace
+/// rung (no level column filled) always matches, as last resort. Shapes the
+/// table CHECKs refuse never match.
 fn rank_of(row: &SettingRow, chain: &Chain) -> Option<SettingLevel> {
     match (
         row.channel_id,
@@ -104,7 +115,7 @@ fn rank_of(row: &SettingRow, chain: &Chain) -> Option<SettingLevel> {
             }
         }
         (None, Some(agent_id), None, None) => {
-            (agent_id == chain.agent_id).then_some(SettingLevel::Agent)
+            (Some(agent_id) == chain.agent_id).then_some(SettingLevel::Agent)
         }
         (None, Some(_owner), Some(workflow_id), None) => {
             (chain.workflow_id == Some(workflow_id)).then_some(SettingLevel::Workflow)
@@ -117,9 +128,10 @@ fn rank_of(row: &SettingRow, chain: &Chain) -> Option<SettingLevel> {
     }
 }
 
-/// Resolves one key for the chain: among the rows matching the chain, the most
-/// specific level wins, restricted to the levels the key may be written at.
-/// `Unset` when no row matches. Reads only the rows — never the catalogue
+/// Resolves one key for the chain: among the rows matching the provided rungs
+/// (the workspace rung always matches, as last resort), the most specific
+/// level wins, restricted to the levels the key may be written at. `Unset`
+/// when no row matches. Reads only the rows — never the catalogue
 /// (Decision 2).
 #[must_use]
 pub fn resolve_key(rows: &[SettingRow], chain: &Chain, key: SettingKey) -> ResolvedSetting {
@@ -155,10 +167,14 @@ fn find_row<'a>(
 /// Resolves the model family as a coherent pair (P1): walks the chain from the
 /// most specific level, the first level carrying a `*.model` row wins, and the
 /// model id, the `*.key` reference and the fallback are read from that **same
-/// rank**. Inheritance is dynamic: workflow and step ranks are scoped to the
-/// workflow and apply to whoever executes it; the agent rank matches the
-/// executing agent. A model row without its key row at the same rank cannot
-/// happen through the API (write-time rule) and defensively resolves `Unset`.
+/// rank**. Only the agent, workflow and step rungs carry model keys, and only
+/// the rungs present in the chain match — a channel-only or empty query
+/// resolves the model family as `Unset` (a channel has no model setting; the
+/// consumer applies its own fallback). Inheritance is dynamic: workflow and
+/// step ranks are scoped to the workflow and apply to whoever executes it; the
+/// agent rank matches the executing agent. A model row without its key row at
+/// the same rank cannot happen through the API (write-time rule) and
+/// defensively resolves `Unset`.
 #[must_use]
 pub fn resolve_model(rows: &[SettingRow], chain: &Chain) -> ResolvedModel {
     for level in FULL_CHAIN.iter().rev() {
@@ -227,7 +243,7 @@ mod tests {
         Chain {
             category_id: None,
             channel_id: None,
-            agent_id,
+            agent_id: Some(agent_id),
             workflow_id,
             step_key: step_key.map(str::to_owned),
         }
@@ -560,5 +576,324 @@ mod tests {
         assert_eq!(resolved.model.as_deref(), Some("C"));
         assert_eq!(resolved.fallback_model.as_deref(), Some("C-mini"));
         assert_eq!(resolved.key_id, Some(key_a));
+    }
+
+    /// Romain's resolved-endpoint contract: every rung is optional. A
+    /// channel-only query resolves `limits.*` over channel → category →
+    /// workspace; the agent row does not match (its rung is not provided) and
+    /// the model family is `Unset` — a channel has no model setting.
+    #[test]
+    fn resolved_channel_only_query() {
+        let category = Uuid::new_v4();
+        let channel = Uuid::new_v4();
+        let agent = Uuid::new_v4();
+        let key_a = Uuid::new_v4();
+        let mut rows = vec![
+            row(
+                "limits.tool_output_chars",
+                Value::from(20_000),
+                None,
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(50_000),
+                Some(category),
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(5_000),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "agent.model",
+                Value::from("C"),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "agent.key",
+                Value::from(key_a.to_string()),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+        ];
+        let chain = Chain {
+            category_id: Some(category),
+            channel_id: Some(channel),
+            agent_id: None,
+            workflow_id: None,
+            step_key: None,
+        };
+        let resolved = resolve_key(&rows, &chain, SettingKey::LimitsToolOutputChars);
+        assert_eq!(resolved.value, Some(Value::from(50_000)));
+        assert_eq!(
+            resolved.origin,
+            SettingOrigin::Level(SettingLevel::Category)
+        );
+        let model = resolve_model(&rows, &chain);
+        assert_eq!(model.origin, SettingOrigin::Unset);
+        assert_eq!(model.model, None);
+        rows.push(row(
+            "limits.tool_output_chars",
+            Value::from(8_000),
+            Some(channel),
+            None,
+            None,
+            None,
+        ));
+        let resolved = resolve_key(&rows, &chain, SettingKey::LimitsToolOutputChars);
+        assert_eq!(resolved.value, Some(Value::from(8_000)));
+        assert_eq!(resolved.origin, SettingOrigin::Level(SettingLevel::Channel));
+    }
+
+    /// An agent-only query resolves `limits.*` over agent → workspace and the
+    /// model pair from the agent rank; channel rows do not match (their rung
+    /// is not provided).
+    #[test]
+    fn resolved_agent_only_query() {
+        let agent = Uuid::new_v4();
+        let channel = Uuid::new_v4();
+        let key_a = Uuid::new_v4();
+        let rows = vec![
+            row(
+                "limits.tool_output_chars",
+                Value::from(20_000),
+                None,
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(8_000),
+                Some(channel),
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(5_000),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "agent.model",
+                Value::from("C"),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "agent.key",
+                Value::from(key_a.to_string()),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+        ];
+        let chain = Chain {
+            category_id: None,
+            channel_id: None,
+            agent_id: Some(agent),
+            workflow_id: None,
+            step_key: None,
+        };
+        let resolved = resolve_key(&rows, &chain, SettingKey::LimitsToolOutputChars);
+        assert_eq!(resolved.value, Some(Value::from(5_000)));
+        assert_eq!(resolved.origin, SettingOrigin::Level(SettingLevel::Agent));
+        let model = resolve_model(&rows, &chain);
+        assert_eq!(model.model.as_deref(), Some("C"));
+        assert_eq!(model.key_id, Some(key_a));
+        assert_eq!(model.origin, SettingOrigin::Level(SettingLevel::Agent));
+        let rows = vec![
+            row(
+                "limits.tool_output_chars",
+                Value::from(20_000),
+                None,
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(8_000),
+                Some(channel),
+                None,
+                None,
+                None,
+            ),
+        ];
+        let resolved = resolve_key(&rows, &chain, SettingKey::LimitsToolOutputChars);
+        assert_eq!(resolved.value, Some(Value::from(20_000)));
+        assert_eq!(
+            resolved.origin,
+            SettingOrigin::Level(SettingLevel::Workspace)
+        );
+    }
+
+    /// The full chain (every rung provided): the step row wins for `limits.*`
+    /// and the model pair comes from the step rank.
+    #[test]
+    fn resolved_full_chain_step_wins() {
+        let category = Uuid::new_v4();
+        let channel = Uuid::new_v4();
+        let agent = Uuid::new_v4();
+        let workflow = Uuid::new_v4();
+        let key_a = Uuid::new_v4();
+        let key_b = Uuid::new_v4();
+        let limits = |value: i64,
+                      channel_id: Option<Uuid>,
+                      agent_id: Option<Uuid>,
+                      workflow_id: Option<Uuid>,
+                      step_key: Option<&str>| {
+            row(
+                "limits.tool_output_chars",
+                Value::from(value),
+                channel_id,
+                agent_id,
+                workflow_id,
+                step_key,
+            )
+        };
+        let rows = vec![
+            limits(20_000, None, None, None, None),
+            limits(50_000, Some(category), None, None, None),
+            limits(8_000, Some(channel), None, None, None),
+            limits(5_000, None, Some(agent), None, None),
+            limits(3_000, None, Some(agent), Some(workflow), None),
+            limits(1_000, None, Some(agent), Some(workflow), Some("recherche")),
+            row(
+                "agent.model",
+                Value::from("C"),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "agent.key",
+                Value::from(key_a.to_string()),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "step.model",
+                Value::from("B"),
+                None,
+                Some(agent),
+                Some(workflow),
+                Some("recherche"),
+            ),
+            row(
+                "step.key",
+                Value::from(key_b.to_string()),
+                None,
+                Some(agent),
+                Some(workflow),
+                Some("recherche"),
+            ),
+        ];
+        let chain = Chain {
+            category_id: Some(category),
+            channel_id: Some(channel),
+            agent_id: Some(agent),
+            workflow_id: Some(workflow),
+            step_key: Some("recherche".to_string()),
+        };
+        let resolved = resolve_key(&rows, &chain, SettingKey::LimitsToolOutputChars);
+        assert_eq!(resolved.value, Some(Value::from(1_000)));
+        assert_eq!(resolved.origin, SettingOrigin::Level(SettingLevel::Step));
+        let model = resolve_model(&rows, &chain);
+        assert_eq!(model.model.as_deref(), Some("B"));
+        assert_eq!(model.key_id, Some(key_b));
+        assert_eq!(model.origin, SettingOrigin::Level(SettingLevel::Step));
+    }
+
+    /// An empty query resolves at workspace level: the workspace rows win,
+    /// agent and channel rows do not match, the model family is `Unset`.
+    #[test]
+    fn resolved_empty_query_is_workspace_level() {
+        let agent = Uuid::new_v4();
+        let channel = Uuid::new_v4();
+        let key_a = Uuid::new_v4();
+        let rows = vec![
+            row(
+                "limits.tool_output_chars",
+                Value::from(20_000),
+                None,
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(8_000),
+                Some(channel),
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(5_000),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "agent.model",
+                Value::from("C"),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+            row(
+                "agent.key",
+                Value::from(key_a.to_string()),
+                None,
+                Some(agent),
+                None,
+                None,
+            ),
+        ];
+        let chain = Chain {
+            category_id: None,
+            channel_id: None,
+            agent_id: None,
+            workflow_id: None,
+            step_key: None,
+        };
+        let resolved = resolve_key(&rows, &chain, SettingKey::LimitsToolOutputChars);
+        assert_eq!(resolved.value, Some(Value::from(20_000)));
+        assert_eq!(
+            resolved.origin,
+            SettingOrigin::Level(SettingLevel::Workspace)
+        );
+        let model = resolve_model(&rows, &chain);
+        assert_eq!(model.origin, SettingOrigin::Unset);
+        assert_eq!(model.model, None);
+        assert_eq!(model.key_id, None);
     }
 }

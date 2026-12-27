@@ -563,8 +563,10 @@ pub async fn list_settings(
     Ok(Json(entries))
 }
 
-/// Query of `GET /settings/resolved`: the chain to resolve. `agent_id` is the
-/// executing agent (P1: dynamic inheritance).
+/// Query of `GET /settings/resolved`: the chain to resolve. Every rung is
+/// optional — resolution runs over the rungs provided, plus the workspace rung
+/// always as last resort. `agent_id` is the executing agent (P1: dynamic
+/// inheritance); without it the model family resolves `Unset`.
 #[derive(Debug, Deserialize)]
 pub struct ResolvedQuery {
     category_id: Option<Uuid>,
@@ -575,25 +577,19 @@ pub struct ResolvedQuery {
 }
 
 /// `GET /settings/resolved`: the effective value of every catalogue key for a
-/// chain, from the rows only, plus the model family resolved as a pair.
-#[utoipa::path(get, path = "/api/v1/settings/resolved", tag = "settings", params(("category_id" = Option<uuid::Uuid>, Query, description = "The category of the origin channel"), ("channel_id" = Option<uuid::Uuid>, Query, description = "The origin channel"), ("agent_id" = Option<uuid::Uuid>, Query, description = "The executing agent (required)"), ("workflow_id" = Option<uuid::Uuid>, Query, description = "The workflow being executed"), ("step_key" = Option<String>, Query, description = "The step being executed")), responses((status = 200, description = "Resolved settings for the chain", body = shared::settings::ResolvedSettings), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse), (status = 422, description = "agent_id is required", body = shared::error::ErrorResponse)))]
+/// chain, from the rows only, plus the model family resolved as a pair. An
+/// empty query resolves at workspace level.
+#[utoipa::path(get, path = "/api/v1/settings/resolved", tag = "settings", params(("category_id" = Option<uuid::Uuid>, Query, description = "The category of the origin channel"), ("channel_id" = Option<uuid::Uuid>, Query, description = "The origin channel"), ("agent_id" = Option<uuid::Uuid>, Query, description = "The executing agent"), ("workflow_id" = Option<uuid::Uuid>, Query, description = "The workflow being executed"), ("step_key" = Option<String>, Query, description = "The step being executed")), responses((status = 200, description = "Resolved settings for the chain", body = shared::settings::ResolvedSettings), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn get_resolved(
     State(state): State<AppState>,
     Extension(auth): Extension<AuthAccount>,
     Query(query): Query<ResolvedQuery>,
 ) -> AppResult<Json<ResolvedSettings>> {
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
-    let Some(agent_id) = query.agent_id else {
-        return Err(AppError::coded(
-            ErrorCode::SettingInvalidLevel,
-            422,
-            "agent_id is required to resolve a chain (the executing agent)",
-        ));
-    };
     let chain = Chain {
         category_id: query.category_id,
         channel_id: query.channel_id,
-        agent_id,
+        agent_id: query.agent_id,
         workflow_id: query.workflow_id,
         step_key: query.step_key,
     };
