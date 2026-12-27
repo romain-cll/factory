@@ -1,5 +1,7 @@
 //! Encrypted secrets (provider keys): write with a provider picked from the catalog,
-//! list (id + provider, never the value), delete by id. Workspace level.
+//! list (id + provider, never the value), delete by id. Workspace level. The upsert
+//! conflict target matches the cascade-wide unique index (migration 1018); this
+//! endpoint writes workspace-level rows only (all level columns NULL).
 
 use axum::{
     extract::{Extension, Path, State},
@@ -34,7 +36,7 @@ pub async fn create_secret(
         SecretMeta,
         r#"INSERT INTO secrets (tenant_id, name, ciphertext, key_version, provider)
            VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (tenant_id, name)
+           ON CONFLICT (tenant_id, channel_id, agent_id, workflow_id, step_key, name)
            DO UPDATE SET ciphertext = EXCLUDED.ciphertext,
                          key_version = EXCLUDED.key_version,
                          provider = EXCLUDED.provider,
