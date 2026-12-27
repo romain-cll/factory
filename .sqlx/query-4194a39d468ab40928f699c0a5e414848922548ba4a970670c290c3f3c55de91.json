@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.body, m.created_at,\n                  m.actor_account_id AS \"account?\", m.actor_agent_id AS \"agent?\",\n                  (SELECT count(*) FROM messages r\n                   WHERE r.tenant_id = m.tenant_id AND r.thread_root_id = m.id) AS \"replies!\"\n           FROM messages m\n           WHERE m.tenant_id = $1 AND m.channel_id = $2 AND m.thread_root_id IS NULL\n           ORDER BY m.created_at DESC\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "body",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "account?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "agent?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "replies!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "4194a39d468ab40928f699c0a5e414848922548ba4a970670c290c3f3c55de91"
+}

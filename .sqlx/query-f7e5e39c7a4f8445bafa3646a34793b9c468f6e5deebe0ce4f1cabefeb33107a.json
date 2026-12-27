@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.name, c.kind\n           FROM channels c\n           WHERE c.tenant_id = $1 AND c.archived_at IS NULL AND (\n               EXISTS (\n                   SELECT 1 FROM channel_members cm\n                   WHERE cm.tenant_id = $1 AND cm.channel_id = c.id AND cm.agent_id = $2\n               )\n               OR (NOT c.is_private AND c.parent_id IS NOT NULL AND EXISTS (\n                   SELECT 1 FROM channel_members cm\n                   WHERE cm.tenant_id = $1 AND cm.channel_id = c.parent_id AND cm.agent_id = $2\n               ))\n           )\n           ORDER BY c.kind, c.name, c.id\n           LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f7e5e39c7a4f8445bafa3646a34793b9c468f6e5deebe0ce4f1cabefeb33107a"
+}

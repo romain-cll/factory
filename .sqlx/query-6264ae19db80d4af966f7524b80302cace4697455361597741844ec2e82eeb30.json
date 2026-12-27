@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM channel_members cm\n               WHERE cm.tenant_id = $1 AND cm.agent_id = $3 AND (\n                   cm.channel_id = $2\n                   OR EXISTS (\n                       SELECT 1 FROM channels c\n                       WHERE c.tenant_id = $1 AND c.id = $2\n                         AND NOT c.is_private AND c.parent_id = cm.channel_id\n                   )\n               )\n           ) AS \"member!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6264ae19db80d4af966f7524b80302cace4697455361597741844ec2e82eeb30"
+}

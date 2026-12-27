@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agents (tenant_id, id, name, mission, status) VALUES ($1, $2, 'Helper', '', 'active')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1dce22e323a5104eab9e80a8ed5bc4cf4a7590c9e01c95468c85cea8972dd54f"
+}
