@@ -37,7 +37,8 @@ function createWindow() {
     ...(process.platform === 'darwin'
       ? {
           titleBarStyle: 'hidden' as const,
-          trafficLightPosition: { x: 16, y: 18 },
+          titleBarOverlay: true,
+          trafficLightPosition: { x: 4, y: 4 },
         }
       : {}),
     webPreferences: {

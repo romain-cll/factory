@@ -73,7 +73,10 @@
 }
 
 :root[data-platform='darwin'] {
-  --titlebar-height: var(--inset-sm);
+  --titlebar-height: env(
+    titlebar-area-height,
+    calc(var(--control-h-xs) + 2 * var(--inset-sm))
+  );
 }
 
 :root[data-theme='system'] {
@@ -90,6 +93,8 @@
 
 @layer components {
   .titlebar-drag-region {
+    left: env(titlebar-area-x, 0px);
+    width: env(titlebar-area-width, 100%);
     -webkit-app-region: drag;
     app-region: drag;
   }
