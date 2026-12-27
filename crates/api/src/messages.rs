@@ -5,12 +5,15 @@
 //! wakes. `announce` runs after the commit: the WebSocket push, then starting
 //! the sessions the mentions woke. A mention wakes an agent only when it is an
 //! effective member of the channel (see `membership`), and at most
-//! `MAX_AGENT_MENTIONS` agents per message.
+//! `limits.max_agent_mentions` agents per message, resolved from the settings
+//! rows over the message's channel chain.
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
+use shared::cascade::{resolve_usize, Chain};
 use shared::error::{AppError, AppResult, ErrorCode};
+use shared::settings::SettingKey;
 use shared::types::{Message, WsEvent};
 
 use crate::membership;
@@ -18,9 +21,11 @@ use crate::routes::AppState;
 use crate::sessions;
 use crate::ws;
 
-/// At most this many agents are woken by one posted message: the first ones
-/// mentioned, in order of appearance. Extra mentions stay text, nothing wakes.
-pub const MAX_AGENT_MENTIONS: usize = 3;
+/// The defensive fallback of `limits.max_agent_mentions` when no row resolves:
+/// only reachable in a hand-edited database, since every workspace holds a
+/// seeded row for this key. The validated cap, never a catalogue lookup at
+/// read time (Decision 2).
+const FALLBACK_MAX_AGENT_MENTIONS: usize = 3;
 
 /// Who writes a message: a person, or an agent through its session.
 pub enum Author {
@@ -55,8 +60,8 @@ pub async fn post(
     tenant_id: Uuid,
     new: NewMessage<'_>,
 ) -> AppResult<Posted> {
-    sqlx::query!(
-        r#"SELECT id FROM channels WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
+    let channel = sqlx::query!(
+        r#"SELECT id, parent_id FROM channels WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
         new.channel_id,
         tenant_id
     )
@@ -114,8 +119,9 @@ pub async fn post(
     .await
     .map_err(AppError::Database)?;
 
+    let mention_cap = mention_cap(&mut **tx, tenant_id, new.channel_id, channel.parent_id).await?;
     let mut woken = Vec::new();
-    for agent_id in extract_mentions(new.body) {
+    for agent_id in extract_mentions(new.body, mention_cap) {
         if !agent_can_be_woken(tx, tenant_id, new.channel_id, agent_id).await? {
             continue;
         }
@@ -126,6 +132,33 @@ pub async fn post(
         }
     }
     Ok(Posted { message, woken })
+}
+
+/// The cap of agent mentions one message wakes, resolved from the settings rows
+/// over the message's channel chain — channel → category → workspace; a
+/// per-message cap needs no agent rung. Reads inside the caller's transaction,
+/// so the cap is the one the posting transaction sees.
+async fn mention_cap(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    channel_id: Uuid,
+    category_id: Option<Uuid>,
+) -> AppResult<usize> {
+    let chain = Chain {
+        category_id,
+        channel_id: Some(channel_id),
+        agent_id: None,
+        workflow_id: None,
+        step_key: None,
+    };
+    let rows = crate::settings::load_key_rows(conn, tenant_id, SettingKey::LimitsMaxAgentMentions)
+        .await?;
+    Ok(resolve_usize(
+        &rows,
+        &chain,
+        SettingKey::LimitsMaxAgentMentions,
+        FALLBACK_MAX_AGENT_MENTIONS,
+    ))
 }
 
 /// After the commit: push the message to the channel room, then queue the
@@ -176,11 +209,15 @@ async fn agent_can_be_woken(
 }
 
 /// Agent ids mentioned in a body — `<@uuid>` — in order of first appearance,
-/// deduplicated, capped at `MAX_AGENT_MENTIONS`. Anything else stays text.
-pub fn extract_mentions(body: &str) -> Vec<Uuid> {
+/// deduplicated, capped at `cap`: the first ones mentioned wake, extra mentions
+/// stay text. Anything else stays text.
+pub fn extract_mentions(body: &str, cap: usize) -> Vec<Uuid> {
     let mut ids: Vec<Uuid> = Vec::new();
     let mut rest = body;
-    while let Some(start) = rest.find("<@") {
+    while ids.len() < cap {
+        let Some(start) = rest.find("<@") else {
+            break;
+        };
         let after = &rest[start + 2..];
         let Some(end) = after.find('>') else {
             break;
@@ -188,9 +225,6 @@ pub fn extract_mentions(body: &str) -> Vec<Uuid> {
         if let Ok(id) = Uuid::parse_str(&after[..end]) {
             if !ids.contains(&id) {
                 ids.push(id);
-                if ids.len() == MAX_AGENT_MENTIONS {
-                    break;
-                }
             }
         }
         rest = &after[end + 1..];
@@ -207,27 +241,44 @@ mod tests {
         let a = Uuid::new_v4();
         let b = Uuid::new_v4();
         let body = format!("hi <@{a}> and <@{b}> again <@{a}>");
-        assert_eq!(extract_mentions(&body), vec![a, b]);
+        assert_eq!(extract_mentions(&body, 3), vec![a, b]);
     }
 
     #[test]
-    fn mentions_are_capped_at_three() {
+    fn mentions_are_capped_at_the_given_cap() {
         let ids: Vec<Uuid> = (0..5).map(|_| Uuid::new_v4()).collect();
         let body = ids
             .iter()
             .map(|id| format!("<@{id}>"))
             .collect::<Vec<_>>()
             .join(" ");
-        assert_eq!(extract_mentions(&body), ids[..3].to_vec());
+        assert_eq!(extract_mentions(&body, 3), ids[..3].to_vec());
+        assert_eq!(extract_mentions(&body, 1), ids[..1].to_vec());
+        assert_eq!(extract_mentions(&body, 5), ids);
+        assert_eq!(extract_mentions(&body, 0), Vec::<Uuid>::new());
     }
 
     #[test]
     fn what_is_not_a_uuid_mention_stays_text() {
-        assert_eq!(extract_mentions("no mention here"), Vec::<Uuid>::new());
+        assert_eq!(extract_mentions("no mention here", 3), Vec::<Uuid>::new());
         assert_eq!(
-            extract_mentions("<@not-a-uuid> and <@>"),
+            extract_mentions("<@not-a-uuid> and <@>", 3),
             Vec::<Uuid>::new()
         );
-        assert_eq!(extract_mentions("<@unterminated"), Vec::<Uuid>::new());
+        assert_eq!(extract_mentions("<@unterminated", 3), Vec::<Uuid>::new());
+    }
+
+    #[test]
+    fn the_fallback_cap_is_the_seeded_default() {
+        let default = SettingKey::LimitsMaxAgentMentions
+            .spec()
+            .default
+            .and_then(|value| value.to_json().as_i64())
+            .and_then(|n| usize::try_from(n).ok());
+        assert_eq!(
+            default,
+            Some(FALLBACK_MAX_AGENT_MENTIONS),
+            "the defensive fallback drifts from the seeded default"
+        );
     }
 }
