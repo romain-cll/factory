@@ -5,7 +5,7 @@
 //! wakes. `announce` runs after the commit: the WebSocket push, then starting
 //! the sessions the mentions woke. A mention wakes an agent only when it is an
 //! effective member of the channel (see `membership`), and at most
-//! MAX_AGENT_MENTIONS agents per message.
+//! `MAX_AGENT_MENTIONS` agents per message.
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -116,7 +116,7 @@ pub async fn post(
 
     let mut woken = Vec::new();
     for agent_id in extract_mentions(new.body) {
-        if !agent_can_be_woken(&mut **tx, tenant_id, new.channel_id, agent_id).await? {
+        if !agent_can_be_woken(tx, tenant_id, new.channel_id, agent_id).await? {
             continue;
         }
         if let Some(session_id) =
@@ -176,7 +176,7 @@ async fn agent_can_be_woken(
 }
 
 /// Agent ids mentioned in a body — `<@uuid>` — in order of first appearance,
-/// deduplicated, capped at MAX_AGENT_MENTIONS. Anything else stays text.
+/// deduplicated, capped at `MAX_AGENT_MENTIONS`. Anything else stays text.
 pub fn extract_mentions(body: &str) -> Vec<Uuid> {
     let mut ids: Vec<Uuid> = Vec::new();
     let mut rest = body;
@@ -223,8 +223,11 @@ mod tests {
 
     #[test]
     fn what_is_not_a_uuid_mention_stays_text() {
-        assert!(extract_mentions("no mention here").is_empty());
-        assert!(extract_mentions("<@not-a-uuid> and <@>").is_empty());
-        assert!(extract_mentions("<@unterminated").is_empty());
+        assert_eq!(extract_mentions("no mention here"), Vec::<Uuid>::new());
+        assert_eq!(
+            extract_mentions("<@not-a-uuid> and <@>"),
+            Vec::<Uuid>::new()
+        );
+        assert_eq!(extract_mentions("<@unterminated"), Vec::<Uuid>::new());
     }
 }
