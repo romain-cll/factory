@@ -907,6 +907,7 @@ async fn the_reader_tool_never_leaves_the_thread_of_its_session() {
         session: &session,
         tenant_id: fixture.tenant_id,
         already_published: false,
+        tool_output_chars: 20_000,
     };
     let call = ToolCall {
         id: "call_1".to_string(),
@@ -1261,7 +1262,8 @@ async fn loaded_session(fixture: &Fixture) -> Session {
 }
 
 /// Runs one tool call in the session's own context and returns what the model
-/// would read, so a test asserts on the tool result, not on the engine.
+/// would read, so a test asserts on the tool result, not on the engine. The cap
+/// is the historical default: the settings-driven cap is tested end to end.
 async fn run_tool(
     fixture: &Fixture,
     session: &Session,
@@ -1273,6 +1275,7 @@ async fn run_tool(
         session,
         tenant_id: fixture.tenant_id,
         already_published: false,
+        tool_output_chars: 20_000,
     };
     let call = ToolCall {
         id: "call_1".to_string(),

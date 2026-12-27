@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use shared::tool::{truncate_middle, ToolFlags, ToolLocation, ToolResult, ToolSpec};
 
-use super::{ToolContext, OUTPUT_CHARS};
+use super::ToolContext;
 use crate::membership;
 
 pub const NAME: &str = "list_members";
@@ -81,7 +81,7 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
     let mut lines: Vec<String> = people.iter().map(|id| format!("user <@{id}>")).collect();
     lines.extend(agents.iter().map(|id| format!("agent <@{id}>")));
     lines.insert(0, format!("{} member(s):", lines.len()));
-    ToolResult::ok(truncate_middle(&lines.join("\n"), OUTPUT_CHARS))
+    ToolResult::ok(truncate_middle(&lines.join("\n"), context.tool_output_chars))
 }
 
 #[cfg(test)]

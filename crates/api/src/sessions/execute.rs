@@ -11,10 +11,12 @@ use futures_util::StreamExt;
 use uuid::Uuid;
 
 use shared::error::{AppError, AppResult, ErrorCode};
+use shared::cascade::{resolve_usize, Chain};
 use shared::model::{
     self, ChatEvent, ChatResponse, ChatStreamBuilder, ChatToolCall, DEFAULT_MAX_TOKENS,
 };
 use shared::projection::{project, SessionPrompt};
+use shared::settings::SettingKey;
 use shared::tool::ToolResult;
 use shared::transcript::{Entry, ToolCall};
 use shared::types::{Agent, Session, SessionStatus, WsEvent};
@@ -34,6 +36,12 @@ const DELTA_FLUSH: Duration = Duration::from_millis(50);
 /// Hard cap of turns in one execution: a model that keeps calling unknown tools
 /// cannot spin forever.
 const MAX_TURNS: usize = 12;
+
+/// The defensive fallback of `limits.tool_output_chars` when no row resolves:
+/// only reachable in a hand-edited database, since every workspace holds a
+/// seeded row for this key. The historical cap, never a catalogue lookup at
+/// read time (Decision 2).
+const FALLBACK_TOOL_OUTPUT_CHARS: usize = 20_000;
 
 /// What a session without a destination is told once its answer reached nobody.
 /// Sent once when an execution ends without anything published: the conclusion
@@ -69,6 +77,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
     let agent = load_agent(state, tenant_id, session.agent_id).await?;
     let key_id = load_key(state, tenant_id).await?;
     let instructions = super::instructions(state, tenant_id, &session).await?;
+    let tool_output_chars = resolve_tool_output_chars(state, tenant_id, &session).await?;
     let mut cancel = state.stops.register(session_id);
     let mut reminded = false;
     let mut published = false;
@@ -137,6 +146,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             tenant_id,
             session_id,
             published,
+            tool_output_chars,
             entry,
             &answer.response.calls,
         )
@@ -325,10 +335,19 @@ async fn record_calls(
     tenant_id: Uuid,
     session_id: Uuid,
     already_published: bool,
+    tool_output_chars: usize,
     entry: Entry,
     calls: &[ChatToolCall],
 ) -> AppResult<Recorded> {
-    let outcomes = run_calls(state, session, tenant_id, already_published, calls).await?;
+    let outcomes = run_calls(
+        state,
+        session,
+        tenant_id,
+        already_published,
+        tool_output_chars,
+        calls,
+    )
+    .await?;
     if let [(_, Ran::Waits(question))] = outcomes.as_slice() {
         super::wait_for_a_person(state, tenant_id, session_id, entry, question).await?;
         return Ok(Recorded {
@@ -373,6 +392,7 @@ async fn run_calls(
     session: &Session,
     tenant_id: Uuid,
     already_published: bool,
+    tool_output_chars: usize,
     calls: &[ChatToolCall],
 ) -> AppResult<Vec<(ToolCall, Ran)>> {
     let mut published = already_published;
@@ -383,6 +403,7 @@ async fn run_calls(
             session,
             tenant_id,
             already_published: published,
+            tool_output_chars,
         };
         let tool_call = tool_call_of(call);
         log_event(
@@ -507,6 +528,50 @@ async fn load_key(state: &AppState, tenant_id: Uuid) -> AppResult<Uuid> {
     })
 }
 
+/// The tool output cap of this execution, resolved once from the settings rows
+/// (docs/design-settings-catalogue.md section 9): the seeded workspace default
+/// unless a more specific rung of the session's chain — origin channel, its
+/// category, the executing agent — overrides it. A setting change applies to
+/// the next execution; the hot loop keeps its current cost.
+async fn resolve_tool_output_chars(
+    state: &AppState,
+    tenant_id: Uuid,
+    session: &Session,
+) -> AppResult<usize> {
+    let mut conn = state.pool.acquire().await.map_err(AppError::Database)?;
+    let category_id = match session.channel_id {
+        Some(channel_id) => sqlx::query_scalar!(
+            r#"SELECT parent_id FROM channels WHERE tenant_id = $1 AND id = $2"#,
+            tenant_id,
+            channel_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(AppError::Database)?
+        .flatten(),
+        None => None,
+    };
+    let chain = Chain {
+        category_id,
+        channel_id: session.channel_id,
+        agent_id: Some(session.agent_id),
+        workflow_id: None,
+        step_key: None,
+    };
+    let rows = crate::settings::load_key_rows(
+        &mut conn,
+        tenant_id,
+        SettingKey::LimitsToolOutputChars,
+    )
+    .await?;
+    Ok(resolve_usize(
+        &rows,
+        &chain,
+        SettingKey::LimitsToolOutputChars,
+        FALLBACK_TOOL_OUTPUT_CHARS,
+    ))
+}
+
 /// Where the session publishes, in words. Never resolved by the model: the row
 /// already carries the ids, so this is context, and publishing needs no argument.
 /// The author is named by her mention, `user <@uuid>` or `agent <@uuid>`: the
@@ -621,5 +686,19 @@ mod tests {
         assert_eq!(first_line(&long, 10).chars().count(), 10);
         let words = "hello wide world of threads";
         assert_eq!(first_line(words, 12), "hello wide");
+    }
+
+    #[test]
+    fn the_fallback_cap_is_the_seeded_default() {
+        let default = SettingKey::LimitsToolOutputChars
+            .spec()
+            .default
+            .and_then(|value| value.to_json().as_i64())
+            .and_then(|n| usize::try_from(n).ok());
+        assert_eq!(
+            default,
+            Some(FALLBACK_TOOL_OUTPUT_CHARS),
+            "the defensive fallback drifts from the seeded default"
+        );
     }
 }
