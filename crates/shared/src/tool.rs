@@ -4,10 +4,11 @@
 //! an MCP server exposes at runtime.
 
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 /// Where a tool runs. `Server` tools execute inside the API; `Client` tools are
 /// sent to the desktop, which runs them and answers with the result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolLocation {
     Server,
@@ -15,7 +16,7 @@ pub enum ToolLocation {
 }
 
 /// One way a call can be dangerous, like the annotations an MCP server publishes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RiskFlag {
     /// Cannot be undone (`rm`, `git reset --hard`).
@@ -33,6 +34,19 @@ pub enum RiskFlag {
 /// without flags is treated as dangerous and always asks for approval.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolFlags(std::collections::BTreeSet<RiskFlag>);
+
+/// The flags serialize as a JSON array of risks, so the schema is an array of
+/// `RiskFlag` references, not an object.
+impl utoipa::PartialSchema for ToolFlags {
+    fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
+        utoipa::openapi::schema::Array::new(utoipa::openapi::schema::Ref::from_schema_name(
+            "RiskFlag",
+        ))
+        .into()
+    }
+}
+
+impl ToSchema for ToolFlags {}
 
 impl ToolFlags {
     #[must_use]
@@ -57,12 +71,13 @@ impl ToolFlags {
 }
 
 /// Declaration of one tool, as the registry holds it and the provider receives it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct ToolSpec {
     pub name: String,
     pub description: String,
     pub location: ToolLocation,
     /// JSON schema of the arguments, validated before the call runs.
+    #[schema(value_type = Object)]
     pub input_schema: serde_json::Value,
     pub flags: ToolFlags,
 }
