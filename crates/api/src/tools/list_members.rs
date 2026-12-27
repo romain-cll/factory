@@ -55,24 +55,27 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
             return ToolResult::error("the members could not be listed");
         }
     };
-    let members = match membership::effective_members_of_channel(
-        &mut conn,
-        context.tenant_id,
-        channel_id,
-    )
-    .await
-    {
-        Ok(members) => members,
-        Err(error) => {
-            tracing::error!(%error, "list_members failed");
-            return ToolResult::error("the members could not be listed");
-        }
-    };
+    let members =
+        match membership::effective_members_of_channel(&mut conn, context.tenant_id, channel_id)
+            .await
+        {
+            Ok(members) => members,
+            Err(error) => {
+                tracing::error!(%error, "list_members failed");
+                return ToolResult::error("the members could not be listed");
+            }
+        };
     if members.is_empty() {
         return ToolResult::ok("this channel has no member yet");
     }
-    let mut people: Vec<Uuid> = members.iter().filter_map(|member| member.account_id).collect();
-    let mut agents: Vec<Uuid> = members.iter().filter_map(|member| member.agent_id).collect();
+    let mut people: Vec<Uuid> = members
+        .iter()
+        .filter_map(|member| member.account_id)
+        .collect();
+    let mut agents: Vec<Uuid> = members
+        .iter()
+        .filter_map(|member| member.agent_id)
+        .collect();
     people.sort_unstable();
     agents.sort_unstable();
     let mut lines: Vec<String> = people.iter().map(|id| format!("user <@{id}>")).collect();

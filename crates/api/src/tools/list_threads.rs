@@ -159,9 +159,7 @@ mod tests {
     fn the_schema_is_the_only_contract_of_the_arguments() {
         let channel = Uuid::new_v4();
         assert!(check_arguments(&json!({ "channel_id": channel.to_string() })).is_ok());
-        assert!(
-            check_arguments(&json!({ "channel_id": channel.to_string(), "limit": 5 })).is_ok()
-        );
+        assert!(check_arguments(&json!({ "channel_id": channel.to_string(), "limit": 5 })).is_ok());
     }
 
     #[test]

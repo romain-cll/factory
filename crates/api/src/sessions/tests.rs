@@ -1313,8 +1313,24 @@ async fn the_channel_listing_shows_only_where_the_agent_is_a_member() {
     let private_child = Uuid::new_v4();
     let unrelated = Uuid::new_v4();
     add_channel(&fixture, category, "category", None, "ops", false).await;
-    add_channel(&fixture, public_child, "channel", Some(category), "public-child", false).await;
-    add_channel(&fixture, private_child, "channel", Some(category), "private-child", true).await;
+    add_channel(
+        &fixture,
+        public_child,
+        "channel",
+        Some(category),
+        "public-child",
+        false,
+    )
+    .await;
+    add_channel(
+        &fixture,
+        private_child,
+        "channel",
+        Some(category),
+        "private-child",
+        true,
+    )
+    .await;
     add_channel(&fixture, unrelated, "channel", None, "elsewhere", false).await;
     join_channel_as_agent(&fixture, fixture.channel_id, fixture.agent_id).await;
     join_channel_as_agent(&fixture, category, fixture.agent_id).await;
@@ -1455,11 +1471,7 @@ async fn the_thread_listing_reads_a_member_channel_and_refuses_the_others() {
         "{}",
         listed.content
     );
-    assert!(
-        listed.content.contains("(1 replies)"),
-        "{}",
-        listed.content
-    );
+    assert!(listed.content.contains("(1 replies)"), "{}", listed.content);
 
     let refused = run_tool(
         &fixture,
