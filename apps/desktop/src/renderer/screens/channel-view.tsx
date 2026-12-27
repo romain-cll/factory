@@ -300,7 +300,7 @@ export default function ChannelView() {
   const channelChat = (
     <AppShell>
       <AppShellHeader className="border-b">
-        <ChatHeader title={`#${channelName}`} />
+        <ChatHeader title={`#${channelName}`} showSidebarToggle />
       </AppShellHeader>
       <AppShellContent>
         <ChatView
