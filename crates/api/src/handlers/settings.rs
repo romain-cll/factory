@@ -829,10 +829,19 @@ mod db_tests {
             tx.commit().await.expect("commit");
         }
         let rows = fetch_rows(&pool, tenant_id).await.expect("rows");
-        assert_eq!(rows.len(), 1, "only the defaulted key is seeded");
-        assert_eq!(rows[0].key, "limits.tool_output_chars");
-        assert_eq!(rows[0].value, Value::from(20_000));
-        assert!(rows[0].channel_id.is_none() && rows[0].agent_id.is_none());
+        assert_eq!(rows.len(), 2, "one row per defaulted key is seeded");
+        let tool_output = rows
+            .iter()
+            .find(|row| row.key == "limits.tool_output_chars")
+            .expect("the tool output cap row");
+        assert_eq!(tool_output.value, Value::from(20_000));
+        assert!(tool_output.channel_id.is_none() && tool_output.agent_id.is_none());
+        let mentions = rows
+            .iter()
+            .find(|row| row.key == "limits.max_agent_mentions")
+            .expect("the mention cap row");
+        assert_eq!(mentions.value, Value::from(3));
+        assert!(mentions.channel_id.is_none() && mentions.agent_id.is_none());
     }
 
     #[tokio::test]
@@ -915,9 +924,13 @@ mod db_tests {
             "the seeded workspace row resets instead of being removed"
         );
         let rows = fetch_rows(&pool, tenant_id).await.expect("rows");
-        assert_eq!(rows.len(), 1);
+        let tool_output = rows
+            .iter()
+            .filter(|row| row.key == "limits.tool_output_chars")
+            .collect::<Vec<_>>();
+        assert_eq!(tool_output.len(), 1);
         assert_eq!(
-            rows[0].value,
+            tool_output[0].value,
             Value::from(20_000),
             "reset to the catalogue default"
         );
@@ -955,7 +968,16 @@ mod db_tests {
         tx.commit().await.expect("commit");
         assert!(!reset, "an agent-level override is removed, not reset");
         let rows = fetch_rows(&pool, tenant_id).await.expect("rows");
-        assert_eq!(rows.len(), 1, "only the workspace row remains");
+        let tool_output = rows
+            .iter()
+            .filter(|row| row.key == "limits.tool_output_chars")
+            .collect::<Vec<_>>();
+        assert_eq!(
+            tool_output.len(),
+            1,
+            "only the workspace row of the key remains"
+        );
+        assert!(tool_output[0].agent_id.is_none());
     }
 
     #[tokio::test]
