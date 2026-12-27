@@ -7,7 +7,8 @@ Stack: TanStack Router + TanStack Query (server state), Zustand (UI state),
 i18next (typed keys), ui-sdk (`@ui-sdk/react`) behaviors with styled components
 vendored in `src/renderer/components/ui/`.
 Spacing / radius / sizing tokens come from the theme CSS (`src/renderer/index.css`,
-see Design tokens below), as do the colors: no component states one of its own.
+see Design tokens below). Colors come from `@ui-sdk/core/web.css` and its `--ui-*`
+tokens: no component states a palette of its own.
 
 ## Rules
 
@@ -44,11 +45,22 @@ screen opened, and visually verified with a screenshot and the accessibility tre
 focus ring, overlay open/close states, empty and loading states. The verified items must
 be reported in the final message.
 
-**R9 — Theme colors only.** A class list names a theme token (`bg-primary`,
-`text-muted-foreground`, `border-border`), never a palette color (`text-neutral-400`,
-`bg-white`, `border-red-500`) and never a raw literal (`bg-[#fff]`). An opacity modifier on
-a token is expected (`bg-foreground/10`, `ring-ring/40`). Enforced by ESLint
-`local/color-tokens` everywhere in `src/renderer/`, vendored components included.
+**R9 — Theme colors only.** Colors come from the ui-sdk `--ui-*` tokens. A class list
+never uses a palette color (`text-neutral-400`, `bg-white`, `border-red-500`), a raw literal
+(`bg-[#fff]`) or a retired semantic token (`text-foreground`, `bg-surface`, `border-line`).
+Custom elements may reference the default tokens directly (`bg-(--ui-muted)`,
+`text-(--ui-muted-foreground)`). Theme iterations override `--ui-*` once in `index.css`.
+Enforced by ESLint `local/color-tokens` everywhere in `src/renderer/`, vendored components
+included.
+
+## Layout
+
+`AppLayout` owns the sidebar and the main element. The main renders route shells
+directly: `AppShell` composes one header and one content area, and the channel and
+thread each own one. Their `Resizable` handle spans the full available height and
+supports pointer and keyboard resizing. Other routes use `DefaultAppShell` for the
+standard app chrome. `SessionPanel` keeps its existing static separator until the
+session layout is designed.
 
 ## Design tokens
 
@@ -56,34 +68,49 @@ Declared once in `src/renderer/index.css`; components never restate the value.
 
 | Token | Value | Used by |
 | --- | --- | --- |
-| `rounded-xs` | 6 px | `sm` text and icon buttons, `sm` tree rows |
-| `rounded-sm` | 8 px | `sm` inputs, inline tokens |
-| `rounded-md` | 10 px | `md` controls and compact surfaces: buttons, inputs, tabs, tree rows, cards, popover triggers, OTP slots |
-| `rounded-lg` | 14 px | popover, menu and select panels |
-| `rounded-xl` | 18 px | dialogs, the composer card |
-| `h-(--button-h-sm)` | 26 px | `sm` text and icon buttons, `sm` tree rows |
-| `h-(--button-h-md)` | 34 px | `md` text and icon buttons, `md` tree rows, menu and popover items |
+| `--ui-sidebar-radius` | `var(--radius-md)` = 10 px | sidebar rows only |
+| `rounded-md` / `--radius-md` | `var(--ui-radius)` = 10 px | popup items and inline badges |
+| `rounded-lg` / `--radius-lg` | `calc(var(--ui-radius) + 4 px)` = 14 px | inputs, textareas, OTP slots, token editor, menu/popover/select panels |
+| `rounded-xl` / `--radius-xl` | `calc(var(--ui-radius) + 8 px)` = 18 px | cards, dialogs and the composer |
+| `rounded-full` / `--radius-full` | 9999 px | buttons, tabs, visual triggers, segmented control, avatars and status dots |
+| `h-(--button-h-sm)` | 26 px | `sm` text and icon buttons |
+| `h-(--button-h-md)` | 34 px | `md` text and icon buttons, menu and popover items |
 | `h-(--control-h-xs)` | 24 px | avatars |
-| `h-(--control-h-sm)` | 28 px | small inputs |
+| `h-(--control-h-sm)` | 28 px | small inputs, sidebar rows |
 | `h-(--control-h-md)` | 32 px | inputs, tabs |
 | `h-(--control-h-xl)` | 44 px | OTP slots, composer textarea minimum |
 | `--inset-sm` / `md` / `lg` / `xl` | 4 / 8 / 24 / 16 px | popover panel / app chrome / pages / composer |
-| `text-2xs` | 11 px | avatar initials |
+| `--font-size` | `calc(var(--ui-font-size) - 3 px)` = 11 px | avatar initials, small labels and tool details |
 
-Radius follows the control height, never its role: a control and the surface that
-contains it never disagree. A control nested in a padded surface takes the radius that
-keeps the curves concentric (inner = outer − inset, so a `md` item inside a `lg` panel
-with a 4 px inset). The composer card is the one exception: it keeps `rounded-xl`
-whatever it contains, because it is a large input surface rather than a control.
+Radius follows the component role rather than its height. Buttons, tabs and visual
+triggers use `rounded-full`; popup items and inline badges use `rounded-md`; inputs and
+floating panels use `rounded-lg`; cards, dialogs and the composer use `rounded-xl`.
+Sidebar rows are the only consumers of `--ui-sidebar-radius`, currently an alias for
+`--radius-md`. The composer keeps its card radius while its token editor uses the input
+radius. Embedded listboxes use their `bare` variant inside popovers so only the popover
+paints a surface.
 
 Text buttons have fixed heights and more horizontal than vertical padding: `sm` is 26 px
-high with `px-2 py-0.5` and `rounded-xs`, and `md` is 34 px high with `px-3 py-1.5` and
-`rounded-md` and is the default. Use `sm` for compact text controls nested inside another
-control or row, and `md` for standalone actions. `size="icon-sm"` and `size="icon-md"`
-render 26/34 px squares with the matching radius and preserve the chosen color variant; use
-them for icon-only actions. Tree labels use the same 26/34 px heights, so an `icon-sm`
-button nested in a `md` row keeps a 4 px vertical and trailing inset. Inputs and tabs take
-a control height token instead, so a form keeps a predictable row height.
+high with `px-2 py-0.5`, and `md` is 34 px high with `px-3 py-1.5` and is the default.
+Both use `rounded-full`. Use `sm` for compact text controls nested inside another control
+or row, and `md` for standalone actions. `size="icon-sm"` and `size="icon-md"` render
+26/34 px squares with the same full radius and preserve the chosen color variant; use them
+for icon-only actions. Inputs and tabs take a control height token instead, so a form
+keeps a predictable row height.
+
+Sidebar tree wrappers in `components/sidebar/tree.tsx` own the row presentation.
+`SidebarNavigation` renders one `SidebarTree`: a static Logs/Agents `SidebarTreeSection`, an
+optional orphan-channel section, then one `SidebarCategory` branch per category. Navigation,
+category and channel labels share `h-(--control-h-sm)` (28 px), `rounded-(--ui-sidebar-radius)`
+and 8 px horizontal padding. Categories use `text-xs` and navigation/channel labels use `text-sm`,
+without changing the fixed row height. Categories use normal-weight sidebar-foreground text at rest
+and primary text on hover; channels use muted-foreground text at rest and primary text on hover and
+current states. Rows use
+sidebar-item-background-hover on hover and muted on current, with current taking precedence. The
+root tree's `gap-(--inset-xl)` (16 px) separates its direct
+children. Sections and category groups use `gap-0`, and items have no margin, so rows inside a
+section or branch stay contiguous. Channel rows omit `children`, so only categories are branches.
+`ui/tree` keeps only the structure and group animation, without a default gap.
 
 Enforced by ESLint `local/design-tokens`: a file that authors control geometry
 (`src/renderer/components/ui/`) may write numeric padding, because its size matrices are
@@ -93,39 +120,66 @@ fluid sizes (`full`, `auto`, `screen`) and arbitrary `(...)` or `[...]` values a
 
 ## Color tokens
 
-Declared in the same file, on the same principle: the raw values live in `:root` and are
-mapped to Tailwind utilities in the `@theme inline` block, so a dark theme becomes one
-block of overrides instead of a sweep through the components.
+Colors override the ui-sdk defaults with a Linear-inspired palette.
+`src/renderer/index.css` imports `@ui-sdk/core/layer.css`, then Tailwind, then
+`@ui-sdk/core/web.css` in the `components` layer. The default declarations stay in `web.css`
+and are not duplicated: `index.css` contains only the overrides and the app foundations.
+No custom `--color-*` mapping is used.
 
-| Token | Value | Used by |
-| --- | --- | --- |
-| `background` | white | the content surface |
-| `foreground` | neutral-900 | default ink, titles, and the ink of every tint |
-| `muted-foreground` | neutral-600 | secondary text: message bodies, row labels, tabs |
-| `faint-foreground` | neutral-500 | tertiary text: category labels, timestamps, placeholders |
-| `popover` / `popover-foreground` | white / foreground | floating surfaces: popover, dialog, composer card |
-| `muted` | neutral-100 | skeleton blocks |
-| `border` | neutral-200 | dividers, separators, panel edges |
-| `input` | neutral-300 | control edges: inputs, OTP slots |
-| `ring` | neutral-400 | focus ring, consumed at `/40` |
-| `scrim` | black | dialog backdrop, consumed at `/25` |
-| `primary` / `primary-foreground` | neutral-900 / neutral-50 | avatar, outline button border, filled button ink |
-| `button-primary-background` (+ `-hover`), `button-primary-shadow` | vertical neutral gradient / inset outline and outer shadow | filled button through `bg-button-primary`, `hover:bg-button-primary-hover` and `shadow-button-primary` |
-| `secondary`, `accent` (+ `-foreground`) | neutral-100 / neutral-900 | reserved for a filled secondary control and a filled highlight |
-| `destructive` (+ `-foreground`) | red-600 | field errors, invalid input state |
-| `success` (+ `-foreground`) | green-500 | valid input state |
+The renderer stores the theme preference (`system`, `light` or `dark`) in localStorage under
+`factory-theme-preference`. `index.html` applies it before the bundle to avoid a flash, and
+`lib/theme.ts` owns updates and cross-window storage events. The matching
+`:root[data-theme=...]` rules set `color-scheme`, so `light-dark()` resolves every token.
 
-The sidebar repeats those names behind a `sidebar` prefix: `sidebar`, `sidebar-foreground`,
-`sidebar-muted-foreground`, `sidebar-faint-foreground`, `sidebar-primary`,
-`sidebar-primary-foreground`, `sidebar-border`, `sidebar-ring`. The
-`<aside data-slot="sidebar">` re-points the unprefixed variables to them, so a component
-dropped in the sidebar picks up the sidebar palette with no prop and no second class
-matrix, and a panel portalled out of the sidebar falls back to the content palette.
+`web.css` declares the following tokens on `:root`, using `light-dark()` and following the
+system color scheme:
 
-Two shades collapse into one token: neutral 400 to 700 is three levels here (500, 600,
-900), which is what a text ramp needs (tertiary, secondary, foreground) and what the 4.5:1
-contrast minimum allows.
+| Token | Used by |
+| --- | --- |
+| `--ui-background` / `--ui-foreground` | page and popup surfaces, and their content text |
+| `--ui-sidebar-background` / `--ui-sidebar-foreground` | sidebar surface and base text |
+| `--ui-sidebar-item-background-hover` | hover surface of sidebar tree rows and popover triggers |
+| `--ui-muted` / `--ui-muted-foreground` | hover and selected fills, hints and secondary text |
+| `--ui-border` | dividers, popup edges and the base border color |
+| `--ui-input` | default borders of inputs, selects, checkboxes and buttons; aliases `--ui-border` |
+| `--ui-primary` / `--ui-primary-foreground` | active and content text, checked and filled states, and their text |
+| `--ui-control-background` | default surface of neutral buttons, inputs, selects, popovers, tabs and textareas |
+| `--ui-control-background-hover` | hover surface of neutral controls |
+| `--ui-control-background-active` | active, pressed and focused surface of neutral controls |
+| `--ui-control-foreground` | base text of neutral controls and field labels |
+| `--ui-control-border-active` | hover, active and focused control borders |
+| `--ui-destructive` | errors and invalid borders |
+| `--ui-ring` / `--ui-ring-border` | focus outline and focused field border |
+| `--ui-overlay` / `--ui-shadow` | modal backdrop and popup shadows |
+| `--ui-shadow-left` | directional shadow cast left by the thread separator |
 
-Tints stay alpha on the ink (`hover:bg-foreground/10`, `data-[current]:bg-foreground/15`,
-`hover:bg-primary/80`), never a filled `muted` or `accent`, so a control keeps its hover
-visible on any surface and stacking two of them never hides the second.
+The app-level control and sidebar-row tokens are semantic extensions: ui-sdk has no separate
+tokens for surfaces that differ from the page or sidebar surface. The light palette keeps `#ffffff`
+for the page and `#f7f7f9` for the sidebar, with `#f1f1f4` for neutral controls, `#e4e4e9` for
+control and sidebar hover backgrounds, `#d4d4dc` for active/muted fills and borders.
+Input borders alias the classic border token in both color schemes. The dark palette uses `#151516`
+for the page, `#08090a` for the sidebar, `#222222` for neutral controls, muted fills and current
+sidebar rows, `#2f2f2e` for control hover backgrounds, `#3c3c3a` for control active/focused
+backgrounds, `#151616` for sidebar row hover backgrounds, `#2c2c2c` for borders, `#5f5f5f` for
+active borders, `#acacac` for secondary UI text, `#e8e8e9` for foreground and `#f7f8f8` for primary/content text. Solid, ghost
+and destructive button variants keep their semantics; bare inputs and textareas stay transparent.
+
+Iterate the theme by overriding these `--ui-*` color tokens on `:root` in `index.css`.
+The same block keeps the app's non-color foundations: `--ui-spacing`,
+`--ui-radius`, `--ui-sidebar-radius`, `--ui-font-size`, `--ui-line-height`, `--ui-font-sans` and
+`--ui-font-mono`.
+The body uses `--ui-background` and `--ui-foreground`; the base layer maps border color to
+`--ui-border`. The sidebar applies its surface and foreground directly in its component instead
+of remapping `--ui-background` or `--ui-foreground`, so dialogs and other overlays keep the root
+page tokens. Active sidebar rows use `--ui-primary` explicitly. Sidebar popover triggers
+use the sidebar surface at rest, sidebar-item-background-hover on hover and muted when active.
+Their portalled content explicitly applies `--ui-sidebar-background`. Popover active fills follow
+`data-open`, not focus, so returning focus to the trigger after dismissal leaves no active fill.
+Ui-sdk parts consume the same
+tokens for colors, focus and shadows. Component overrides cover the sidebar presentation, neutral
+control surfaces and states, ghost buttons, field labels, select content and rounded tabs;
+they reuse theme tokens instead of introducing another color scale.
+
+Custom elements outside the ui-sdk catalog reference the same theme tokens directly,
+for example `bg-(--ui-muted)`, `bg-(--ui-primary)` or `shadow-(--ui-shadow)`. They do not
+introduce another color scale.

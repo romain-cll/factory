@@ -67,7 +67,7 @@ export function Composer({ pending, onSend, placeholder }: Props) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="mx-(--inset-md) mb-(--inset-md) rounded-xl border border-border bg-popover p-(--inset-xl) shadow-sm"
+      className="mx-(--inset-md) mb-(--inset-md) flex flex-col gap-(--inset-sm) rounded-xl border bg-(--ui-control-background) p-(--inset-sm) shadow-(--ui-shadow)"
     >
       <TokenInput
         value={draft}
@@ -77,6 +77,7 @@ export function Composer({ pending, onSend, placeholder }: Props) {
         renderToken={(token) => <TokenInputToken>@{token.label}</TokenInputToken>}
       >
         <TokenInputEditor
+          className="composer-input border-0 bg-(--ui-control-background)"
           placeholder={hint}
           aria-label={hint}
           onKeyDown={handleKeyDown}
@@ -98,7 +99,7 @@ export function Composer({ pending, onSend, placeholder }: Props) {
         </TriggerMenu>
       </TokenInput>
       <div className="flex items-center justify-between">
-        <Button type="button" variant="ghost" size="icon-md" aria-label={t('channels.attach')}>
+        <Button type="button" variant="outline" size="icon-md" aria-label={t('channels.attach')}>
           <Icon icon={AddIcon} />
         </Button>
         <Button type="submit" size="icon-md" disabled={!body || pending} aria-label={t('channels.send')}>

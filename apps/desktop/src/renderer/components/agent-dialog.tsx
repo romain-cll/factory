@@ -79,7 +79,6 @@ export function AgentDialog({ agent, onClose }: AgentDialogProps) {
               autoFocus
               value={name}
               onValueChange={setName}
-              className="border-input focus-visible:ring-ring/40"
             />
           </Field>
           <Field name="mission">

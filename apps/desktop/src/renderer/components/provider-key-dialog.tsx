@@ -69,9 +69,9 @@ export function ProviderKeyDialog({ secret, onClose }: ProviderKeyDialogProps) {
             <Input
               autoFocus
               readOnly={secret !== null}
+              className="read-only:text-(--ui-muted-foreground)"
               value={name}
               onValueChange={setName}
-              className="border-input read-only:text-muted-foreground focus-visible:ring-ring/40"
             />
           </Field>
           <Field name="provider">
@@ -102,7 +102,6 @@ export function ProviderKeyDialog({ secret, onClose }: ProviderKeyDialogProps) {
               autoComplete="off"
               value={value}
               onValueChange={setValue}
-              className="border-input focus-visible:ring-ring/40"
             />
             {secret ? <FieldDescription>{t('keys.value.replace')}</FieldDescription> : null}
             <FieldError>{errorCode ? translateError(errorCode) : ''}</FieldError>

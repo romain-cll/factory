@@ -11,13 +11,13 @@ type ClassNameProp<T> = Omit<T, 'className'> & { className?: string }
 type InputSize = 'sm' | 'md'
 
 const inputSizes: Record<InputSize, string> = {
-  sm: `h-(--control-h-sm) rounded-sm px-2`,
-  md: `h-(--control-h-md) rounded-md px-3`,
+  sm: `h-(--control-h-sm) rounded-lg px-2`,
+  md: `h-(--control-h-md) rounded-lg px-3`,
 }
 
 const inputVariants = {
-  default: `w-full border bg-background text-sm outline-none focus-visible:ring-2`,
-  bare: `min-w-0 flex-1 bg-transparent p-0 text-sm outline-none focus-visible:ring-0`,
+  default: `w-full border text-sm`,
+  bare: `min-w-0 flex-1 p-0 text-sm`,
 }
 
 type InputProps = Omit<ComponentProps<typeof UiInput>, 'className' | 'size'> & {
@@ -28,7 +28,7 @@ type InputProps = Omit<ComponentProps<typeof UiInput>, 'className' | 'size'> & {
 
 export function Input({ className, variant = 'default', size = 'md', ...props }: InputProps) {
   const sizing = variant === 'default' ? inputSizes[size] : ''
-  return <UiInput className={cn(inputVariants[variant], sizing, className)} {...props} />
+  return <UiInput {...props} data-variant={variant} className={cn(inputVariants[variant], sizing, className)} />
 }
 
 export function InputGroup({
@@ -39,7 +39,7 @@ export function InputGroup({
   return (
     <UiInputGroup
       className={cn(
-        `flex w-full items-center gap-1 border bg-background text-sm has-[input:focus-visible]:ring-2`,
+        `flex w-full items-center gap-1 border text-sm`,
         inputSizes[size],
         className,
       )}
@@ -51,7 +51,7 @@ export function InputGroup({
 export function InputClear({ className, ...props }: ClassNameProp<ComponentProps<typeof UiInputClear>>) {
   return (
     <UiInputClear
-      className={cn(`flex shrink-0 items-center rounded-sm text-faint-foreground hover:text-muted-foreground`, className)}
+      className={cn(`flex shrink-0 items-center rounded-full`, className)}
       {...props}
     />
   )

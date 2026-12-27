@@ -3,12 +3,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import type { components } from '@/api/schema'
+import { AppShell, AppShellContent, AppShellHeader } from '@/components/app-shell'
+import { ChatHeader } from '@/components/chat/chat-header'
 import type { ChatMessageData } from '@/components/chat/chat-message'
 import { ChatView } from '@/components/chat/chat-view'
 import { Composer } from '@/components/chat/composer'
 import { QuestionCard, answerOf } from '@/components/chat/question-card'
 import { SessionPanel } from '@/components/chat/session-panel'
 import { ThreadPanel } from '@/components/chat/thread-panel'
+import { Resizable, ResizableHandle, ResizablePanel } from '@/components/ui/resizable'
 import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/api'
 import { useSession } from '@/lib/session'
@@ -283,22 +286,10 @@ export default function ChannelView() {
   const threadWriting = (sessions ?? []).some((item) => item.status === 'running')
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
-  const threadSessions = (sessions ?? []).map((item) => ({
-    id: item.id,
-    agent: agentName(item.agent_id),
-    status: item.status,
-  }))
-
   const openThread = (rootId: string) =>
     navigate({ to: '/channels/$channelId', params: { channelId }, search: { thread: rootId } })
   const closeThread = () =>
     navigate({ to: '/channels/$channelId', params: { channelId }, search: {} })
-  const openSession = (id: string) =>
-    navigate({
-      to: '/channels/$channelId',
-      params: { channelId },
-      search: { thread: threadId ?? undefined, session: id },
-    })
   const closeSession = () =>
     navigate({
       to: '/channels/$channelId',
@@ -306,59 +297,85 @@ export default function ChannelView() {
       search: { thread: threadId ?? undefined },
     })
 
-  return (
-    <div className="flex min-h-0 flex-1">
-      <ChatView
-        items={channelItems}
-        empty={
-          <>
-            <p className="text-base font-medium text-foreground">
-              {t('channels.welcome', { channel: channelName })}
-            </p>
-            <p className="text-sm text-muted-foreground">{t('channels.empty')}</p>
-          </>
+  const channelChat = (
+    <AppShell>
+      <AppShellHeader className="border-b">
+        <ChatHeader title={`#${channelName}`} showSidebarToggle />
+      </AppShellHeader>
+      <AppShellContent>
+        <ChatView
+          items={channelItems}
+          empty={
+            <>
+              <p className="text-base font-medium">
+                {t('channels.welcome', { channel: channelName })}
+              </p>
+              <p className="text-sm">{t('channels.empty')}</p>
+            </>
+          }
+          composer={<Composer pending={posting} onSend={(body) => post(body)} />}
+          resolveMention={mentionName}
+          onOpenThread={openThread}
+          activeThreadId={threadId}
+        />
+      </AppShellContent>
+    </AppShell>
+  )
+  const threadChat =
+    threadId && thread ? (
+      <ThreadPanel
+        root={toData(thread.thread.message, thread.thread.reply_count)}
+        items={threadItems}
+        writing={threadWriting}
+        composer={
+          <Composer
+            pending={replying}
+            onSend={(body) => reply(body)}
+            placeholder={t('channels.thread.placeholder')}
+          />
         }
-        composer={<Composer pending={posting} onSend={(body) => post(body)} />}
         resolveMention={mentionName}
-        onOpenThread={openThread}
+        onClose={closeThread}
       />
-      {threadId && thread && (
+    ) : null
+  const sessionChat =
+    sessionId && session ? (
+      <SessionPanel
+        session={session}
+        agent={agentName(session.agent_id)}
+        stream={streams[session.id]?.text ?? ''}
+        sending={noting}
+        answering={answering}
+        resolveMention={mentionName}
+        onSend={(text) => note(text)}
+        onAnswer={(text) => answer({ sessionId: session?.id ?? '', text })}
+        onStop={() => stop()}
+        onClose={closeSession}
+      />
+    ) : null
+
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <Resizable key={threadChat ? (threadId ?? 'thread') : 'channel'}>
+        <ResizablePanel defaultSize={threadChat ? 35 : 100} minSize={20}>
+          {channelChat}
+        </ResizablePanel>
+        {threadChat && (
+          <>
+            <ResizableHandle
+              aria-label={t('channels.thread.resize')}
+              className="thread-separator"
+            />
+            <ResizablePanel defaultSize={65} minSize={20}>
+              {threadChat}
+            </ResizablePanel>
+          </>
+        )}
+      </Resizable>
+      {sessionChat && (
         <>
           <Separator orientation="vertical" />
-          <ThreadPanel
-            root={toData(thread.thread.message, thread.thread.reply_count)}
-            items={threadItems}
-            sessions={threadSessions}
-            activeSessionId={sessionId}
-            writing={threadWriting}
-            onOpenSession={openSession}
-            composer={
-              <Composer
-                pending={replying}
-                onSend={(body) => reply(body)}
-                placeholder={t('channels.thread.placeholder')}
-              />
-            }
-            resolveMention={mentionName}
-            onClose={closeThread}
-          />
-        </>
-      )}
-      {sessionId && session && (
-        <>
-          <Separator orientation="vertical" />
-          <SessionPanel
-            session={session}
-            agent={agentName(session.agent_id)}
-            stream={streams[session.id]?.text ?? ''}
-            sending={noting}
-            answering={answering}
-            resolveMention={mentionName}
-            onSend={(text) => note(text)}
-            onAnswer={(text) => answer({ sessionId: session?.id ?? '', text })}
-            onStop={() => stop()}
-            onClose={closeSession}
-          />
+          {sessionChat}
         </>
       )}
     </div>

@@ -54,9 +54,9 @@ export function SessionPanel({
   const question = session.status === 'waiting_user' ? open : undefined
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col border-l border-border">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col border-l">
       <header className="flex shrink-0 items-center gap-2 px-(--inset-md) py-(--inset-sm)">
-        <span className="truncate text-sm font-medium text-foreground">{agent}</span>
+        <span className="truncate text-sm font-medium">{agent}</span>
         <SessionStatusBadge
           status={session.status}
           errorCode={session.error_code}
@@ -78,17 +78,17 @@ export function SessionPanel({
               return (
                 <div
                   key={entry.id}
-                  className="mx-(--inset-md) rounded-md border border-border bg-muted p-(--inset-md)"
+                  className="mx-(--inset-md) rounded-xl border bg-(--ui-muted) p-(--inset-md)"
                 >
-                  <p className="text-2xs font-medium tracking-wide text-faint-foreground uppercase">
+                  <p className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
                     {t('session.input')}
                   </p>
-                  <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+                  <p className="text-sm break-words whitespace-pre-wrap">
                     {splitMentions(entry.text, resolveMention, t('channels.agent')).map((chunk) =>
                       chunk.mention ? (
                         <span
                           key={chunk.key}
-                          className="rounded-sm bg-foreground/10 px-(--inset-sm) font-medium text-foreground"
+                          className="rounded-md bg-(--ui-muted) px-(--inset-sm) font-medium"
                         >
                           {chunk.text}
                         </span>

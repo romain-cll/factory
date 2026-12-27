@@ -16,14 +16,14 @@ export function PendingInputs({ entries }: Props) {
   return (
     <section
       aria-label={t('session.queue.title')}
-      className="mx-(--inset-md) mb-(--inset-sm) flex flex-col gap-1 rounded-md border border-border p-(--inset-sm)"
+      className="mx-(--inset-md) mb-(--inset-sm) flex flex-col gap-1 rounded-xl border p-(--inset-sm)"
     >
-      <span className="text-2xs font-medium tracking-wide text-faint-foreground uppercase">
+      <span className="text-[length:var(--font-size)] font-medium tracking-wide uppercase">
         {t('session.queue.title')}
       </span>
       <ul className="flex flex-col gap-1">
         {queued.map((entry) => (
-          <li key={entry.id} className="text-xs break-words whitespace-pre-wrap text-muted-foreground">
+          <li key={entry.id} className="text-xs break-words whitespace-pre-wrap">
             {entry.text}
           </li>
         ))}

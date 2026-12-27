@@ -18,12 +18,12 @@ export function FieldLabel({ className, ...props }: ClassNameProp<ComponentProps
 }
 
 export function FieldError({ className, ...props }: ClassNameProp<ComponentProps<typeof UiFieldError>>) {
-  return <UiFieldError className={cn(`text-sm text-destructive`, className)} {...props} />
+  return <UiFieldError className={cn(`text-sm`, className)} {...props} />
 }
 
 export function FieldDescription({
   className,
   ...props
 }: ClassNameProp<ComponentProps<typeof UiFieldDescription>>) {
-  return <UiFieldDescription className={cn(`text-sm text-muted-foreground`, className)} {...props} />
+  return <UiFieldDescription className={cn(`text-sm`, className)} {...props} />
 }

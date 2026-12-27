@@ -41,7 +41,7 @@ export function DeleteProviderKeyDialog({ id, name, onClose }: DeleteProviderKey
         <AlertDialogHeader>
           <AlertDialogTitle>{t('keys.delete.title', { name })}</AlertDialogTitle>
           <AlertDialogDescription>{t('keys.delete.description')}</AlertDialogDescription>
-          {errorCode ? <p className="text-sm text-destructive">{translateError(errorCode)}</p> : null}
+          {errorCode ? <p className="text-sm">{translateError(errorCode)}</p> : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose disabled={remove.isPending}>{t('channels.cancel')}</AlertDialogClose>

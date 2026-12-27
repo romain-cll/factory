@@ -20,18 +20,15 @@ export function OTPInputGroup({
   return <UiOTPInputGroup className={cn(`flex gap-2`, className)} {...props} />
 }
 
-export function OTPInputSeparator({
-  className,
-  ...props
-}: ClassNameProp<ComponentProps<typeof UiOTPInputSeparator>>) {
-  return <UiOTPInputSeparator className={cn(`text-faint-foreground`, className)} {...props} />
+export function OTPInputSeparator(props: ClassNameProp<ComponentProps<typeof UiOTPInputSeparator>>) {
+  return <UiOTPInputSeparator {...props} />
 }
 
 export function OTPInputSlot({ className, ...props }: ClassNameProp<ComponentProps<typeof UiOTPInputSlot>>) {
   return (
     <UiOTPInputSlot
       className={cn(
-        `flex h-(--control-h-xl) w-9 items-center justify-center rounded-md border border-input bg-background text-center text-sm data-filled:border-muted-foreground data-active:border-foreground data-[invalid]:border-destructive`,
+        `flex h-(--control-h-xl) w-9 items-center justify-center rounded-lg border text-center text-sm`,
         className,
       )}
       {...props}

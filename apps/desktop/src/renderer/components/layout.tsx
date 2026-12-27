@@ -1,25 +1,21 @@
 import { Navigate, Outlet } from '@tanstack/react-router'
-import { useTranslation } from 'react-i18next'
+import { AppShell, AppShellContent, AppShellHeader } from '@/components/app-shell'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
-  SidebarNav,
+  SidebarNavigation,
   SidebarProvider,
-  useSidebar,
+  SidebarToggle,
 } from '@/components/sidebar'
-import { ChannelTree } from '@/components/channel-tree'
-import { Button } from '@/components/ui/button'
-import { Icon } from '@/components/ui/icon'
-import { SidebarIcon } from '@/components/ui/icons'
 import { Separator } from '@/components/ui/separator'
 import { UserMenu } from '@/components/user-menu'
 import { WorkspaceSettings } from '@/components/workspace-settings'
 import { WorkspaceSwitcher } from '@/components/workspace-switcher'
 import { useSession } from '@/lib/session'
 
-export default function AppShell() {
+export default function AppLayout() {
   const ready = useSession((s) => s.ready)
   const authenticated = useSession((s) => s.authenticated)
 
@@ -32,10 +28,22 @@ export default function AppShell() {
   )
 }
 
-function Shell() {
-  const { t } = useTranslation()
-  const { toggle } = useSidebar()
+export function DefaultAppShell() {
+  return (
+    <AppShell>
+      <AppShellHeader>
+        <div className="flex items-center gap-2 p-(--inset-md)">
+          <SidebarToggle />
+        </div>
+      </AppShellHeader>
+      <AppShellContent>
+        <Outlet />
+      </AppShellContent>
+    </AppShell>
+  )
+}
 
+function Shell() {
   return (
     <div className="flex h-screen overflow-hidden">
       <Sidebar>
@@ -46,23 +54,15 @@ function Shell() {
           <WorkspaceSettings />
         </SidebarHeader>
         <SidebarContent>
-          <SidebarNav />
-          <ChannelTree />
+          <SidebarNavigation />
         </SidebarContent>
         <Separator />
         <SidebarFooter>
           <UserMenu />
         </SidebarFooter>
       </Sidebar>
-      <main className="flex h-screen flex-1 flex-col">
-        <div className="flex items-center gap-2 p-(--inset-md)">
-          <Button variant="ghost" size="icon-md" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
-            <Icon icon={SidebarIcon} />
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <Outlet />
-        </div>
+      <main className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
+        <Outlet />
       </main>
     </div>
   )

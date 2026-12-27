@@ -97,6 +97,11 @@ const local = {
           '(?:bg|text|border|ring|ring-offset|divide|outline|fill|stroke|shadow|from|via|to|decoration|placeholder|caret)'
         const PALETTE = new RegExp(`^${PREFIXES}(?:-[a-z]{1,2})?-(?:${FAMILIES})(?:-\\d{2,3})?$`)
         const LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl|oklch|lab|lch)\(/
+        const RETIRED = new RegExp(
+          `^${PREFIXES}-(?:background|foreground|popover(?:-foreground)?|muted(?:-foreground)?|faint-foreground|border|input|ring|scrim|primary(?:-foreground|-text|-tint)?|on-primary|secondary(?:-foreground)?|accent(?:-foreground)?|destructive(?:-foreground)?|success(?:-foreground)?|danger|on-danger|text(?:-secondary|-tertiary)?|surface(?:-sidebar|-raised|-sunken)?|line(?:-strong)?|focus|sidebar(?:-[\\w-]+)?|button-primary(?:-hover)?)$`,
+        )
+        const FOCUS = /^(?:ring|outline)-/
+        const SHADOW = /^shadow-(?!\(--ui-shadow\))/
         const check = (node, raw) => {
           for (const chunk of raw.split(/\s+/)) {
             const utility = (chunk.split(':').pop() ?? '').replace(/\/[^/]*$/, '')
@@ -104,12 +109,19 @@ const local = {
             if (PALETTE.test(utility)) {
               context.report({
                 node,
-                message: `palette color "${chunk}": use a theme token (foreground, muted-foreground, faint-foreground, primary, border, sidebar-…)`,
+                message: `palette color "${chunk}": use ui-sdk --ui-* tokens or the web.css default styles`,
               })
               continue
             }
             if (utility.includes('[') && LITERAL.test(utility)) {
-              context.report({ node, message: `hardcoded color in "${chunk}": use a theme token` })
+              context.report({ node, message: `hardcoded color in "${chunk}": use ui-sdk --ui-* tokens` })
+              continue
+            }
+            if (RETIRED.test(utility) || FOCUS.test(utility) || SHADOW.test(utility)) {
+              context.report({
+                node,
+                message: `retired color utility "${chunk}": use ui-sdk --ui-* tokens or the web.css default styles`,
+              })
             }
           }
         }

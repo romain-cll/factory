@@ -23,7 +23,7 @@ export function Dialog(props: ComponentProps<typeof UiDialog>) {
 }
 
 export function DialogBackdrop({ className, ...props }: ClassNameProp<ComponentProps<typeof UiDialogBackdrop>>) {
-  return <UiDialogBackdrop className={cn(`fixed inset-0 z-40 bg-scrim/25`, className)} {...props} />
+  return <UiDialogBackdrop className={cn(`fixed inset-0 z-40`, className)} {...props} />
 }
 
 export function DialogContent({
@@ -34,7 +34,7 @@ export function DialogContent({
   return (
     <UiDialogContent
       className={cn(
-        `fixed inset-0 z-50 m-auto flex flex-col overflow-hidden rounded-xl border border-border bg-popover p-0 text-sm shadow-xl outline-none`,
+        `fixed inset-0 z-50 m-auto flex flex-col overflow-hidden rounded-xl border p-0 text-sm`,
         dialogSizes[size],
         className,
       )}
@@ -47,12 +47,6 @@ export function DialogTitle({ className, ...props }: ClassNameProp<ComponentProp
   return <UiDialogTitle className={cn(`text-base font-semibold`, className)} {...props} />
 }
 
-export function DialogClose({ className, ...props }: ClassNameProp<ComponentProps<typeof UiDialogClose>>) {
-  return (
-    <UiDialogClose
-      render={<Button variant="ghost" size="icon-sm" />}
-      className={cn(`text-muted-foreground hover:text-foreground`, className)}
-      {...props}
-    />
-  )
+export function DialogClose(props: ClassNameProp<ComponentProps<typeof UiDialogClose>>) {
+  return <UiDialogClose render={<Button variant="ghost" size="icon-sm" />} {...props} />
 }

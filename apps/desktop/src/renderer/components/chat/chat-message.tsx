@@ -21,6 +21,7 @@ export type ChatMessageData = {
 type Props = ChatMessageData & {
   resolveMention: (id: string) => string | null
   onOpenThread?: (id: string) => void
+  active?: boolean
 }
 
 export function ChatMessage({
@@ -35,17 +36,24 @@ export function ChatMessage({
   card,
   resolveMention,
   onOpenThread,
+  active = false,
 }: Props) {
   const { t, i18n } = useTranslation()
-  const when = createdAt
-    ? new Intl.DateTimeFormat(i18n.language, {
-        dateStyle: 'short',
-        timeStyle: 'short',
-      }).format(new Date(createdAt))
+  const date = createdAt ? new Date(createdAt) : null
+  const today = new Date()
+  const isToday =
+    date !== null &&
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate()
+  const when = date
+    ? new Intl.DateTimeFormat(
+        i18n.language,
+        isToday ? { timeStyle: 'short' } : { dateStyle: 'short', timeStyle: 'short' },
+      ).format(date)
     : null
   const chunks = splitMentions(body, resolveMention, t('channels.agent'))
   const replies = thread > 0
-  const visible = replies || writing
   const threadLabel = writing
     ? t('channels.thread.writing')
     : replies
@@ -53,42 +61,30 @@ export function ChatMessage({
       : t('channels.thread.open')
 
   return (
-    <article className="group flex gap-2 p-(--inset-md) hover:bg-foreground/10">
+    <article
+      data-slot="chat-message"
+      data-active={active ? 'true' : undefined}
+      className="group flex gap-2 px-(--inset-md) data-[active]:bg-(--ui-muted)"
+    >
       <Avatar>
         <AvatarFallback>{author.trim().charAt(0).toUpperCase()}</AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <span className="truncate text-sm font-medium text-foreground">{author}</span>
+        <div className="flex items-baseline gap-2 py-[2px]">
+          <span className="truncate text-sm font-medium">{author}</span>
           {createdAt && when && (
-            <time dateTime={createdAt} className="shrink-0 text-xs text-faint-foreground">
+            <time dateTime={createdAt} className="shrink-0 text-xs text-(--ui-muted-foreground)">
               {when}
             </time>
           )}
-          {onOpenThread && (
-            <Button
-              variant="ghost"
-              size={replies ? 'sm' : 'icon-sm'}
-              className={
-                visible
-                  ? 'ml-auto shrink-0'
-                  : 'ml-auto shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100'
-              }
-              onClick={() => onOpenThread(id)}
-              aria-label={threadLabel}
-            >
-              <Icon icon={ThreadIcon} size="xs" className={writing ? 'animate-pulse' : ''} />
-              {replies && <span className="text-xs tabular-nums">{thread}</span>}
-            </Button>
-          )}
         </div>
         {card ?? (
-          <p className="text-sm break-words whitespace-pre-wrap text-foreground">
+          <p className="text-sm break-words whitespace-pre-wrap">
             {chunks.map((chunk) =>
               chunk.mention ? (
                 <span
                   key={chunk.key}
-                  className="rounded-sm bg-foreground/10 px-(--inset-sm) font-medium text-foreground"
+                  className="rounded-md bg-(--ui-muted) px-(--inset-sm) font-medium"
                 >
                   {chunk.text}
                 </span>
@@ -105,6 +101,19 @@ export function ChatMessage({
           </p>
         )}
         {footer}
+        {onOpenThread && (
+          <div className="mt-(--inset-sm) flex min-h-(--button-h-sm) items-center gap-(--inset-sm)">
+            <Button
+              variant="ghost"
+              size={replies ? 'sm' : 'icon-sm'}
+              onClick={() => onOpenThread(id)}
+              aria-label={threadLabel}
+            >
+              <Icon icon={ThreadIcon} size="xs" className={writing ? 'animate-pulse' : ''} />
+              {replies && <span className="text-xs tabular-nums">{thread}</span>}
+            </Button>
+          </div>
+        )}
       </div>
     </article>
   )

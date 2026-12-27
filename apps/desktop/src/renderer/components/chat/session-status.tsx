@@ -14,11 +14,11 @@ const labels = {
 } as const satisfies Record<Status, string>
 
 const dots: Record<Status, string> = {
-  running: `bg-primary animate-pulse`,
-  waiting_user: `bg-success`,
-  done: `bg-faint-foreground`,
-  failed: `bg-destructive`,
-  cancelled: `bg-faint-foreground`,
+  running: `bg-(--ui-primary) animate-pulse`,
+  waiting_user: `bg-(--ui-primary)`,
+  done: `bg-(--ui-muted-foreground)`,
+  failed: `bg-(--ui-destructive)`,
+  cancelled: `bg-(--ui-muted-foreground)`,
 }
 
 export function SessionStatusDot({ status }: { status: Status }) {
@@ -36,7 +36,7 @@ export function SessionStatusBadge({ status, errorCode, className }: Props) {
   const label = status === 'failed' && errorCode ? translateError(errorCode) : t(labels[status])
 
   return (
-    <span className={cn(`inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground`, className)}>
+    <span className={cn(`inline-flex min-w-0 items-center gap-1.5 text-xs`, className)}>
       <SessionStatusDot status={status} />
       <span className="truncate">{label}</span>
     </span>

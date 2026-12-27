@@ -41,7 +41,7 @@ export function ArchiveAgentDialog({ id, name, onClose }: ArchiveAgentDialogProp
         <AlertDialogHeader>
           <AlertDialogTitle>{t('agents.archive.title', { name })}</AlertDialogTitle>
           <AlertDialogDescription>{t('agents.archive.description')}</AlertDialogDescription>
-          {errorCode ? <p className="text-sm text-destructive">{translateError(errorCode)}</p> : null}
+          {errorCode ? <p className="text-sm">{translateError(errorCode)}</p> : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose disabled={archive.isPending}>{t('channels.cancel')}</AlertDialogClose>

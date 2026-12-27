@@ -9,9 +9,19 @@ type Props = {
   composer: ReactNode
   resolveMention: (id: string) => string | null
   onOpenThread?: (id: string) => void
+  activeThreadId?: string | null
 }
 
-export function ChatView({ items, header, empty, notice, composer, resolveMention, onOpenThread }: Props) {
+export function ChatView({
+  items,
+  header,
+  empty,
+  notice,
+  composer,
+  resolveMention,
+  onOpenThread,
+  activeThreadId,
+}: Props) {
   const scroller = useRef<HTMLDivElement | null>(null)
   const weight = items.reduce((total, item) => total + item.body.length, 0)
 
@@ -21,7 +31,7 @@ export function ChatView({ items, header, empty, notice, composer, resolveMentio
   }, [items.length, weight])
 
   return (
-    <div className="relative flex min-h-0 w-full flex-1 flex-col gap-2">
+    <div className="flex min-h-0 w-full flex-1 flex-col">
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         {items.length === 0 ? (
           <div className="flex h-full flex-col">
@@ -29,20 +39,28 @@ export function ChatView({ items, header, empty, notice, composer, resolveMentio
             <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center">{empty}</div>
           </div>
         ) : (
-          <div className="flex w-full flex-col pt-(--inset-lg) pb-(--inset-md)">
+          <div className="flex w-full flex-col gap-(--inset-md) pb-(--inset-lg)">
             {header}
             {items.map((item) => (
-              <ChatMessage key={item.id} {...item} resolveMention={resolveMention} onOpenThread={onOpenThread} />
+              <ChatMessage
+                key={item.id}
+                {...item}
+                active={item.id === activeThreadId}
+                resolveMention={resolveMention}
+                onOpenThread={onOpenThread}
+              />
             ))}
           </div>
         )}
       </div>
       {notice}
-      {composer}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-background to-transparent"
-      />
+      <div className="relative flex shrink-0 flex-col">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-full z-10 h-5 bg-gradient-to-t from-(--ui-background) to-transparent"
+        />
+        {composer}
+      </div>
     </div>
   )
 }

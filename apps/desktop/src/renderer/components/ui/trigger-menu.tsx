@@ -25,14 +25,14 @@ export function TriggerMenu(props: TriggerMenuProps) {
 }
 
 export function TriggerMenuInput({ className, ...props }: TriggerMenuInputProps) {
-  return <UiTriggerMenuInput className={cn(`outline-none`, className)} {...props} />
+  return <UiTriggerMenuInput className={cn(`rounded-lg`, className)} {...props} />
 }
 
 export function TriggerMenuContent({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTriggerMenuContent>>) {
   return (
     <UiTriggerMenuContent
       className={cn(
-        `min-w-56 rounded-lg border border-border bg-popover p-(--inset-sm) text-popover-foreground shadow-lg outline-none`,
+        `min-w-56 rounded-lg border p-(--inset-sm)`,
         className,
       )}
       {...props}
@@ -48,7 +48,7 @@ export function TriggerMenuItem({ className, ...props }: ClassNameProp<Component
   return (
     <UiTriggerMenuItem
       className={cn(
-        `flex h-(--button-h-md) cursor-pointer items-center gap-2 rounded-md px-3 text-sm text-popover-foreground outline-none data-highlighted:bg-foreground/10 data-disabled:cursor-default data-disabled:opacity-50`,
+        `flex h-(--button-h-md) cursor-pointer items-center gap-2 rounded-md px-3 text-sm data-disabled:cursor-default data-disabled:opacity-50`,
         className,
       )}
       {...props}
@@ -57,7 +57,7 @@ export function TriggerMenuItem({ className, ...props }: ClassNameProp<Component
 }
 
 export function TriggerMenuEmpty({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTriggerMenuEmpty>>) {
-  return <UiTriggerMenuEmpty className={cn(`p-(--inset-sm) text-sm text-faint-foreground empty:p-0`, className)} {...props} />
+  return <UiTriggerMenuEmpty className={cn(`p-(--inset-sm) text-sm empty:p-0`, className)} {...props} />
 }
 
 export function TriggerMenuStatus({ className, ...props }: ClassNameProp<ComponentProps<typeof UiTriggerMenuStatus>>) {

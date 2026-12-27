@@ -3,8 +3,11 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './lib/i18n'
 import { useSession } from './lib/session'
+import { initializeTheme } from './lib/theme'
 import App from './app'
 import './index.css'
+
+initializeTheme()
 
 const queryClient = new QueryClient()
 

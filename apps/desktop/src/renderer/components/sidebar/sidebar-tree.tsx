@@ -4,7 +4,12 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
 import { AddIcon, ChevronRightIcon, HashIcon } from '@/components/ui/icons'
-import { TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from '@/components/ui/tree'
+import {
+  SidebarTreeGroup,
+  SidebarTreeItem,
+  SidebarTreeItemIndicator,
+  SidebarTreeItemLabel,
+} from './tree'
 
 export function SidebarCategory({
   value,
@@ -19,12 +24,12 @@ export function SidebarCategory({
 }) {
   const { t } = useTranslation()
   return (
-    <TreeItem value={value}>
-      <TreeItemLabel variant="section" data-channel-id={value} data-channel-kind="category">
+    <SidebarTreeItem value={value}>
+      <SidebarTreeItemLabel variant="section" data-channel-id={value} data-channel-kind="category">
         <span className="truncate">{label}</span>
-        <TreeItemIndicator>
+        <SidebarTreeItemIndicator>
           <Icon icon={ChevronRightIcon} size="xs" />
-        </TreeItemIndicator>
+        </SidebarTreeItemIndicator>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -39,23 +44,23 @@ export function SidebarCategory({
         >
           <Icon icon={AddIcon} size="xs" />
         </Button>
-      </TreeItemLabel>
-      <TreeGroup variant="flat">{children}</TreeGroup>
-    </TreeItem>
+      </SidebarTreeItemLabel>
+      <SidebarTreeGroup>{children}</SidebarTreeGroup>
+    </SidebarTreeItem>
   )
 }
 
 export function SidebarChannel({ value, label }: { value: string; label: string }) {
   return (
-    <TreeItem value={value}>
-      <TreeItemLabel
+    <SidebarTreeItem value={value}>
+      <SidebarTreeItemLabel
         data-channel-id={value}
         data-channel-kind="channel"
         render={<Link to="/channels/$channelId" params={{ channelId: value }} />}
       >
-        <Icon icon={HashIcon} size="xs" className="text-foreground" />
+        <Icon icon={HashIcon} size="xs" />
         <span className="truncate">{label}</span>
-      </TreeItemLabel>
-    </TreeItem>
+      </SidebarTreeItemLabel>
+    </SidebarTreeItem>
   )
 }

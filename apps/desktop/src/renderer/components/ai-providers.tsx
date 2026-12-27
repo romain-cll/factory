@@ -38,24 +38,24 @@ export function AiProviders() {
   return (
     <div className="flex flex-col gap-(--inset-lg)">
       <div className="flex items-center justify-between gap-(--inset-md)">
-        <p className="min-w-0 text-sm text-muted-foreground">{t('keys.description')}</p>
+        <p className="min-w-0 text-sm">{t('keys.description')}</p>
         <Button size="md" onClick={() => setEditing('new')}>
           <Icon icon={AddIcon} />
           {t('keys.add')}
         </Button>
       </div>
       {secrets.length === 0 ? (
-        <p className="text-sm text-faint-foreground">{t('keys.empty')}</p>
+        <p className="text-sm">{t('keys.empty')}</p>
       ) : (
         <ul className="flex flex-col gap-(--inset-sm)">
           {secrets.map((secret) => (
             <li
               key={secret.id}
-              className="flex items-center gap-(--inset-sm) rounded-md border border-border p-(--inset-md)"
+              className="flex items-center gap-(--inset-sm) rounded-xl border p-(--inset-md)"
             >
               <div className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-sm font-medium text-foreground">{secret.name}</span>
-                <span className="truncate text-xs text-faint-foreground">
+                <span className="truncate text-sm font-medium">{secret.name}</span>
+                <span className="truncate text-xs">
                   {providerName(secret.provider)} · {t('keys.updated')}{' '}
                   <time dateTime={secret.updated_at}>{updatedAt(secret.updated_at)}</time>
                 </span>
