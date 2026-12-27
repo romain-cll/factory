@@ -83,16 +83,16 @@ points that need a new decision are listed as open questions at the end.
 - **Decision 2** (Romain, 2026-12-18): defaults are **seeded rows** in the `settings` table,
   written at workspace creation — the catalogue is the **write-time** reference only, never
   consulted at read time. See sections 3, 5, 6, 8.
-- **P1 (answered)** (Romain, 2026-12-18, verbatim): « chaque niveau qui utilise *.model doit
-  aussi avoir un *.provider ou *.key qui doit pointer vers l'uuid de la clé stockée en base,
-  mais on met pas les clés directement dans les settings. Elles restent dans leur truc
-  sécurisé » — every level that uses a `*.model` setting also carries a `*.key` setting
+- **P1 (answered)** (Romain, 2026-12-18, translated from dictation): "each level that uses
+  *.model must also have a *.provider or *.key pointing to the uuid of the key stored in the
+  database, but we do not put the keys directly in the settings. They stay in their secure
+  store" — every level that uses a `*.model` setting also carries a `*.key` setting
   whose value is the **UUID of a `secrets` row**: a reference, never the secret (secrets
   stay encrypted in their own store). Verified against the code (section 1): this feeds the
   existing call-time path. **Naming confirmed (option B)**: per-level keys `agent.model` /
   `agent.key` / `workflow.model` / `workflow.key` / `step.model` / `step.key` (+ `.fallback`);
-  **no `*.provider` key** (« la clé est déjà associée à un provider pas besoin de cette
-  référence »); `*.key` **required at the same level** whenever `*.model` is set; resolution
+  **no `*.provider` key** ("the key is already associated with a provider, no need for this
+  reference"); `*.key` **required at the same level** whenever `*.model` is set; resolution
   inherits **dynamically from the executing agent** (section 5). Several `secrets` rows per
   provider are possible — the `*.key` reference selects which one.
 - An agent never writes settings; only the UI used by a person writes (enforced by the DB
@@ -214,7 +214,7 @@ asserted `None`, reference kinds are asserted on the `*.key` specs).
 
 | Key | Value format | Seeded default (Decision 2) | Levels | Consumer |
 | --- | --- | --- | --- | --- |
-| `agent.model` | string (model id) | **none** — no row seeded | agent only (confirmed, P1) | not plugged yet (« on ne branche pas model.default ») |
+| `agent.model` | string (model id) | **none** — no row seeded | agent only (confirmed, P1) | not plugged yet ("do not plug model.default") |
 | `agent.key` | **UUID of a `secrets` row** — a reference, never the secret; selects which key when several rows share a provider | none — no row seeded | agent only (confirmed, P1) | not plugged yet |
 | `agent.model.fallback` | string (model id) | none — no row seeded | agent only (confirmed, P1) | later, with the fallback path |
 | `limits.tool_output_chars` | integer 1…200 000 | `20000`, seeded at workspace creation | **workspace → step, full chain (confirmed)** | every tool, via `ToolContext` |
@@ -224,26 +224,27 @@ asserted `None`, reference kinds are asserted on the `*.key` specs).
 naming confirmed (P1, option B); the variants join with the workflows block — the level
 columns already exist in the schema.
 
-**Decision 1 — naming logic (Romain, verbatim):** « il faut procéder par logique. Un model
-n'a pas d'agent ni de fallback. Par contre un agent utilise un model, et un fallback, donc
-model.agent ou model.fallback n'existe pas. A l'inverse agent.model et agent.model.fallback
-oui ». Keys are named after the entity that **owns/uses** the setting. Combined with his
-earlier clarification (« step.model > workflow.model > agent.model, pas de model pour un
-channel ni un workspace »), the model setting exists **only at agent/workflow/step levels,
+**Decision 1 — naming logic (Romain, translated from dictation):** "we must proceed by
+logic. A model has no agent and no fallback. However an agent uses a model, and a fallback,
+so model.agent or model.fallback does not exist. Conversely agent.model and
+agent.model.fallback do". Keys are named after the entity that **owns/uses** the setting.
+Combined with his earlier clarification ("step.model > workflow.model > agent.model, no
+model for a channel or a workspace"), the model setting exists **only at agent/workflow/step levels,
 most specific wins, never at workspace/category/channel**. **Data-model amendment flagged:**
 the validated data model still shows `models.default` / `models.fallback` and the `models.*`
 family; Decision 1 renames them, and `docs/data-model.md` must be amended at implementation
 time.
 
-**P1 — key references, never secrets (Romain, verbatim):** « chaque niveau qui utilise
-*.model doit aussi avoir un *.provider ou *.key qui doit pointer vers l'uuid de la clé
-stockée en base, mais on met pas les clés directement dans les settings. Elles restent dans
-leur truc sécurisé ». Verified against the code (section 1): the `secrets` table already
+**P1 — key references, never secrets (Romain, translated from dictation):** "each level that
+uses *.model must also have a *.provider or *.key pointing to the uuid of the key stored in
+the database, but we do not put the keys directly in the settings. They stay in their secure
+store". Verified against the code (section 1): the `secrets` table already
 stores provider API keys encrypted, the gateway already references a key by its `secrets`
 row id and decrypts at call time, and the model handler already logs `secret_id`. So each
 level that uses `*.model` also carries a `*.key` setting whose value is the **UUID of a
-`secrets` row**. **Answered refinements**: no `*.provider` key (« la clé est déjà associée à
-un provider pas besoin de cette référence » — the provider rides on the referenced row);
+`secrets` row**. **Answered refinements**: no `*.provider` key ("the key is already
+associated with a provider, no need for this reference" — the provider rides on the
+referenced row);
 `*.key` is **required at the same level** whenever `*.model` is set (validated); several
 `secrets` rows per provider are possible and the `*.key` reference **selects which one**.
 Write-time rules (validated):
@@ -257,10 +258,10 @@ Write-time rules (validated):
 - The settings row holds only the UUID; the ciphertext never enters `settings`; the
   `events` log records the reference id (already the `secret_id` pattern), never a secret.
 
-**Decision 2 — defaults are seeded, not read (Romain, verbatim):** « pour le default il doit
-être seed à la création du workspace, on doit pas aller le chercher dans le catalogue à
-chaque fois le default. Le catalogue sert juste de référence pour l'écriture des settings
-pas la lecture. » Mechanics in section 5 (seeding, backfill) and section 6 (endpoints).
+**Decision 2 — defaults are seeded, not read (Romain, translated from dictation):** "the
+default must be seeded at workspace creation, we must not look it up in the catalogue every
+time. The catalogue is just the reference for writing settings, not for reading."
+Mechanics in section 5 (seeding, backfill) and section 6 (endpoints).
 Consequence kept from Q3: `agent.model` seeds **no** row (a new workspace has no provider
 key configured, so no model can be assumed); when no row exists anywhere it resolves to
 `Unset` and the consumer applies its own fallback (provider default at call time).
@@ -383,17 +384,17 @@ another level. Workspace/category/channel never carry model keys (Decision 1).
 
 **Romain's scenario (settles the semantics)** — a workspace has key A (several `secrets`
 rows per provider are possible); agent Fred is set to `agent.model` = C on `agent.key` = A;
-a workflow chains web search + writing, and its « recherche » step has the finer setting
+a workflow chains web search + writing, and its "recherche" step has the finer setting
 `step.model` = B on `step.key` = B; the workflow and its other step have **no** setting:
 
 - Fred executes the workflow → the workflow and the other step **inherit model C / key A
-  from Fred** (the executing agent); the « recherche » step keeps its finer **model B /
+  from Fred** (the executing agent); the "recherche" step keeps its finer **model B /
   key B**.
 - Agent Bob (`agent.model` = A, `agent.key` = A) executes the **same workflow** → he
-  inherits **model A / key A**, except the « recherche » step which keeps **model B / key B**.
+  inherits **model A / key A**, except the "recherche" step which keeps **model B / key B**.
 
 Same workflow, two executing agents, two different inherited model/key pairs; the step
-override wins in both cases. When plugged (later — « on nebranche pas model.default »
+override wins in both cases. When plugged (later — "do not plug model.default"
 stands for now), the engine feeds the **existing call-time path**:
 `Gateway::stream_for_key(pool, master_key, tenant_id, key_id, Turn { model: Some(model),
 … })` — key referenced by its `secrets` row id, decrypted at call time, never client-side —
@@ -437,7 +438,7 @@ its typed client with `pnpm gen`.
 | --- | --- | --- |
 | `GET` | `/settings/catalog` | The **write-time reference** (Decision 2): every key with its wire name, description, allowed levels, seeded default (`null` when none), reference kind, merge behavior and value JSON schema. Drives the desktop forms and PUT validation. Never consulted at resolution time. |
 | `GET` | `/settings` | All rows of the workspace (each carries its level columns, `key`, `value`, `updated_at`). Optional level filters (`channel_id`, `agent_id`, `workflow_id`, `step_key`) narrow to one level. Unknown keys are returned flagged `orphaned: true`. |
-| `GET` | `/settings/resolved?channel_id&agent_id&workflow_id&step_key` | For each catalogue key, the value **from the rows only**, with origin = the level of the winning row or `unset` (no row anywhere — only possible for keys that seed no default; the UI then shows the consumer's fallback, e.g. "provider default at call time"). Mirrors exactly what the engine would use. |
+| `GET` | `/settings/resolved?channel_id&agent_id&workflow_id&step_key` | `agent_id` is **required** (the executing agent, a runtime parameter of the resolution — the endpoint mirrors what the engine uses, and the engine always resolves under an executing agent). For each catalogue key, the value **from the rows only**, with origin = the level of the winning row or `unset` (no row anywhere — only possible for keys that seed no default; the UI then shows the consumer's fallback, e.g. "provider default at call time"). Mirrors exactly what the engine would use. |
 | `PUT` | `/settings/{key}` | Upsert at one level. Body: `{ value, channel_id?, agent_id?, workflow_id?, step_key? }`. Validates against the catalogue (write-time reference): key exists, value shape valid, reference valid, level allowed, target exists. Logs the change. |
 | `DELETE` | `/settings/{key}?channel_id&agent_id&workflow_id&step_key` | Deletes the row at that level (a removed setting is deleted, R14). 404 when absent (Q6). Seeded default rows: reset-in-transaction (P2, validated — see below). Logs the change. Works on orphaned keys too. |
 
@@ -608,7 +609,7 @@ Notes:
    a defaulted key is only reachable via a hand-edited DB; the consumer keeps a defensive
    fallback to the historical `20000`.
 2. **`agent.model` / `agent.key` → the session engine — naming confirmed (P1), NOT plugged**
-   (« on nebranche pas model.default » stands). When plugged (later chantier), the
+   ("do not plug model.default" stands). When plugged (later chantier), the
    cascade-resolved `*.key` reference — inherited dynamically from the executing agent
    (section 5, Fred/Bob scenario) — replaces `load_key` (`sessions/execute.rs:493`,
    currently the most recently updated secret of the tenant) and feeds the existing
@@ -646,7 +647,7 @@ enforcement.
   coherence — model and key reference read from the same rank; **Fred/Bob scenario** — the
   same workflow executed by Fred (`agent.model` = C, `agent.key` = A) and by Bob
   (`agent.model` = A, `agent.key` = A) yields different inherited model/key at the workflow
-  and non-overridden step ranks, while the « recherche » step override (model B / key B)
+  and non-overridden step ranks, while the "recherche" step override (model B / key B)
   wins in both cases; inheritance is dynamic, from the executing agent (a runtime
   parameter), never from a static parent.
 - **`api::handlers::settings`** (pure validation paths): `SettingTarget::validate_shape`
@@ -687,8 +688,8 @@ enforcement.
 - `workflow.*` / `step.*` model key variants (naming confirmed, P1; they join with the
   workflows block).
 - Plugging the model keys as consumers and the fate of `agents.model` /
-  `agents.fallback_model` columns (deferred to that later chantier; « on nebranche pas
-  model.default » stands for now — see section 12).
+  `agents.fallback_model` columns (deferred to that later chantier; "do not plug
+  model.default" stands for now — see section 12).
 - Fallback across providers (needs its own key reference) — later, with the fallback path.
 - Workflow/step-level writes in the UI (the levels exist in the API; workflows themselves
   are deferred).
@@ -706,8 +707,8 @@ enforcement.
   validated Dec 3rd decision (`connections.monthly_budget_cap`) flagged explicitly and a
   reconciliation proposed (section 4); `docs/data-model.md` amended at implementation time.
 - **Q3 · Model key shape — bare model id; the model key has NO default** (no seeded row;
-  `Unset` → provider default at call time). Romain confirmed the generalization verbatim:
-  « Tout réglage du catalogue n'a pas forcément de default ». Superseded in mechanism by
+  `Unset` → provider default at call time). Romain confirmed the generalization (translated
+  from dictation): "Not every catalogue setting necessarily has a default". Superseded in mechanism by
   Decision 2, and in validation by P1 (provider now known at write time via the
   referenced `secrets` row — model membership checked on PUT; call-time check kept as
   safety net).
@@ -715,16 +716,16 @@ enforcement.
 - **Q7 · Level-aware `secrets` endpoints — follow-up.** Migration 1018 widens the `secrets`
   schema only; the endpoints stay workspace-level in this chantier.
 - **limits.* levels — confirmed: workspace → step (the full chain)** for both limits keys.
-- **Decision 1 · Key naming after the owning entity** (verbatim in section 4). Model setting
+- **Decision 1 · Key naming after the owning entity** (translated in section 4). Model setting
   only at agent/workflow/step, most specific wins, never at workspace/category/channel.
   Data-model amendment flagged. Exact key names: confirmed with P1 (below).
-- **Decision 2 · Defaults are SEEDED rows, not catalogue lookups at read time** (verbatim in
+- **Decision 2 · Defaults are SEEDED rows, not catalogue lookups at read time** (translated in
   section 4). Incorporated in sections 3, 5, 6, 8, 10.
 - **P1 · Model keys — ANSWERED (naming + resolution semantics).** Naming: **per-level keys
   (option B confirmed)** — `agent.model` / `agent.key` / `agent.model.fallback`, plus
   `workflow.*` and `step.*` (joining with the workflows block); option A (one key across
-  levels) not retained — pair coherence. **No `*.provider` key**: « la clé est déjà associée
-  à un provider pas besoin de cette référence ». `*.key` **required at the same level**
+  levels) not retained — pair coherence. **No `*.provider` key**: "the key is already
+  associated with a provider, no need for this reference". `*.key` **required at the same level**
   whenever `*.model` is set (validated). Several `secrets` rows per provider are possible —
   the `*.key` reference selects which one. **Resolution semantics settled by Romain's
   Fred/Bob scenario** (section 5): inheritance is **dynamic, from the executing agent** (a
@@ -735,8 +736,8 @@ enforcement.
   `secret_id`; `load_key` currently picks the most recently updated secret. Incorporated in
   sections 2–6, 9, 10.
 - **P2 · DELETE of a seeded workspace-level default row — VALIDATED: reset-in-transaction**
-  to the catalogue default (delete = "reset to default"). Keeps the seeded invariant «
-  every workspace holds a row for every defaulted key » and `Unset` exclusive to no-default
+  to the catalogue default (delete = "reset to default"). Keeps the seeded invariant
+  "every workspace holds a row for every defaulted key" and `Unset` exclusive to no-default
   keys. Sections 5, 6, 9, 10.
 - **P3 · Backfill approach — VALIDATED.** Idempotent `INSERT … SELECT` in migration 1018
   (after the ALTERs), plus the rule that any future key with a default ships its own
@@ -751,5 +752,5 @@ The design is **fully validated** by Romain (Q1–Q7, Decisions 1–2, P1–P4 a
 One sub-decision is deliberately **deferred to the future model-plugging chantier** (not
 blocking this one): the fate of the `agents.model` / `agents.fallback_model` columns when
 the model keys are eventually plugged — migrated into `agent.model` rows and dropped, vs
-kept. The standing rule until then: « on nebranche pas model.default » — model keys are
+kept. The standing rule until then: "do not plug model.default" — model keys are
 cataloged but not consumed, and the engine keeps reading the columns (section 9).
