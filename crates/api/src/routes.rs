@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use axum::{
     middleware,
-    routing::{get, patch, post},
+    routing::{get, patch, post, put},
     Router,
 };
 use sqlx::PgPool;
@@ -61,6 +61,11 @@ use crate::{
         handlers::secrets::list_secrets,
         handlers::secrets::create_secret,
         handlers::secrets::delete_secret,
+        handlers::settings::list_catalog,
+        handlers::settings::list_settings,
+        handlers::settings::get_resolved,
+        handlers::settings::put_setting,
+        handlers::settings::delete_setting,
         handlers::model::call_model,
         handlers::model::list_providers,
         handlers::channels::get_thread,
@@ -95,6 +100,15 @@ use crate::{
         shared::types::ThreadDetail,
         shared::types::WsEvent,
         shared::types::WsCommand,
+        shared::settings::SettingCatalogEntry,
+        shared::settings::SettingEntry,
+        shared::settings::ResolvedEntry,
+        shared::settings::ResolvedSettings,
+        shared::settings::PutSetting,
+        shared::settings::SettingLevel,
+        shared::settings::ReferenceKind,
+        shared::cascade::SettingOrigin,
+        shared::cascade::ResolvedModel,
         shared::model::ModelCallRequest,
         shared::model::ChatMessage,
         shared::model::ChatRequest,
@@ -111,6 +125,7 @@ use crate::{
         (name = "agents", description = "Agents"),
         (name = "sessions", description = "Agent sessions"),
         (name = "secrets", description = "Provider API keys (encrypted at rest)"),
+        (name = "settings", description = "Settings catalogue and cascading settings"),
         (name = "model", description = "Model calls and provider catalog"),
         (name = "health", description = "Health check")
     )
@@ -199,6 +214,13 @@ pub fn router(
             "/secrets/{name}",
             axum::routing::delete(handlers::delete_secret),
         )
+        .route("/settings/catalog", get(handlers::list_catalog))
+        .route("/settings/resolved", get(handlers::get_resolved))
+        .route("/settings", get(handlers::list_settings))
+        .route(
+            "/settings/{key}",
+            put(handlers::put_setting).delete(handlers::delete_setting),
+        )
         .route("/model/call", post(handlers::call_model))
         .route("/providers", get(handlers::list_providers))
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
@@ -257,6 +279,10 @@ mod tests {
         "/api/v1/sessions/{id}/stop",
         "/api/v1/secrets",
         "/api/v1/secrets/{id}",
+        "/api/v1/settings/catalog",
+        "/api/v1/settings/resolved",
+        "/api/v1/settings",
+        "/api/v1/settings/{key}",
         "/api/v1/model/call",
         "/api/v1/providers",
     ];

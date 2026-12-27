@@ -8,6 +8,7 @@ pub mod members;
 pub mod model;
 pub mod secrets;
 pub mod sessions;
+pub mod settings;
 pub mod workspaces;
 
 pub use agents::{archive_agent, create_agent, get_agent, list_agents, update_agent};
@@ -24,4 +25,5 @@ pub use sessions::{
     delete_session_input, get_session, list_sessions, post_session_answer, post_session_input,
     stop_session,
 };
+pub use settings::{delete_setting, get_resolved, list_catalog, list_settings, put_setting};
 pub use workspaces::list_workspaces;
