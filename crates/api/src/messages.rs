@@ -1,0 +1,230 @@
+//! The one door out: every message — human or agent, reply, root or question —
+//! is posted through this module. `post` runs inside the caller's transaction:
+//! the channel check, the insert, the `message/posted` log event and the mention
+//! wake all commit together, so a message never exists without its log and its
+//! wakes. `announce` runs after the commit: the WebSocket push, then starting
+//! the sessions the mentions woke. A mention wakes an agent only when it is an
+//! effective member of the channel (see `membership`), and at most
+//! MAX_AGENT_MENTIONS agents per message.
+
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+use shared::error::{AppError, AppResult, ErrorCode};
+use shared::types::{Message, WsEvent};
+
+use crate::membership;
+use crate::routes::AppState;
+use crate::sessions;
+use crate::ws;
+
+/// At most this many agents are woken by one posted message: the first ones
+/// mentioned, in order of appearance. Extra mentions stay text, nothing wakes.
+pub const MAX_AGENT_MENTIONS: usize = 3;
+
+/// Who writes a message: a person, or an agent through its session.
+pub enum Author {
+    Account(Uuid),
+    Agent {
+        agent_id: Uuid,
+        session_id: Option<Uuid>,
+    },
+}
+
+/// What `post` needs to write one message.
+pub struct NewMessage<'a> {
+    pub channel_id: Uuid,
+    pub thread_root_id: Option<Uuid>,
+    pub author: Author,
+    pub kind: &'static str,
+    pub body: &'a str,
+}
+
+/// What one post left behind: the message row and the sessions to start once
+/// the transaction is committed.
+pub struct Posted {
+    pub message: Message,
+    pub woken: Vec<Uuid>,
+}
+
+/// Writes one message inside the caller's transaction: channel check, insert,
+/// log event, then the mention wake — membership-checked and capped. Returns
+/// the message and the sessions to start after the commit.
+pub async fn post(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant_id: Uuid,
+    new: NewMessage<'_>,
+) -> AppResult<Posted> {
+    sqlx::query!(
+        r#"SELECT id FROM channels WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
+        new.channel_id,
+        tenant_id
+    )
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| {
+        AppError::coded(
+            ErrorCode::ChannelNotFound,
+            404,
+            "channel not found".to_string(),
+        )
+    })?;
+
+    let (actor_account_id, actor_agent_id, session_id) = match new.author {
+        Author::Account(account_id) => (Some(account_id), None, None),
+        Author::Agent {
+            agent_id,
+            session_id,
+        } => (None, Some(agent_id), session_id),
+    };
+
+    let message = sqlx::query_as!(
+        Message,
+        r#"INSERT INTO messages
+               (tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id, kind, body)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                     actor_agent_id, kind, body, payload, external_origin, created_at"#,
+        tenant_id,
+        new.channel_id,
+        new.thread_root_id,
+        session_id,
+        actor_account_id,
+        actor_agent_id,
+        new.kind,
+        new.body
+    )
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::Database)?;
+
+    sqlx::query!(
+        r#"INSERT INTO events
+               (tenant_id, channel_id, session_id, actor_account_id, actor_agent_id, category, type, data)
+           VALUES ($1, $2, $3, $4, $5, 'message', 'posted', $6)"#,
+        tenant_id,
+        new.channel_id,
+        session_id,
+        actor_account_id,
+        actor_agent_id,
+        serde_json::json!({ "message_id": message.id, "chars": message.body.chars().count() })
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::Database)?;
+
+    let mut woken = Vec::new();
+    for agent_id in extract_mentions(new.body) {
+        if !agent_can_be_woken(&mut **tx, tenant_id, new.channel_id, agent_id).await? {
+            continue;
+        }
+        if let Some(session_id) =
+            sessions::enqueue_mention(&mut *tx, tenant_id, agent_id, &message).await?
+        {
+            woken.push(session_id);
+        }
+    }
+    Ok(Posted { message, woken })
+}
+
+/// After the commit: push the message to the channel room, then queue the
+/// sessions the mentions woke for the dispatcher task, which starts them. A
+/// running execution never starts a session directly: that would make the
+/// engine's futures reference themselves through the spawn bound. A queue
+/// failure is logged, never propagated: the message is already posted.
+pub async fn announce(state: &AppState, posted: &Posted) {
+    ws::push_event(
+        &state.ws_hub,
+        posted.message.channel_id,
+        &WsEvent::MessageCreated {
+            channel_id: posted.message.channel_id,
+            message: posted.message.clone(),
+        },
+    );
+    for session_id in &posted.woken {
+        let request = sessions::StartRequest {
+            tenant_id: posted.message.tenant_id,
+            session_id: *session_id,
+        };
+        if state.starts.send(request).await.is_err() {
+            tracing::error!(%session_id, "the start queue is closed; a mention wake was dropped");
+        }
+    }
+}
+
+/// An agent is woken by a mention only when it exists, is not archived, and is
+/// an effective member of the channel.
+async fn agent_can_be_woken(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    channel_id: Uuid,
+    agent_id: Uuid,
+) -> AppResult<bool> {
+    let row = sqlx::query!(
+        r#"SELECT archived_at IS NULL AS "active!" FROM agents WHERE tenant_id = $1 AND id = $2"#,
+        tenant_id,
+        agent_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(AppError::Database)?;
+    if !row.is_some_and(|row| row.active) {
+        return Ok(false);
+    }
+    membership::agent_is_effective_member(conn, tenant_id, channel_id, agent_id).await
+}
+
+/// Agent ids mentioned in a body — `<@uuid>` — in order of first appearance,
+/// deduplicated, capped at MAX_AGENT_MENTIONS. Anything else stays text.
+pub fn extract_mentions(body: &str) -> Vec<Uuid> {
+    let mut ids: Vec<Uuid> = Vec::new();
+    let mut rest = body;
+    while let Some(start) = rest.find("<@") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('>') else {
+            break;
+        };
+        if let Ok(id) = Uuid::parse_str(&after[..end]) {
+            if !ids.contains(&id) {
+                ids.push(id);
+                if ids.len() == MAX_AGENT_MENTIONS {
+                    break;
+                }
+            }
+        }
+        rest = &after[end + 1..];
+    }
+    ids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mentions_are_extracted_in_order_of_appearance_and_deduplicated() {
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let body = format!("hi <@{a}> and <@{b}> again <@{a}>");
+        assert_eq!(extract_mentions(&body), vec![a, b]);
+    }
+
+    #[test]
+    fn mentions_are_capped_at_three() {
+        let ids: Vec<Uuid> = (0..5).map(|_| Uuid::new_v4()).collect();
+        let body = ids
+            .iter()
+            .map(|id| format!("<@{id}>"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert_eq!(extract_mentions(&body), ids[..3].to_vec());
+    }
+
+    #[test]
+    fn what_is_not_a_uuid_mention_stays_text() {
+        assert!(extract_mentions("no mention here").is_empty());
+        assert!(extract_mentions("<@not-a-uuid> and <@>").is_empty());
+        assert!(extract_mentions("<@unterminated").is_empty());
+    }
+}

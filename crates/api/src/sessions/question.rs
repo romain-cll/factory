@@ -1,7 +1,8 @@
 //! What a session asks a person. The question enters the thread as a message and
 //! the session stops in `waiting_user`, in one transaction: a question nobody can
 //! read is not a question, and the message is the trace the workspace keeps while
-//! the session itself stays the state.
+//! the session itself stays the state. The message goes through the shared posting
+//! service, so a mention in a question wakes the mentioned agents like any post.
 
 use chrono::Utc;
 use sqlx::types::Json;
@@ -9,11 +10,11 @@ use uuid::Uuid;
 
 use shared::error::{AppError, AppResult, ErrorCode};
 use shared::transcript::{Entry, Transcript};
-use shared::types::{Message, SessionStatus, WsEvent};
+use shared::types::SessionStatus;
 
 use super::{broadcast, document, load};
+use crate::messages::{self, Author, NewMessage};
 use crate::routes::AppState;
-use crate::ws;
 
 /// Appends the turn that asks, writes the question in the thread, and stops the
 /// session. A session without a destination (an automatic wake) keeps the question
@@ -75,38 +76,28 @@ pub async fn wait_for_a_person(
 
     let written = match (row.channel_id, row.thread_root_id) {
         (Some(channel_id), Some(thread_root_id)) => Some(
-            sqlx::query_as!(
-                Message,
-                r#"INSERT INTO messages
-                       (tenant_id, channel_id, thread_root_id, session_id, actor_agent_id, kind, body)
-                   VALUES ($1, $2, $3, $4, $5, 'question', $6)
-                   RETURNING id, tenant_id, channel_id, thread_root_id, session_id,
-                             actor_account_id, actor_agent_id, kind, body, payload, external_origin,
-                             created_at"#,
+            messages::post(
+                &mut tx,
                 tenant_id,
-                channel_id,
-                thread_root_id,
-                session_id,
-                row.agent_id,
-                question
+                NewMessage {
+                    channel_id,
+                    thread_root_id: Some(thread_root_id),
+                    author: Author::Agent {
+                        agent_id: row.agent_id,
+                        session_id: Some(session_id),
+                    },
+                    kind: "question",
+                    body: question,
+                },
             )
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(AppError::Database)?,
+            .await?,
         ),
         _ => None,
     };
     tx.commit().await.map_err(AppError::Database)?;
 
-    if let Some(message) = written {
-        ws::push_event(
-            &state.ws_hub,
-            message.channel_id,
-            &WsEvent::MessageCreated {
-                channel_id: message.channel_id,
-                message,
-            },
-        );
+    if let Some(posted) = written {
+        messages::announce(state, &posted).await;
     }
     let session = load(state, tenant_id, session_id).await?;
     broadcast(state, &session);

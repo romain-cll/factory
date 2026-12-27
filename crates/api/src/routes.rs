@@ -12,6 +12,7 @@ use axum::{
     Router,
 };
 use sqlx::PgPool;
+use tokio::sync::mpsc;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use utoipa::OpenApi as _;
 
@@ -143,6 +144,7 @@ pub fn router(
     hash_pepper: String,
     master_key: MasterKey,
 ) -> Router {
+    let (starts_tx, starts_rx) = mpsc::channel(64);
     let state = AppState {
         pool,
         email_sender,
@@ -152,7 +154,10 @@ pub fn router(
         gateway: Gateway::new(),
         ws_hub: WsHub::default(),
         stops: crate::sessions::Stops::default(),
+        starts: starts_tx,
     };
+
+    tokio::spawn(crate::sessions::dispatch_starts(state.clone(), starts_rx));
 
     let public = Router::new()
         .route("/auth/request-code", post(auth::request_code))
@@ -249,6 +254,9 @@ pub struct AppState {
     pub gateway: Gateway,
     pub ws_hub: WsHub,
     pub stops: crate::sessions::Stops,
+    /// Queue of sessions to start, drained by the dispatcher task: a running
+    /// execution never starts a session directly (spawn cycle, see wake.rs).
+    pub starts: mpsc::Sender<crate::sessions::StartRequest>,
 }
 
 #[cfg(test)]

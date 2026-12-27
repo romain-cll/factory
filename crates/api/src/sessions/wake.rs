@@ -9,6 +9,7 @@
 
 use chrono::Utc;
 use sqlx::{types::Json, Postgres, Transaction};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use shared::error::{AppError, AppResult, ErrorCode};
@@ -17,6 +18,26 @@ use shared::types::{Message, Session};
 
 use super::{broadcast, claim, document, load};
 use crate::routes::AppState;
+
+/// A session to start once the transaction that woke it is committed.
+#[derive(Debug)]
+pub struct StartRequest {
+    pub tenant_id: Uuid,
+    pub session_id: Uuid,
+}
+
+/// The one place that starts sessions: a dedicated task fed by a queue, so a
+/// running execution never starts another one directly. Starting from inside an
+/// execution would make the engine's futures reference themselves through the
+/// spawn bound and break their `Send` evaluation. Receives requests and starts
+/// them one by one; a start failure is logged, never propagated.
+pub async fn dispatch_starts(state: AppState, mut rx: mpsc::Receiver<StartRequest>) {
+    while let Some(request) = rx.recv().await {
+        if let Err(error) = start(&state, request.tenant_id, request.session_id).await {
+            tracing::error!(%error, session_id = %request.session_id, "failed to start a queued session");
+        }
+    }
+}
 
 /// Starts an execution when the session is idle. `None` means it is already
 /// running or waiting for a person: the inputs stay queued and the execution in

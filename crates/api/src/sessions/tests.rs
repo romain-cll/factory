@@ -25,7 +25,8 @@ use shared::tool::ToolLocation;
 use shared::transcript::{Entry, ToolCall, Transcript};
 use shared::types::{Session, SessionStatus, WsEvent};
 
-use super::{enqueue_mention, reconcile, remove_input, start};
+use super::wake::start;
+use super::{enqueue_mention, reconcile, remove_input};
 use crate::auth::LogSender;
 use crate::models::{Capability, Gateway, HttpClient, ModelProvider};
 use crate::routes::AppState;
@@ -219,6 +220,7 @@ async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> O
         gate,
         script: Arc::new(Mutex::new(script.into())),
     })]);
+    let (starts_tx, starts_rx) = tokio::sync::mpsc::channel(64);
     let state = AppState {
         pool: pool.clone(),
         email_sender: Arc::new(LogSender),
@@ -228,7 +230,9 @@ async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> O
         gateway,
         ws_hub: WsHub::default(),
         stops: super::Stops::default(),
+        starts: starts_tx,
     };
+    tokio::spawn(super::dispatch_starts(state.clone(), starts_rx));
     Some(Fixture {
         state,
         pool,

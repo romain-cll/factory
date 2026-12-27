@@ -8,7 +8,6 @@ mod boot;
 mod drain;
 mod execute;
 mod inputs;
-mod publish;
 mod question;
 mod stop;
 #[cfg(test)]
@@ -19,10 +18,11 @@ pub use answer::answer;
 pub use boot::reconcile;
 pub use execute::execute_session;
 pub use inputs::remove_input;
-pub use publish::publish_message;
 pub use question::wait_for_a_person;
 pub use stop::{stop, Stops};
-pub use wake::{append_note, enqueue_mention, start, wake};
+pub use wake::{append_note, dispatch_starts, enqueue_mention, wake, StartRequest};
+
+pub(crate) use execute::first_line;
 
 use chrono::{DateTime, Utc};
 use sqlx::types::Json;
