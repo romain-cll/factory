@@ -45,6 +45,8 @@ pub enum SettingKey {
     StepModelFallback,
     #[serde(rename = "limits.tool_output_chars")]
     LimitsToolOutputChars,
+    #[serde(rename = "limits.max_agent_mentions")]
+    LimitsMaxAgentMentions,
     #[serde(rename = "limits.monthly_budget")]
     LimitsMonthlyBudget,
 }
@@ -201,6 +203,14 @@ const LIMITS_TOOL_OUTPUT_CHARS: SettingSpec = SettingSpec {
     references: None,
 };
 
+const LIMITS_MAX_AGENT_MENTIONS: SettingSpec = SettingSpec {
+    key: SettingKey::LimitsMaxAgentMentions,
+    description: "How many agents one posted message wakes by mention, the first mentioned in order of appearance; extra mentions stay text, nothing wakes.",
+    levels: FULL_CHAIN,
+    default: Some(DefaultValue::Integer(3)),
+    references: None,
+};
+
 const LIMITS_MONTHLY_BUDGET: SettingSpec = SettingSpec {
     key: SettingKey::LimitsMonthlyBudget,
     description: "Monthly spending cap in euros, summed from the events log by the circuit breaker. No default: no row seeded, no cap until set.",
@@ -221,12 +231,13 @@ pub const CATALOG: &[SettingSpec] = &[
     STEP_KEY,
     STEP_MODEL_FALLBACK,
     LIMITS_TOOL_OUTPUT_CHARS,
+    LIMITS_MAX_AGENT_MENTIONS,
     LIMITS_MONTHLY_BUDGET,
 ];
 
 impl SettingKey {
     /// Every key of the catalogue, in declaration order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::AgentModel,
         Self::AgentKey,
         Self::AgentModelFallback,
@@ -237,6 +248,7 @@ impl SettingKey {
         Self::StepKey,
         Self::StepModelFallback,
         Self::LimitsToolOutputChars,
+        Self::LimitsMaxAgentMentions,
         Self::LimitsMonthlyBudget,
     ];
 
@@ -254,6 +266,7 @@ impl SettingKey {
             Self::StepKey => "step.key",
             Self::StepModelFallback => "step.model.fallback",
             Self::LimitsToolOutputChars => "limits.tool_output_chars",
+            Self::LimitsMaxAgentMentions => "limits.max_agent_mentions",
             Self::LimitsMonthlyBudget => "limits.monthly_budget",
         }
     }
@@ -279,6 +292,7 @@ impl SettingKey {
             Self::StepKey => &STEP_KEY,
             Self::StepModelFallback => &STEP_MODEL_FALLBACK,
             Self::LimitsToolOutputChars => &LIMITS_TOOL_OUTPUT_CHARS,
+            Self::LimitsMaxAgentMentions => &LIMITS_MAX_AGENT_MENTIONS,
             Self::LimitsMonthlyBudget => &LIMITS_MONTHLY_BUDGET,
         }
     }
@@ -301,6 +315,7 @@ impl SettingKey {
                 validate_key_reference(self, value)
             }
             Self::LimitsToolOutputChars => validate_tool_output_chars(value),
+            Self::LimitsMaxAgentMentions => validate_max_agent_mentions(value),
             Self::LimitsMonthlyBudget => validate_monthly_budget(value),
         }
     }
@@ -377,6 +392,15 @@ fn validate_tool_output_chars(value: &Value) -> Result<(), String> {
         .map_err(|_| "limits.tool_output_chars must be an integer".to_string())?;
     if !(1..=200_000).contains(&chars) {
         return Err("limits.tool_output_chars must be between 1 and 200000".to_string());
+    }
+    Ok(())
+}
+
+fn validate_max_agent_mentions(value: &Value) -> Result<(), String> {
+    let cap = serde_json::from_value::<i64>(value.clone())
+        .map_err(|_| "limits.max_agent_mentions must be an integer".to_string())?;
+    if !(1..=100).contains(&cap) {
+        return Err("limits.max_agent_mentions must be between 1 and 100".to_string());
     }
     Ok(())
 }
@@ -653,6 +677,7 @@ mod tests {
     fn limits_keys_cover_the_full_chain() {
         for key in [
             SettingKey::LimitsToolOutputChars,
+            SettingKey::LimitsMaxAgentMentions,
             SettingKey::LimitsMonthlyBudget,
         ] {
             assert_eq!(key.spec().levels, FULL_CHAIN, "{} levels", key.as_str());
@@ -660,21 +685,20 @@ mod tests {
     }
 
     #[test]
-    fn only_tool_output_chars_seeds_a_default() {
+    fn defaulted_keys_seed_their_catalogue_default() {
         for spec in CATALOG {
-            let has_default = spec.default.is_some();
+            let expected = match spec.key {
+                SettingKey::LimitsToolOutputChars => Some(Value::from(20_000)),
+                SettingKey::LimitsMaxAgentMentions => Some(Value::from(3)),
+                _ => None,
+            };
             assert_eq!(
-                has_default,
-                spec.key == SettingKey::LimitsToolOutputChars,
+                spec.default.map(DefaultValue::to_json),
+                expected,
                 "{} default",
                 spec.key.as_str()
             );
         }
-        let default = SettingKey::LimitsToolOutputChars.spec().default;
-        assert_eq!(
-            default.map(DefaultValue::to_json),
-            Some(Value::from(20_000))
-        );
     }
 
     #[test]
@@ -738,6 +762,16 @@ mod tests {
         assert!(cap.validate_value(&Value::from(-1)).is_err());
         assert!(cap.validate_value(&Value::from(1.5)).is_err());
         assert!(cap.validate_value(&Value::from("20000")).is_err());
+
+        let mentions = SettingKey::LimitsMaxAgentMentions;
+        assert!(mentions.validate_value(&Value::from(1)).is_ok());
+        assert!(mentions.validate_value(&Value::from(3)).is_ok());
+        assert!(mentions.validate_value(&Value::from(100)).is_ok());
+        assert!(mentions.validate_value(&Value::from(0)).is_err());
+        assert!(mentions.validate_value(&Value::from(101)).is_err());
+        assert!(mentions.validate_value(&Value::from(-1)).is_err());
+        assert!(mentions.validate_value(&Value::from(1.5)).is_err());
+        assert!(mentions.validate_value(&Value::from("3")).is_err());
 
         let budget = SettingKey::LimitsMonthlyBudget;
         assert!(budget.validate_value(&Value::from(0)).is_ok());

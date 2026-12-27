@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM settings\n               WHERE tenant_id = $1 AND key = 'limits.max_agent_mentions'\n                 AND channel_id IS NOT DISTINCT FROM $2\n                 AND agent_id IS NULL AND workflow_id IS NULL AND step_key IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f741c8d0db4778c572fe364a60cd8950bc2890a1a4a137551f33661af53251f4"
+}

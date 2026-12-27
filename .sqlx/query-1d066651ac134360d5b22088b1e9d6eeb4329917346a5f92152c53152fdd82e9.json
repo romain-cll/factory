@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM channels WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL",
+  "query": "INSERT INTO agents (tenant_id, name) VALUES ($1, 'mentioned') RETURNING id",
   "describe": {
     "columns": [
       {
@@ -11,7 +11,6 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid"
       ]
     },
@@ -19,5 +18,5 @@
       false
     ]
   },
-  "hash": "952f08438cef936a655e3926ed5a78c2428d1b2fd78bdf7e3fbed955fec48f73"
+  "hash": "1d066651ac134360d5b22088b1e9d6eeb4329917346a5f92152c53152fdd82e9"
 }

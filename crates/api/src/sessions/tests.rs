@@ -907,6 +907,7 @@ async fn the_reader_tool_never_leaves_the_thread_of_its_session() {
         session: &session,
         tenant_id: fixture.tenant_id,
         already_published: false,
+        tool_output_chars: 20_000,
     };
     let call = ToolCall {
         id: "call_1".to_string(),
@@ -1131,6 +1132,23 @@ async fn session_of(fixture: &Fixture, agent_id: Uuid) -> Option<Uuid> {
     .expect("a query")
 }
 
+/// Upserts a workspace-level settings row directly, as the seeded default
+/// would be stored. An upsert, so a concurrent backfill test seeding the same
+/// key cannot make this insert fail.
+async fn set_workspace_setting(fixture: &Fixture, key: &str, value: i64) {
+    sqlx::query!(
+        r#"INSERT INTO settings (tenant_id, key, value) VALUES ($1, $2, $3)
+           ON CONFLICT (tenant_id, channel_id, agent_id, workflow_id, step_key, key)
+           DO UPDATE SET value = EXCLUDED.value"#,
+        fixture.tenant_id,
+        key,
+        serde_json::Value::from(value)
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a settings row");
+}
+
 #[tokio::test]
 async fn a_publish_mention_wakes_a_member_agent() {
     let other = Uuid::new_v4();
@@ -1202,6 +1220,34 @@ async fn a_publish_mention_wakes_at_most_three_agents() {
     }
 }
 
+#[tokio::test]
+async fn a_publish_mention_wakes_as_many_agents_as_the_setting_allows() {
+    let others: Vec<Uuid> = (0..3).map(|_| Uuid::new_v4()).collect();
+    let body = others
+        .iter()
+        .map(|id| format!("<@{id}>"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let Some(fixture) = fixture(None, vec![vec![publish_call("call_1", &body)]]).await else {
+        return;
+    };
+    for id in &others {
+        add_agent(&fixture, *id, true).await;
+    }
+    set_workspace_setting(&fixture, "limits.max_agent_mentions", 2).await;
+
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+    fixture.wait_for(session_id, &[SessionStatus::Done]).await;
+
+    for (index, id) in others.iter().enumerate() {
+        assert_eq!(
+            session_of(&fixture, *id).await.is_some(),
+            index < 2,
+            "agent {index}: the settings cap of two wins over the historical three"
+        );
+    }
+}
+
 /// A channel row of the fixture workspace.
 async fn add_channel(
     fixture: &Fixture,
@@ -1261,7 +1307,8 @@ async fn loaded_session(fixture: &Fixture) -> Session {
 }
 
 /// Runs one tool call in the session's own context and returns what the model
-/// would read, so a test asserts on the tool result, not on the engine.
+/// would read, so a test asserts on the tool result, not on the engine. The cap
+/// is the historical default: the settings-driven cap is tested end to end.
 async fn run_tool(
     fixture: &Fixture,
     session: &Session,
@@ -1273,6 +1320,7 @@ async fn run_tool(
         session,
         tenant_id: fixture.tenant_id,
         already_published: false,
+        tool_output_chars: 20_000,
     };
     let call = ToolCall {
         id: "call_1".to_string(),
@@ -1361,6 +1409,55 @@ async fn the_channel_listing_shows_only_where_the_agent_is_a_member() {
         listed.content.contains("3 channel(s):"),
         "{}",
         listed.content
+    );
+}
+
+#[tokio::test]
+async fn the_tool_output_cap_comes_from_the_settings() {
+    let call = ChatToolCall {
+        id: "call_1".to_string(),
+        name: crate::tools::LIST_CHANNELS_TOOL.to_string(),
+        arguments: "{}".to_string(),
+    };
+    let Some(fixture) = fixture(None, vec![vec![call]]).await else {
+        return;
+    };
+    join_channel_as_agent(&fixture, fixture.channel_id, fixture.agent_id).await;
+    set_workspace_setting(&fixture, "limits.tool_output_chars", 10).await;
+
+    let session_id = fixture.mention("hello <@agent>").await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+
+    let full = run_tool(
+        &fixture,
+        &session,
+        crate::tools::LIST_CHANNELS_TOOL,
+        serde_json::json!({}),
+    )
+    .await;
+    assert!(!full.is_error, "{}", full.content);
+    assert!(
+        full.content.chars().count() > 10,
+        "the fixture output exceeds the cap: {}",
+        full.content
+    );
+
+    let capped = session
+        .transcript
+        .entries
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Tool { content, .. } => Some(content.clone()),
+            _ => None,
+        })
+        .expect("a tool result in the transcript");
+    assert_eq!(
+        capped,
+        shared::tool::truncate_middle(&full.content, 10),
+        "the execution truncated the tool output at the cap the settings set"
     );
 }
 

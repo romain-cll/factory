@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO settings (tenant_id, key, value)\n               VALUES ($1, 'limits.max_agent_mentions', '7')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "608620bba434d214eb2e3d12cfa82aa066a2b432fab5c755decf288db8e3c05f"
+}

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use shared::tool::{truncate_middle, ToolFlags, ToolLocation, ToolResult, ToolSpec};
 
-use super::{ToolContext, OUTPUT_CHARS};
+use super::ToolContext;
 
 pub const NAME: &str = "read_thread";
 
@@ -124,7 +124,10 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> ToolResult {
         })
         .collect();
     lines.insert(0, format!("{} message(s):", lines.len()));
-    ToolResult::ok(truncate_middle(&lines.join("\n"), OUTPUT_CHARS))
+    ToolResult::ok(truncate_middle(
+        &lines.join("\n"),
+        context.tool_output_chars,
+    ))
 }
 
 #[cfg(test)]

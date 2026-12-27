@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO settings (tenant_id, channel_id, key, value)\n               VALUES ($1, $2, 'limits.max_agent_mentions', $3)\n               ON CONFLICT (tenant_id, channel_id, agent_id, workflow_id, step_key, key)\n               DO UPDATE SET value = EXCLUDED.value",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8372b39e888e1ecaca5a40496975f2b9c66176e31a5fc6dec624972649b94127"
+}

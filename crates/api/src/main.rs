@@ -12,6 +12,7 @@ mod models;
 mod modules;
 mod routes;
 mod sessions;
+mod settings;
 mod tools;
 mod ws;
 

@@ -153,6 +153,32 @@ pub fn resolve_key(rows: &[SettingRow], chain: &Chain, key: SettingKey) -> Resol
         )
 }
 
+/// Resolves one key as a positive integer for the chain, with a defensive
+/// fallback. The value comes from the rows only (Decision 2): a missing row
+/// (`Unset`) or a value that no longer passes the key's write-time validation
+/// — only reachable in a hand-edited database, every workspace holds a seeded
+/// row for a defaulted key — yields `fallback`, the consumer's historical
+/// constant. The catalogue is never consulted at read time.
+#[must_use]
+pub fn resolve_usize(
+    rows: &[SettingRow],
+    chain: &Chain,
+    key: SettingKey,
+    fallback: usize,
+) -> usize {
+    let resolved = resolve_key(rows, chain, key);
+    let Some(value) = resolved.value else {
+        return fallback;
+    };
+    if key.validate_value(&value).is_err() {
+        return fallback;
+    }
+    value
+        .as_i64()
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap_or(fallback)
+}
+
 /// The row of `key` matching `level` in the chain, if any.
 fn find_row<'a>(
     rows: &'a [SettingRow],
@@ -403,6 +429,86 @@ mod tests {
         let resolved = resolve_key(&[], &chain(agent, None, None), SettingKey::AgentModel);
         assert_eq!(resolved.origin, SettingOrigin::Unset);
         assert_eq!(resolved.value, None);
+    }
+
+    #[test]
+    fn resolve_usize_reads_the_most_specific_row() {
+        let agent = Uuid::new_v4();
+        let channel = Uuid::new_v4();
+        let rows = vec![
+            row(
+                "limits.tool_output_chars",
+                Value::from(20_000),
+                None,
+                None,
+                None,
+                None,
+            ),
+            row(
+                "limits.tool_output_chars",
+                Value::from(5_000),
+                Some(channel),
+                None,
+                None,
+                None,
+            ),
+        ];
+        let mut full = chain(agent, None, None);
+        full.channel_id = Some(channel);
+        assert_eq!(
+            resolve_usize(&rows, &full, SettingKey::LimitsToolOutputChars, 20_000),
+            5_000
+        );
+        let other = chain(agent, None, None);
+        assert_eq!(
+            resolve_usize(&rows, &other, SettingKey::LimitsToolOutputChars, 20_000),
+            20_000,
+            "another chain falls back to the workspace row"
+        );
+    }
+
+    #[test]
+    fn resolve_usize_falls_back_when_unset_or_hand_edited() {
+        let agent = Uuid::new_v4();
+        let only_agent = chain(agent, None, None);
+        assert_eq!(
+            resolve_usize(&[], &only_agent, SettingKey::LimitsMaxAgentMentions, 3),
+            3,
+            "no row anywhere: the consumer's fallback"
+        );
+        for broken in [
+            Value::from(0),
+            Value::from(101),
+            Value::from(-1),
+            Value::from("3"),
+            Value::Null,
+        ] {
+            let rows = vec![row(
+                "limits.max_agent_mentions",
+                broken,
+                None,
+                None,
+                None,
+                None,
+            )];
+            assert_eq!(
+                resolve_usize(&rows, &only_agent, SettingKey::LimitsMaxAgentMentions, 3),
+                3,
+                "a hand-edited value that fails the write-time validation falls back"
+            );
+        }
+        let rows = vec![row(
+            "limits.max_agent_mentions",
+            Value::from(7),
+            None,
+            None,
+            None,
+            None,
+        )];
+        assert_eq!(
+            resolve_usize(&rows, &only_agent, SettingKey::LimitsMaxAgentMentions, 3),
+            7
+        );
     }
 
     /// Romain's Fred/Bob scenario (P1): a workspace has key A; agent Fred is

@@ -10,11 +10,13 @@ use chrono::Utc;
 use futures_util::StreamExt;
 use uuid::Uuid;
 
+use shared::cascade::{resolve_usize, Chain};
 use shared::error::{AppError, AppResult, ErrorCode};
 use shared::model::{
     self, ChatEvent, ChatResponse, ChatStreamBuilder, ChatToolCall, DEFAULT_MAX_TOKENS,
 };
 use shared::projection::{project, SessionPrompt};
+use shared::settings::SettingKey;
 use shared::tool::ToolResult;
 use shared::transcript::{Entry, ToolCall};
 use shared::types::{Agent, Session, SessionStatus, WsEvent};
@@ -34,6 +36,12 @@ const DELTA_FLUSH: Duration = Duration::from_millis(50);
 /// Hard cap of turns in one execution: a model that keeps calling unknown tools
 /// cannot spin forever.
 const MAX_TURNS: usize = 12;
+
+/// The defensive fallback of `limits.tool_output_chars` when no row resolves:
+/// only reachable in a hand-edited database, since every workspace holds a
+/// seeded row for this key. The historical cap, never a catalogue lookup at
+/// read time (Decision 2).
+const FALLBACK_TOOL_OUTPUT_CHARS: usize = 20_000;
 
 /// What a session without a destination is told once its answer reached nobody.
 /// Sent once when an execution ends without anything published: the conclusion
@@ -69,6 +77,14 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
     let agent = load_agent(state, tenant_id, session.agent_id).await?;
     let key_id = load_key(state, tenant_id).await?;
     let instructions = super::instructions(state, tenant_id, &session).await?;
+    let tool_output_chars = resolve_tool_output_chars(state, tenant_id, &session).await?;
+    let scope = CallScope {
+        state,
+        session: &session,
+        tenant_id,
+        session_id,
+        tool_output_chars,
+    };
     let mut cancel = state.stops.register(session_id);
     let mut reminded = false;
     let mut published = false;
@@ -131,16 +147,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             continue;
         }
 
-        let recorded = record_calls(
-            state,
-            &session,
-            tenant_id,
-            session_id,
-            published,
-            entry,
-            &answer.response.calls,
-        )
-        .await?;
+        let recorded = record_calls(&scope, published, entry, &answer.response.calls).await?;
         published = published || recorded.published;
         if recorded.waiting {
             return Ok(());
@@ -316,21 +323,37 @@ struct Recorded {
     published: bool,
 }
 
+/// The scope a turn of calls runs in: the execution's session and workspace,
+/// plus the tool output cap resolved from the settings rows once per
+/// execution. Grouped so the cap travels with the execution and the
+/// call-running functions stay small.
+struct CallScope<'a> {
+    state: &'a AppState,
+    session: &'a Session,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    tool_output_chars: usize,
+}
+
 /// Runs the calls of a turn and records them with the assistant entry that asked
 /// for them. Returns whether the session is now waiting for a person, in which
 /// case it is finished for this execution.
 async fn record_calls(
-    state: &AppState,
-    session: &Session,
-    tenant_id: Uuid,
-    session_id: Uuid,
+    scope: &CallScope<'_>,
     already_published: bool,
     entry: Entry,
     calls: &[ChatToolCall],
 ) -> AppResult<Recorded> {
-    let outcomes = run_calls(state, session, tenant_id, already_published, calls).await?;
+    let outcomes = run_calls(scope, already_published, calls).await?;
     if let [(_, Ran::Waits(question))] = outcomes.as_slice() {
-        super::wait_for_a_person(state, tenant_id, session_id, entry, question).await?;
+        super::wait_for_a_person(
+            scope.state,
+            scope.tenant_id,
+            scope.session_id,
+            entry,
+            question,
+        )
+        .await?;
         return Ok(Recorded {
             waiting: true,
             published: false,
@@ -358,7 +381,7 @@ async fn record_calls(
             is_error: result.is_error,
         });
     }
-    commit_and_drain(state, tenant_id, session_id, entries).await?;
+    commit_and_drain(scope.state, scope.tenant_id, scope.session_id, entries).await?;
     Ok(Recorded {
         waiting: false,
         published,
@@ -369,9 +392,7 @@ async fn record_calls(
 /// one without ever logging its arguments nor its content. `None` marks a call
 /// left open for a person.
 async fn run_calls(
-    state: &AppState,
-    session: &Session,
-    tenant_id: Uuid,
+    scope: &CallScope<'_>,
     already_published: bool,
     calls: &[ChatToolCall],
 ) -> AppResult<Vec<(ToolCall, Ran)>> {
@@ -379,15 +400,16 @@ async fn run_calls(
     let mut outcomes = Vec::with_capacity(calls.len());
     for call in calls {
         let context = ToolContext {
-            state,
-            session,
-            tenant_id,
+            state: scope.state,
+            session: scope.session,
+            tenant_id: scope.tenant_id,
             already_published: published,
+            tool_output_chars: scope.tool_output_chars,
         };
         let tool_call = tool_call_of(call);
         log_event(
-            state,
-            session,
+            scope.state,
+            scope.session,
             "tool",
             "call",
             serde_json::json!({ "name": tool_call.name }),
@@ -397,8 +419,8 @@ async fn run_calls(
         match tools::dispatch(&context, &tool_call).await {
             Outcome::Result(result) => {
                 log_event(
-                    state,
-                    session,
+                    scope.state,
+                    scope.session,
                     "tool",
                     "result",
                     serde_json::json!({
@@ -413,8 +435,8 @@ async fn run_calls(
             Outcome::Waits(question) => outcomes.push((tool_call, Ran::Waits(question))),
             Outcome::Published(result) => {
                 log_event(
-                    state,
-                    session,
+                    scope.state,
+                    scope.session,
                     "tool",
                     "result",
                     serde_json::json!({
@@ -505,6 +527,47 @@ async fn load_key(state: &AppState, tenant_id: Uuid) -> AppResult<Uuid> {
             "no provider key in this workspace".to_string(),
         )
     })
+}
+
+/// The tool output cap of this execution, resolved once from the settings rows
+/// (docs/design-settings-catalogue.md section 9): the seeded workspace default
+/// unless a more specific rung of the session's chain — origin channel, its
+/// category, the executing agent — overrides it. A setting change applies to
+/// the next execution; the hot loop keeps its current cost.
+async fn resolve_tool_output_chars(
+    state: &AppState,
+    tenant_id: Uuid,
+    session: &Session,
+) -> AppResult<usize> {
+    let mut conn = state.pool.acquire().await.map_err(AppError::Database)?;
+    let category_id = match session.channel_id {
+        Some(channel_id) => sqlx::query_scalar!(
+            r#"SELECT parent_id FROM channels WHERE tenant_id = $1 AND id = $2"#,
+            tenant_id,
+            channel_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(AppError::Database)?
+        .flatten(),
+        None => None,
+    };
+    let chain = Chain {
+        category_id,
+        channel_id: session.channel_id,
+        agent_id: Some(session.agent_id),
+        workflow_id: None,
+        step_key: None,
+    };
+    let rows =
+        crate::settings::load_key_rows(&mut conn, tenant_id, SettingKey::LimitsToolOutputChars)
+            .await?;
+    Ok(resolve_usize(
+        &rows,
+        &chain,
+        SettingKey::LimitsToolOutputChars,
+        FALLBACK_TOOL_OUTPUT_CHARS,
+    ))
 }
 
 /// Where the session publishes, in words. Never resolved by the model: the row
@@ -621,5 +684,19 @@ mod tests {
         assert_eq!(first_line(&long, 10).chars().count(), 10);
         let words = "hello wide world of threads";
         assert_eq!(first_line(words, 12), "hello wide");
+    }
+
+    #[test]
+    fn the_fallback_cap_is_the_seeded_default() {
+        let default = SettingKey::LimitsToolOutputChars
+            .spec()
+            .default
+            .and_then(|value| value.to_json().as_i64())
+            .and_then(|n| usize::try_from(n).ok());
+        assert_eq!(
+            default,
+            Some(FALLBACK_TOOL_OUTPUT_CHARS),
+            "the defensive fallback drifts from the seeded default"
+        );
     }
 }

@@ -9,6 +9,21 @@ no code written, nothing committed.
 Date: 2026-12-18 (rev 1), revised 2026-12-18 (rev 2–7). Author: design session
 (brainstorming phase).
 
+Revision 8 (implementation record, 2026-12-28, follow-up PR): the catalogue of
+revision 7 is implemented (PR #50) and the **first consumers are plugged** —
+section 9 item 1 (`limits.tool_output_chars` → `ToolContext.tool_output_chars`,
+the `OUTPUT_CHARS` constant is gone) exactly as written here, plus one addition
+the proposal did not list: a new catalogue key `limits.max_agent_mentions`
+(integer 1…100, seeded default 3, full chain, migration `1019` backfills
+existing workspaces idempotently) plugged into the shared posting path
+(`crates/api/src/messages.rs`) at mention-parse time. **Deviation, minimal
+choice recorded**: section 9 named only the tools cap as first consumer, so the
+mention cap's resolution chain — the message's channel chain (channel →
+category → workspace), no agent rung for a per-message cap, defensive fallback
+to the validated 3 for hand-edited databases — was chosen at implementation
+time and is flagged for Romain's review. The model keys stay cataloged but
+unplugged ("do not plug model.default" stands).
+
 Sources of truth recalled here: `docs/data-model.md` (section "Settings and secrets · the
 cascade", block 5, review rows R10/R14/R16/D1/D3) and `docs/priorisation.md` ("Next in this
 block: the settings catalogue"). Everything below stays inside the validated decisions;
@@ -217,7 +232,8 @@ asserted `None`, reference kinds are asserted on the `*.key` specs).
 | `agent.model` | string (model id) | **none** — no row seeded | agent only (confirmed, P1) | not plugged yet ("do not plug model.default") |
 | `agent.key` | **UUID of a `secrets` row** — a reference, never the secret; selects which key when several rows share a provider | none — no row seeded | agent only (confirmed, P1) | not plugged yet |
 | `agent.model.fallback` | string (model id) | none — no row seeded | agent only (confirmed, P1) | later, with the fallback path |
-| `limits.tool_output_chars` | integer 1…200 000 | `20000`, seeded at workspace creation | **workspace → step, full chain (confirmed)** | every tool, via `ToolContext` |
+| `limits.tool_output_chars` | integer 1…200 000 | `20000`, seeded at workspace creation | **workspace → step, full chain (confirmed)** | every tool, via `ToolContext` — **plugged (rev 8)** |
+| `limits.max_agent_mentions` | integer 1…100 | `3`, seeded at workspace creation, backfilled by migration `1019` (rev 8) | **workspace → step, full chain** (added rev 8, like the other `limits.*` keys) | the shared posting path's mention cap — **plugged (rev 8)** |
 | `limits.monthly_budget` | number ≥ 0 (euros / month) | none → no cap, no row seeded | **workspace → step, full chain (confirmed)** | circuit breaker, when built |
 
 `workflow.model` / `workflow.key` / `step.model` / `step.key` (+ `.fallback` variants):
@@ -612,14 +628,16 @@ Notes:
 
 ## 9. First consumers plugged in
 
-1. **`limits.tool_output_chars` → the tools cap.** `tools/mod.rs::OUTPUT_CHARS` stops being a
-   constant: `execute.rs` resolves the key once per execution (value from the rows — the
-   seeded workspace-level `20000` unless overridden higher in the chain) and carries the cap
-   in `ToolContext` (new field `tool_output_chars: usize`); `read_thread.rs` truncates with
-   `context.tool_output_chars` instead of the import. Every future tool reads the cap from
-   the context, never from a constant. With P2 validated (reset-in-transaction), `Unset` for
-   a defaulted key is only reachable via a hand-edited DB; the consumer keeps a defensive
-   fallback to the historical `20000`.
+1. **`limits.tool_output_chars` → the tools cap — PLUGGED (rev 8, as written).**
+   `tools/mod.rs::OUTPUT_CHARS` stopped being a constant: `execute.rs` resolves
+   the key once per execution (value from the rows — the seeded workspace-level
+   `20000` unless overridden higher in the chain) and carries the cap in
+   `ToolContext` (field `tool_output_chars: usize`); every tool truncates with
+   `context.tool_output_chars`. With P2 validated (reset-in-transaction),
+   `Unset` for a defaulted key is only reachable via a hand-edited DB; the
+   consumer keeps a defensive fallback to the historical `20000`
+   (`shared::cascade::resolve_usize` falls back when no row resolves or the
+   value fails the key's write-time validation).
 2. **`agent.model` / `agent.key` → the session engine — naming confirmed (P1), NOT plugged**
    ("do not plug model.default" stands). When plugged (later chantier), the
    cascade-resolved `*.key` reference — inherited dynamically from the executing agent
@@ -633,6 +651,17 @@ Notes:
 3. **`limits.monthly_budget`** is cataloged now (Q2) but has **no consumer in this
    chantier**: the circuit breaker that would sum the `events` log against it is a later
    block.
+4. **`limits.max_agent_mentions` → the shared posting path's mention cap — PLUGGED
+   (rev 8, addition not in the original proposal; deviation flagged in the revision 8
+   note).** The key joins the catalogue (integer 1…100, seeded default 3 — the cap
+   validated in docs/design-agent-tools.md Q6 — full chain like the other `limits.*`
+   keys, migration `1019` backfills existing workspaces idempotently). The
+   `MAX_AGENT_MENTIONS` constant of `crates/api/src/messages.rs` is gone:
+   `messages::post` resolves the cap at mention-parse time, inside the caller's
+   transaction, over the message's **channel chain** (channel → category →
+   workspace; no agent rung — a per-message cap needs none), and
+   `extract_mentions` takes the cap as a parameter. Defensive fallback to the
+   validated 3 for hand-edited databases, same pattern as item 1.
 
 Nothing else reads settings in this chantier: no desktop screen (a follow-up once the
 endpoints exist — the catalog endpoint is designed to drive it), no guardian, no budget
