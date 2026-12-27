@@ -39,7 +39,7 @@ export function ChatView({
             <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center">{empty}</div>
           </div>
         ) : (
-          <div className="flex w-full flex-col gap-(--inset-md)">
+          <div className="flex w-full flex-col gap-(--inset-md) pb-(--inset-lg)">
             {header}
             {items.map((item) => (
               <ChatMessage
