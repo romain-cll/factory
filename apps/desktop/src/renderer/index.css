@@ -73,7 +73,7 @@
 }
 
 :root[data-platform='darwin'] {
-  --titlebar-height: 3rem;
+  --titlebar-height: var(--inset-sm);
 }
 
 :root[data-theme='system'] {
