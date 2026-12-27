@@ -21,7 +21,7 @@ use uuid::Uuid;
 use shared::crypto::{self, MasterKey};
 use shared::error::{AppResult, ErrorCode};
 use shared::model::{ChatMessage, ChatRequest, ChatResponse, ChatToolCall};
-use shared::tool::ToolLocation;
+use shared::tool::{ToolLocation, ToolResult};
 use shared::transcript::{Entry, ToolCall, Transcript};
 use shared::types::{Session, SessionStatus, WsEvent};
 
@@ -1200,4 +1200,281 @@ async fn a_publish_mention_wakes_at_most_three_agents() {
             "agent {index} wake state: only the first three mentions wake"
         );
     }
+}
+
+/// A channel row of the fixture workspace.
+async fn add_channel(
+    fixture: &Fixture,
+    id: Uuid,
+    kind: &str,
+    parent_id: Option<Uuid>,
+    name: &str,
+    private: bool,
+) {
+    sqlx::query!(
+        r#"INSERT INTO channels (tenant_id, id, kind, parent_id, name, is_private)
+           VALUES ($1, $2, $3, $4, $5, $6)"#,
+        fixture.tenant_id,
+        id,
+        kind,
+        parent_id,
+        name,
+        private
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a channel");
+}
+
+/// Makes an agent a direct member of a channel.
+async fn join_channel_as_agent(fixture: &Fixture, channel_id: Uuid, agent_id: Uuid) {
+    sqlx::query!(
+        r#"INSERT INTO channel_members (tenant_id, channel_id, agent_id) VALUES ($1, $2, $3)"#,
+        fixture.tenant_id,
+        channel_id,
+        agent_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a membership");
+}
+
+/// Makes a person a direct member of a channel.
+async fn join_channel_as_account(fixture: &Fixture, channel_id: Uuid, account_id: Uuid) {
+    sqlx::query!(
+        r#"INSERT INTO channel_members (tenant_id, channel_id, account_id) VALUES ($1, $2, $3)"#,
+        fixture.tenant_id,
+        channel_id,
+        account_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a membership");
+}
+
+/// A session row in the fixture thread, loaded, without running its execution.
+async fn loaded_session(fixture: &Fixture) -> Session {
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session")
+}
+
+/// Runs one tool call in the session's own context and returns what the model
+/// would read, so a test asserts on the tool result, not on the engine.
+async fn run_tool(
+    fixture: &Fixture,
+    session: &Session,
+    name: &str,
+    args: serde_json::Value,
+) -> ToolResult {
+    let context = crate::tools::ToolContext {
+        state: &fixture.state,
+        session,
+        tenant_id: fixture.tenant_id,
+        already_published: false,
+    };
+    let call = ToolCall {
+        id: "call_1".to_string(),
+        name: name.to_string(),
+        args,
+    };
+    match crate::tools::dispatch(&context, &call).await {
+        crate::tools::Outcome::Result(result) => result,
+        crate::tools::Outcome::Waits(_) | crate::tools::Outcome::Published(_) => {
+            panic!("a read tool must answer")
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_channel_listing_shows_only_where_the_agent_is_a_member() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session = loaded_session(&fixture).await;
+
+    let empty = run_tool(
+        &fixture,
+        &session,
+        crate::tools::LIST_CHANNELS_TOOL,
+        serde_json::json!({}),
+    )
+    .await;
+    assert!(!empty.is_error, "{}", empty.content);
+    assert!(
+        empty.content.contains("not a member of any channel"),
+        "{}",
+        empty.content
+    );
+
+    let category = Uuid::new_v4();
+    let public_child = Uuid::new_v4();
+    let private_child = Uuid::new_v4();
+    let unrelated = Uuid::new_v4();
+    add_channel(&fixture, category, "category", None, "ops", false).await;
+    add_channel(&fixture, public_child, "channel", Some(category), "public-child", false).await;
+    add_channel(&fixture, private_child, "channel", Some(category), "private-child", true).await;
+    add_channel(&fixture, unrelated, "channel", None, "elsewhere", false).await;
+    join_channel_as_agent(&fixture, fixture.channel_id, fixture.agent_id).await;
+    join_channel_as_agent(&fixture, category, fixture.agent_id).await;
+
+    let listed = run_tool(
+        &fixture,
+        &session,
+        crate::tools::LIST_CHANNELS_TOOL,
+        serde_json::json!({}),
+    )
+    .await;
+    assert!(!listed.is_error, "{}", listed.content);
+    for id in [category, fixture.channel_id, public_child] {
+        assert!(
+            listed.content.contains(&id.to_string()),
+            "missing {id}: {}",
+            listed.content
+        );
+    }
+    for id in [private_child, unrelated] {
+        assert!(
+            !listed.content.contains(&id.to_string()),
+            "unexpected {id}: {}",
+            listed.content
+        );
+    }
+    assert!(
+        listed.content.contains("3 channel(s):"),
+        "{}",
+        listed.content
+    );
+}
+
+#[tokio::test]
+async fn the_member_listing_gives_mentions_and_never_a_name() {
+    let other = Uuid::new_v4();
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    add_agent(&fixture, other, true).await;
+    join_channel_as_account(&fixture, fixture.channel_id, fixture.account_id).await;
+    join_channel_as_agent(&fixture, fixture.channel_id, fixture.agent_id).await;
+    let session = loaded_session(&fixture).await;
+
+    let listed = run_tool(
+        &fixture,
+        &session,
+        crate::tools::LIST_MEMBERS_TOOL,
+        serde_json::json!({}),
+    )
+    .await;
+    assert!(!listed.is_error, "{}", listed.content);
+    assert!(
+        listed
+            .content
+            .contains(&format!("user <@{}>", fixture.account_id)),
+        "{}",
+        listed.content
+    );
+    assert!(
+        listed
+            .content
+            .contains(&format!("agent <@{}>", fixture.agent_id)),
+        "{}",
+        listed.content
+    );
+    assert!(
+        listed.content.contains(&format!("agent <@{other}>")),
+        "{}",
+        listed.content
+    );
+    assert!(
+        listed.content.contains("3 member(s):"),
+        "{}",
+        listed.content
+    );
+    assert!(
+        !listed.content.contains("Tester"),
+        "a name must never reach the provider: {}",
+        listed.content
+    );
+    assert!(
+        !listed.content.contains("@test.dev"),
+        "an email must never reach the provider: {}",
+        listed.content
+    );
+
+    let refused = run_tool(
+        &fixture,
+        &session,
+        crate::tools::LIST_MEMBERS_TOOL,
+        serde_json::json!({ "channel_id": fixture.channel_id }),
+    )
+    .await;
+    assert!(
+        refused.is_error,
+        "an argument this tool does not take must be refused"
+    );
+}
+
+#[tokio::test]
+async fn the_thread_listing_reads_a_member_channel_and_refuses_the_others() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let unrelated = Uuid::new_v4();
+    add_channel(&fixture, unrelated, "channel", None, "elsewhere", false).await;
+    join_channel_as_agent(&fixture, fixture.channel_id, fixture.agent_id).await;
+    let session = loaded_session(&fixture).await;
+
+    let listed = run_tool(
+        &fixture,
+        &session,
+        crate::tools::LIST_THREADS_TOOL,
+        serde_json::json!({ "channel_id": fixture.channel_id.to_string() }),
+    )
+    .await;
+    assert!(!listed.is_error, "{}", listed.content);
+    assert!(
+        listed.content.contains("1 thread(s):"),
+        "{}",
+        listed.content
+    );
+    assert!(
+        listed.content.contains(&fixture.root_id.to_string()),
+        "{}",
+        listed.content
+    );
+    assert!(
+        listed.content.contains("which service is down?"),
+        "{}",
+        listed.content
+    );
+    assert!(
+        listed
+            .content
+            .contains(&format!("from user <@{}>", fixture.account_id)),
+        "{}",
+        listed.content
+    );
+    assert!(
+        listed.content.contains("(1 replies)"),
+        "{}",
+        listed.content
+    );
+
+    let refused = run_tool(
+        &fixture,
+        &session,
+        crate::tools::LIST_THREADS_TOOL,
+        serde_json::json!({ "channel_id": unrelated.to_string() }),
+    )
+    .await;
+    assert!(
+        refused.is_error,
+        "a channel the agent is not a member of must be refused"
+    );
+    assert!(
+        refused.content.contains("not a member"),
+        "{}",
+        refused.content
+    );
 }
