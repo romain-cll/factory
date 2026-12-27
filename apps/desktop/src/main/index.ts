@@ -38,7 +38,7 @@ function createWindow() {
       ? {
           titleBarStyle: 'hidden' as const,
           titleBarOverlay: true,
-          trafficLightPosition: { x: 4, y: 4 },
+          trafficLightPosition: { x: 8, y: 8 },
         }
       : {}),
     webPreferences: {

@@ -6,7 +6,7 @@ export function WindowTitleBar() {
       <div
         aria-hidden="true"
         data-slot="window-title-bar"
-        className="fixed inset-x-0 top-0 z-30 h-(--titlebar-height) bg-(--ui-sidebar-background) p-(--inset-sm)"
+        className="fixed inset-x-0 top-0 z-30 h-(--titlebar-height) bg-(--ui-sidebar-background) p-(--inset-md)"
       />
       <div
         aria-hidden="true"

@@ -75,7 +75,7 @@
 :root[data-platform='darwin'] {
   --titlebar-height: env(
     titlebar-area-height,
-    calc(var(--control-h-xs) + 2 * var(--inset-sm))
+    calc(var(--control-h-xs) + 2 * var(--inset-md))
   );
 }
 
