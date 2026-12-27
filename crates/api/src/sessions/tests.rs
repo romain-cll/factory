@@ -1093,3 +1093,111 @@ async fn a_stopped_session_keeps_what_it_was_waiting_for_closed() {
         "session_updated"
     );
 }
+
+/// A second agent for mention tests, member of the fixture channel or not.
+async fn add_agent(fixture: &Fixture, agent_id: Uuid, member: bool) {
+    sqlx::query!(
+        r#"INSERT INTO agents (tenant_id, id, name, mission, status) VALUES ($1, $2, 'Helper', '', 'active')"#,
+        fixture.tenant_id,
+        agent_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("an agent");
+    if member {
+        sqlx::query!(
+            r#"INSERT INTO channel_members (tenant_id, channel_id, agent_id) VALUES ($1, $2, $3)"#,
+            fixture.tenant_id,
+            fixture.channel_id,
+            agent_id
+        )
+        .execute(&fixture.pool)
+        .await
+        .expect("a membership");
+    }
+}
+
+/// The session of an agent in the fixture thread, if a mention opened one.
+async fn session_of(fixture: &Fixture, agent_id: Uuid) -> Option<Uuid> {
+    sqlx::query_scalar!(
+        r#"SELECT id FROM agent_sessions
+           WHERE tenant_id = $1 AND thread_root_id = $2 AND agent_id = $3 AND archived_at IS NULL"#,
+        fixture.tenant_id,
+        fixture.root_id,
+        agent_id
+    )
+    .fetch_optional(&fixture.pool)
+    .await
+    .expect("a query")
+}
+
+#[tokio::test]
+async fn a_publish_mention_wakes_a_member_agent() {
+    let other = Uuid::new_v4();
+    let Some(fixture) = fixture(
+        None,
+        vec![vec![publish_call("call_1", &format!("hello <@{other}>"))]],
+    )
+    .await
+    else {
+        return;
+    };
+    add_agent(&fixture, other, true).await;
+
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+    fixture.wait_for(session_id, &[SessionStatus::Done]).await;
+
+    assert!(
+        session_of(&fixture, other).await.is_some(),
+        "a mention in a published message wakes a member agent"
+    );
+}
+
+#[tokio::test]
+async fn a_publish_mention_does_not_wake_a_non_member() {
+    let other = Uuid::new_v4();
+    let Some(fixture) = fixture(
+        None,
+        vec![vec![publish_call("call_1", &format!("hello <@{other}>"))]],
+    )
+    .await
+    else {
+        return;
+    };
+    add_agent(&fixture, other, false).await;
+
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+    fixture.wait_for(session_id, &[SessionStatus::Done]).await;
+
+    assert!(
+        session_of(&fixture, other).await.is_none(),
+        "a mention must not wake an agent that is not a member of the channel"
+    );
+}
+
+#[tokio::test]
+async fn a_publish_mention_wakes_at_most_three_agents() {
+    let others: Vec<Uuid> = (0..4).map(|_| Uuid::new_v4()).collect();
+    let body = others
+        .iter()
+        .map(|id| format!("<@{id}>"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let Some(fixture) = fixture(None, vec![vec![publish_call("call_1", &body)]]).await else {
+        return;
+    };
+    for id in &others {
+        add_agent(&fixture, *id, true).await;
+    }
+
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+    fixture.wait_for(session_id, &[SessionStatus::Done]).await;
+
+    for (index, id) in others.iter().enumerate() {
+        assert_eq!(
+            session_of(&fixture, *id).await.is_some(),
+            index < 3,
+            "agent {index} wake state: only the first three mentions wake"
+        );
+    }
+}
