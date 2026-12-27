@@ -313,13 +313,16 @@ async fn create_account(
 }
 
 /// First-run seed: a "General" category with a #general channel, so the app is
-/// never empty after signup.
-async fn seed_default_channels(pool: &sqlx::PgPool, tenant_id: Uuid) -> AppResult<()> {
+/// never empty after signup. Runs in the workspace-creation transaction.
+async fn seed_default_channels(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: Uuid,
+) -> AppResult<()> {
     let category = sqlx::query_scalar!(
         r#"INSERT INTO channels (tenant_id, kind, name) VALUES ($1, 'category', 'General') RETURNING id"#,
         tenant_id
     )
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await
     .map_err(AppError::Database)?;
     let channel = sqlx::query_scalar!(
@@ -327,7 +330,7 @@ async fn seed_default_channels(pool: &sqlx::PgPool, tenant_id: Uuid) -> AppResul
         tenant_id,
         category
     )
-    .fetch_one(pool)
+    .fetch_one(&mut **tx)
     .await
     .map_err(AppError::Database)?;
     let _ = channel;
@@ -349,23 +352,26 @@ async fn ensure_workspace(
     if let Some(t) = existing {
         return Ok(t);
     }
+    let mut tx = pool.begin().await.map_err(AppError::Database)?;
     let ws = sqlx::query_scalar!(
         r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#,
         format!("{unique_username}'s workspace")
     )
-    .fetch_one(pool)
+    .fetch_one(&mut *tx)
     .await
     .map_err(AppError::Database)?;
-    seed_default_channels(pool, ws).await?;
+    seed_default_channels(&mut tx, ws).await?;
+    crate::handlers::settings::seed_workspace_defaults(&mut tx, ws).await?;
     sqlx::query!(
         r#"INSERT INTO workspace_members (tenant_id, account_id, role) VALUES ($1, $2, 'owner')
            ON CONFLICT (tenant_id, account_id) DO NOTHING"#,
         ws,
         account_id
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await
     .map_err(AppError::Database)?;
+    tx.commit().await.map_err(AppError::Database)?;
     Ok(ws)
 }
 
