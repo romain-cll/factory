@@ -553,7 +553,7 @@ async fn destination(
 
 /// First line of a message, cut at `max_chars` on a word boundary when it fits a
 /// line at all: a thread is named by the first thing said in it.
-fn first_line(body: &str, max_chars: usize) -> String {
+pub(crate) fn first_line(body: &str, max_chars: usize) -> String {
     let line = body.lines().next().unwrap_or_default().trim();
     if line.chars().count() <= max_chars {
         return line.to_string();

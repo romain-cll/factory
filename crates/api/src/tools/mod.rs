@@ -4,6 +4,9 @@
 //! what the `tool_isolation` rule enforces.
 
 mod ask_question;
+mod list_channels;
+mod list_members;
+mod list_threads;
 mod publish;
 mod read_thread;
 
@@ -52,10 +55,25 @@ pub struct ToolContext<'a> {
 #[cfg(test)]
 pub use publish::NAME as PUBLISH_TOOL;
 
+/// The tools a test scripts by name, so a test never spells one either.
+#[cfg(test)]
+pub use list_channels::NAME as LIST_CHANNELS_TOOL;
+#[cfg(test)]
+pub use list_members::NAME as LIST_MEMBERS_TOOL;
+#[cfg(test)]
+pub use list_threads::NAME as LIST_THREADS_TOOL;
+
 /// The registry: every tool, in the order the provider receives them.
 #[must_use]
 pub fn specs() -> Vec<ToolSpec> {
-    vec![read_thread::spec(), publish::spec(), ask_question::spec()]
+    vec![
+        read_thread::spec(),
+        list_channels::spec(),
+        list_threads::spec(),
+        list_members::spec(),
+        publish::spec(),
+        ask_question::spec(),
+    ]
 }
 
 /// The tools offered to the model for this turn.
@@ -76,6 +94,9 @@ pub fn offered() -> Vec<ChatTool> {
 pub async fn dispatch(context: &ToolContext<'_>, call: &ToolCall) -> Outcome {
     match call.name.as_str() {
         read_thread::NAME => Outcome::Result(read_thread::run(context, &call.args).await),
+        list_channels::NAME => Outcome::Result(list_channels::run(context, &call.args).await),
+        list_threads::NAME => Outcome::Result(list_threads::run(context, &call.args).await),
+        list_members::NAME => Outcome::Result(list_members::run(context, &call.args).await),
         publish::NAME => publish::run(context, &call.args).await,
         ask_question::NAME => ask_question::run(&call.args),
         _ => Outcome::Result(ToolResult::error(format!(

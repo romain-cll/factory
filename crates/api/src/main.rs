@@ -5,6 +5,8 @@ mod auth;
 mod config;
 mod db;
 mod handlers;
+mod membership;
+mod messages;
 mod middleware;
 mod models;
 mod modules;

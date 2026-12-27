@@ -12,6 +12,7 @@ use axum::{
     Router,
 };
 use sqlx::PgPool;
+use tokio::sync::mpsc;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use utoipa::OpenApi as _;
 
@@ -40,6 +41,7 @@ use crate::{
         auth::handlers::me,
         handlers::workspaces::list_workspaces,
         handlers::members::list_members,
+        handlers::tools::list_tools,
         handlers::channels::list_channels,
         handlers::channels::create_channel,
         handlers::channels::delete_channel,
@@ -113,6 +115,10 @@ use crate::{
         shared::model::ChatMessage,
         shared::model::ChatRequest,
         shared::model::ChatResponse,
+        shared::tool::ToolSpec,
+        shared::tool::ToolFlags,
+        shared::tool::RiskFlag,
+        shared::tool::ToolLocation,
         shared::error::ErrorResponse,
         shared::error::ErrorBody,
         shared::error::ErrorCode,
@@ -127,6 +133,7 @@ use crate::{
         (name = "secrets", description = "Provider API keys (encrypted at rest)"),
         (name = "settings", description = "Settings catalogue and cascading settings"),
         (name = "model", description = "Model calls and provider catalog"),
+        (name = "tools", description = "The tool registry an agent acts with"),
         (name = "health", description = "Health check")
     )
 )]
@@ -143,6 +150,7 @@ pub fn router(
     hash_pepper: String,
     master_key: MasterKey,
 ) -> Router {
+    let (starts_tx, starts_rx) = mpsc::channel(64);
     let state = AppState {
         pool,
         email_sender,
@@ -152,7 +160,10 @@ pub fn router(
         gateway: Gateway::new(),
         ws_hub: WsHub::default(),
         stops: crate::sessions::Stops::default(),
+        starts: starts_tx,
     };
+
+    tokio::spawn(crate::sessions::dispatch_starts(state.clone(), starts_rx));
 
     let public = Router::new()
         .route("/auth/request-code", post(auth::request_code))
@@ -170,6 +181,7 @@ pub fn router(
         .route("/auth/me", get(auth::me))
         .route("/workspaces", get(handlers::list_workspaces))
         .route("/members", get(handlers::list_members))
+        .route("/tools", get(handlers::list_tools))
         .route(
             "/channels",
             get(handlers::list_channels).post(handlers::create_channel),
@@ -249,6 +261,9 @@ pub struct AppState {
     pub gateway: Gateway,
     pub ws_hub: WsHub,
     pub stops: crate::sessions::Stops,
+    /// Queue of sessions to start, drained by the dispatcher task: a running
+    /// execution never starts a session directly (spawn cycle, see wake.rs).
+    pub starts: mpsc::Sender<crate::sessions::StartRequest>,
 }
 
 #[cfg(test)]
@@ -265,6 +280,7 @@ mod tests {
         "/api/v1/auth/username-available",
         "/api/v1/workspaces",
         "/api/v1/members",
+        "/api/v1/tools",
         "/api/v1/channels",
         "/api/v1/channels/{id}",
         "/api/v1/channels/{id}/messages",

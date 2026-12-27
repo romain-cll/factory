@@ -68,7 +68,7 @@ cargo check --workspace                        # quick compile check
 SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings   # blocking lint
 cargo fmt --all                                # formatting
 cargo watch -x run -p api                      # auto reload during dev
-cargo sqlx prepare --workspace                 # regenerate .sqlx/ after a migration
+cargo sqlx prepare --workspace -- --all-targets # regenerate .sqlx/ after a migration (with test targets, or their queries are pruned)
 cargo run -p xtask -- check                    # fmt + clippy + linters + tests (what the pre-push hook runs)
 ```
 

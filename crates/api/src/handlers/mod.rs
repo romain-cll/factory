@@ -9,6 +9,7 @@ pub mod model;
 pub mod secrets;
 pub mod sessions;
 pub mod settings;
+pub mod tools;
 pub mod workspaces;
 
 pub use agents::{archive_agent, create_agent, get_agent, list_agents, update_agent};
@@ -26,4 +27,5 @@ pub use sessions::{
     stop_session,
 };
 pub use settings::{delete_setting, get_resolved, list_catalog, list_settings, put_setting};
+pub use tools::list_tools;
 pub use workspaces::list_workspaces;

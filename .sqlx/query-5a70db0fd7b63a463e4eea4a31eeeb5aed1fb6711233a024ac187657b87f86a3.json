@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT cm.account_id AS \"account?\", cm.agent_id AS \"agent?\"\n           FROM channel_members cm\n           WHERE cm.tenant_id = $1 AND (\n               cm.channel_id = $2\n               OR EXISTS (\n                   SELECT 1 FROM channels c\n                   WHERE c.tenant_id = $1 AND c.id = $2\n                     AND NOT c.is_private AND c.parent_id = cm.channel_id\n               )\n           )",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "account?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "agent?",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "5a70db0fd7b63a463e4eea4a31eeeb5aed1fb6711233a024ac187657b87f86a3"
+}

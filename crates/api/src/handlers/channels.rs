@@ -1,8 +1,8 @@
-//! Channels and messages: Discord-style list, post with server-side mention
-//! extraction. A mention `<@agent_id>` lands in the queue of that agent's session
-//! in the thread, in the same transaction as the message, then wakes it.
-//! Deleting is a soft delete (`archived_at`): a channel keeps its messages, and
-//! the channels of an archived category are left in place as orphans.
+//! Channels and messages: Discord-style list, and posting through the shared
+//! posting service (`crate::messages`), which extracts the mentions `<@agent_id>`,
+//! checks the mentioned agent's membership and wakes it in the same transaction
+//! as the message. Deleting is a soft delete (`archived_at`): a channel keeps its
+//! messages, and the channels of an archived category are left in place as orphans.
 
 use axum::{
     extract::{Extension, Path, State},
@@ -18,14 +18,12 @@ use shared::{
     error::{AppError, AppResult, ErrorCode},
     types::{
         Channel, CreateChannel, CreateMessage, Message, RenameChannel, ThreadDetail, ThreadRoot,
-        WsEvent,
     },
 };
 
+use crate::messages::{self, Author, NewMessage};
 use crate::middleware::auth::{resolve_tenant, AuthAccount};
 use crate::routes::AppState;
-use crate::sessions;
-use crate::ws;
 
 #[utoipa::path(get, path = "/api/v1/channels", tag = "channels", responses((status = 200, description = "Channels of the workspace", body = [shared::types::Channel]), (status = 401, description = "Unauthorized", body = shared::error::ErrorResponse)))]
 pub async fn list_channels(
@@ -256,140 +254,19 @@ pub async fn post_message(
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
 
     let mut tx = state.pool.begin().await.map_err(AppError::Database)?;
-    let channel = sqlx::query!(
-        r#"SELECT id FROM channels WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
-        channel_id,
-        tenant_id
-    )
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(AppError::Database)?
-    .ok_or_else(|| AppError::coded(ErrorCode::ChannelNotFound, 404, "channel not found"))?;
-
-    let message = sqlx::query_as!(
-        Message,
-        r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
-           VALUES ($1, $2, $3, $4, 'text', $5)
-           RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id, actor_agent_id,
-                     kind, body, payload, external_origin, created_at"#,
+    let posted = messages::post(
+        &mut tx,
         tenant_id,
-        channel.id,
-        payload.thread_root_id,
-        auth.0,
-        payload.body
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(AppError::Database)?;
-
-    sqlx::query!(
-        r#"INSERT INTO events (tenant_id, channel_id, actor_account_id, category, type, data)
-           VALUES ($1, $2, $3, 'message', 'posted', $4)"#,
-        tenant_id,
-        channel.id,
-        auth.0,
-        serde_json::json!({ "message_id": message.id })
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(AppError::Database)?;
-
-    let mut mentioned = extract_mentions(&message.body);
-    mentioned.sort_unstable();
-    mentioned.dedup();
-    let mut woken = Vec::new();
-    for agent_id in mentioned {
-        let exists = sqlx::query_scalar!(
-            r#"SELECT id FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
-            agent_id,
-            tenant_id
-        )
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(AppError::Database)?;
-        if exists.is_none() {
-            continue;
-        }
-        if let Some(session_id) =
-            sessions::enqueue_mention(&mut tx, tenant_id, agent_id, &message).await?
-        {
-            woken.push(session_id);
-        }
-    }
-    tx.commit().await.map_err(AppError::Database)?;
-
-    ws::push_event(
-        &state.ws_hub,
-        channel.id,
-        &WsEvent::MessageCreated {
-            channel_id: channel.id,
-            message: message.clone(),
+        NewMessage {
+            channel_id,
+            thread_root_id: payload.thread_root_id,
+            author: Author::Account(auth.0),
+            kind: "text",
+            body: &payload.body,
         },
-    );
-
-    for session_id in woken {
-        if let Err(e) = sessions::start(&state, tenant_id, session_id).await {
-            tracing::error!(error = %e, %session_id, "failed to start the session a mention opened");
-        }
-    }
-
-    Ok(Json(message))
-}
-
-/// Extracts agent ids from `<@uuid>` mentions in a message body.
-fn extract_mentions(body: &str) -> Vec<Uuid> {
-    let mut ids = Vec::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("<@") {
-        let after = &rest[start + 2..];
-        let Some(end) = after.find('>') else {
-            break;
-        };
-        if let Ok(id) = Uuid::parse_str(&after[..end]) {
-            ids.push(id);
-        }
-        rest = &after[end + 1..];
-    }
-    ids
-}
-
-#[cfg(test)]
-mod tests {
-    use super::extract_mentions;
-    use uuid::Uuid;
-
-    const FIRST: &str = "01a25f89-e729-77d3-80f6-a76828d5f961";
-    const SECOND: &str = "01a25f89-e723-7709-9885-cce0c39c0861";
-
-    #[test]
-    fn reads_a_single_mention() {
-        let body = format!("hello <@{FIRST}> how are you");
-        assert_eq!(
-            extract_mentions(&body),
-            vec![Uuid::parse_str(FIRST).unwrap()]
-        );
-    }
-
-    #[test]
-    fn reads_several_mentions_in_order() {
-        let body = format!("<@{FIRST}> and <@{SECOND}>");
-        assert_eq!(
-            extract_mentions(&body),
-            vec![
-                Uuid::parse_str(FIRST).unwrap(),
-                Uuid::parse_str(SECOND).unwrap()
-            ]
-        );
-    }
-
-    #[test]
-    fn ignores_a_handle_typed_by_hand() {
-        assert_eq!(extract_mentions("@poete hi"), Vec::<Uuid>::new());
-    }
-
-    #[test]
-    fn ignores_a_truncated_or_invalid_token() {
-        assert_eq!(extract_mentions(&format!("<@{FIRST}")), Vec::<Uuid>::new());
-        assert_eq!(extract_mentions("<@nobody>"), Vec::<Uuid>::new());
-    }
+    )
+    .await?;
+    tx.commit().await.map_err(AppError::Database)?;
+    messages::announce(&state, &posted).await;
+    Ok(Json(posted.message))
 }
