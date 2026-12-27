@@ -9,7 +9,7 @@ export function SidebarToggle() {
   const { toggle } = useSidebar()
 
   return (
-    <Button variant="ghost" size="icon-sm" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
+    <Button variant="ghost" size="icon-md" aria-label={t('app.sidebar.toggle')} onClick={toggle}>
       <Icon icon={SidebarIcon} />
     </Button>
   )
