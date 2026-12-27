@@ -4,7 +4,7 @@ import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import type { components } from '@/api/schema'
 import { AppShell, AppShellContent, AppShellHeader } from '@/components/app-shell'
-import { ChannelHeader } from '@/components/chat/channel-header'
+import { ChatHeader } from '@/components/chat/chat-header'
 import type { ChatMessageData } from '@/components/chat/chat-message'
 import { ChatView } from '@/components/chat/chat-view'
 import { Composer } from '@/components/chat/composer'
@@ -286,22 +286,10 @@ export default function ChannelView() {
   const threadWriting = (sessions ?? []).some((item) => item.status === 'running')
 
   const channelName = channels?.find((channel) => channel.id === channelId)?.name ?? ''
-  const threadSessions = (sessions ?? []).map((item) => ({
-    id: item.id,
-    agent: agentName(item.agent_id),
-    status: item.status,
-  }))
-
   const openThread = (rootId: string) =>
     navigate({ to: '/channels/$channelId', params: { channelId }, search: { thread: rootId } })
   const closeThread = () =>
     navigate({ to: '/channels/$channelId', params: { channelId }, search: {} })
-  const openSession = (id: string) =>
-    navigate({
-      to: '/channels/$channelId',
-      params: { channelId },
-      search: { thread: threadId ?? undefined, session: id },
-    })
   const closeSession = () =>
     navigate({
       to: '/channels/$channelId',
@@ -311,8 +299,8 @@ export default function ChannelView() {
 
   const channelChat = (
     <AppShell>
-      <AppShellHeader>
-        <ChannelHeader name={channelName} />
+      <AppShellHeader className="border-b">
+        <ChatHeader title={`#${channelName}`} />
       </AppShellHeader>
       <AppShellContent>
         <ChatView
@@ -338,10 +326,7 @@ export default function ChannelView() {
       <ThreadPanel
         root={toData(thread.thread.message, thread.thread.reply_count)}
         items={threadItems}
-        sessions={threadSessions}
-        activeSessionId={sessionId}
         writing={threadWriting}
-        onOpenSession={openSession}
         composer={
           <Composer
             pending={replying}

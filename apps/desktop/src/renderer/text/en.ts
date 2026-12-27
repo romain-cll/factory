@@ -125,7 +125,6 @@ const en = {
   'session.status.done': 'Done',
   'session.status.failed': 'Failed',
   'session.status.cancelled': 'Stopped',
-  'session.open': 'Open the session of {{agent}}',
   'session.close': 'Close the session',
   'session.stop': 'Stop the session',
   'session.input': 'What it was told',

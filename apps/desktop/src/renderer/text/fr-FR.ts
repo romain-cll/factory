@@ -124,7 +124,6 @@ const frFR: typeof en = {
   'session.status.done': 'Terminée',
   'session.status.failed': 'Échouée',
   'session.status.cancelled': 'Arrêtée',
-  'session.open': 'Ouvrir la session de {{agent}}',
   'session.close': 'Fermer la session',
   'session.stop': 'Arrêter la session',
   'session.input': 'Ce qu’on lui a dit',

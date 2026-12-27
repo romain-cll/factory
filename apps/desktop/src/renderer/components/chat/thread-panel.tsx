@@ -1,17 +1,17 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppShell, AppShellContent, AppShellHeader } from '@/components/app-shell'
+import { ChatHeader } from '@/components/chat/chat-header'
 import { ChatMessage, type ChatMessageData } from '@/components/chat/chat-message'
 import { ChatView } from '@/components/chat/chat-view'
-import { ThreadHeader, type ThreadSession } from '@/components/chat/thread-header'
+import { Button } from '@/components/ui/button'
+import { Icon } from '@/components/ui/icon'
+import { CloseIcon } from '@/components/ui/icons'
 
 type Props = {
   root: ChatMessageData
   items: ChatMessageData[]
-  sessions: ThreadSession[]
-  activeSessionId: string | null
   writing: boolean
-  onOpenSession: (id: string) => void
   composer: ReactNode
   resolveMention: (id: string) => string | null
   onClose: () => void
@@ -20,10 +20,7 @@ type Props = {
 export function ThreadPanel({
   root,
   items,
-  sessions,
-  activeSessionId,
   writing,
-  onOpenSession,
   composer,
   resolveMention,
   onClose,
@@ -32,12 +29,19 @@ export function ThreadPanel({
 
   return (
     <AppShell>
-      <AppShellHeader>
-        <ThreadHeader
-          sessions={sessions}
-          activeSessionId={activeSessionId}
-          onOpenSession={onOpenSession}
-          onClose={onClose}
+      <AppShellHeader className="border-b">
+        <ChatHeader
+          title={t('channels.thread.title')}
+          actions={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onClose}
+              aria-label={t('channels.thread.close')}
+            >
+              <Icon icon={CloseIcon} />
+            </Button>
+          }
         />
       </AppShellHeader>
       <AppShellContent>
