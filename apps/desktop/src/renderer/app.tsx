@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import AppLayout, { DefaultAppShell } from './components/layout'
+import { WindowTitleBar } from './components/window-title-bar'
 import Agents from './screens/agents'
 import ChannelView from './screens/channel-view'
 import ChannelsIndex from './screens/channels'
@@ -77,5 +78,10 @@ declare module '@tanstack/react-router' {
 }
 
 export default function App() {
-  return <RouterProvider router={router} />
+  return (
+    <>
+      <WindowTitleBar />
+      <RouterProvider router={router} />
+    </>
+  )
 }
