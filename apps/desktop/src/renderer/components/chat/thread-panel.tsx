@@ -35,7 +35,7 @@ export function ThreadPanel({
           actions={
             <Button
               variant="ghost"
-              size="icon-md"
+              size="icon-sm"
               onClick={onClose}
               aria-label={t('channels.thread.close')}
             >
