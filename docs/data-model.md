@@ -414,21 +414,23 @@ Categories, channels and direct conversations in a single table, like Discord. A
 
 ## Settings and secrets · the cascade
 
-One row = one value set at one level. The more level columns a row fills, the more specific it is. For a step, the engine reads its whole chain (step → workflow → agent → channel → category → workspace) in one query and keeps, for each key, the most specific value.
+One row = one value set at one level. The more level columns a row fills, the more specific it is. For a step, the engine reads its whole chain (step → workflow → executing agent → channel → category → workspace) in one query and keeps, for each key, the most specific value.
 
-| Level | Columns filled | `models.default` |
+| Level | Columns filled | `limits.tool_output_chars` |
 | --- | --- | --- |
-| workspace | tenant_id | Sonnet |
-| Dev category | + channel_id (the category) | Opus |
-| "summarize" step | + agent_id, workflow_id, step_key | Haiku |
+| workspace | tenant_id | 20000 |
+| Dev category | + channel_id (the category) | 50000 |
+| "summarize" step | + agent_id, workflow_id, step_key | 8000 |
 
-Result: the "summarize" step runs on Haiku, the rest of the Dev category on Opus, everything else on Sonnet.
+Result: the "summarize" step caps tool output at 8000 chars, the rest of the Dev category at 50000, everything else at 20000.
+
+modified 2026-12-27 The model family is catalogued as per-level keys (`agent.model`/`agent.key`, `workflow.model`/`workflow.key`, `step.model`/`step.key`, plus a `.fallback` each), settable only at agent, workflow and step levels — never at workspace, category or channel. Inheritance is **dynamic**: the workflow and step levels inherit from the **executing agent** at runtime, not from a static parent, and the model and its key reference are taken from the same rank (a coherent pair). Example: agent Fred (model C on key A) runs a workflow whose "recherche" step overrides model B on key B; the workflow and its other steps inherit C/A from Fred, and agent Bob (model A on key A) running the same workflow gets A/A everywhere except the "recherche" step, which keeps B/B. The `*.key` value is the UUID of a `secrets` row (which carries the provider), never the secret itself.
 
 - validated Settings and secrets in two separate tables, built on the same principle, treated the same at all levels.
 - validated An agent never modifies a setting or a secret. The agents' connection has no right to write to these tables. Only the UI, used by a person, writes. The builder can only propose.
 - validated Explicit level columns (not a generic `target_type` + `target_id`), so the database checks that the target exists and belongs to the same workspace.
 - validated The workspace level = a row without `channel_id` nor `agent_id`. modified Dec 7th A row targets either a category or a channel (`channel_id`), or an agent and below (`agent_id`, `workflow_id`, `step_key`), never both (CHECK). For a session, the origin channel counts before the category, and the agent before the channel.
-- validated The list of possible keys and their format are defined in code (Zod), not in the database.
+- validated The list of possible keys and their format are defined in code, not in the database. modified 2026-12-27 The registry lives in `crates/shared` (the `CATALOG` of `SettingSpec`: key, value schema, allowed levels, default, references). The catalogue is the **write-time** reference only — a key exists, its value shape is valid, its level is allowed; resolution reads the rows only. Defaults are **seeded**: at workspace creation the API inserts one workspace-level row per key that has a default (e.g. `limits.tool_output_chars` = 20000), migration `1018` backfills existing workspaces, and any future defaulted key ships its own additive backfill. A key without a default (e.g. `agent.model`) gets no row and resolves to `unset` until set, the consumer then applying its own fallback (e.g. the provider default at call time). Deleting a seeded workspace-level row resets it to the catalogue default in the same transaction, so every workspace keeps a row for every defaulted key; deleting any other row deletes it (404 when absent).
 - validated No history table: the row is modified in place, and the global log records who changed what, the old and the new value. For a secret, the log notes only that it changed, never its value. A removed setting is deleted (nothing points to it), the log keeps the trace.
 - after beta Discord-style roles for permissions (what one is allowed to do), for agents then humans: `roles`, `role_permissions`, `role_assignments`.
 
@@ -443,8 +445,8 @@ validated
 | agent_id | uuid | Empty = channel level or above |
 | workflow_id | uuid | Empty = agent level or above |
 | step_key | text | Filled = step level |
-| key | text | E.g. `models.default`, `models.fallback`, `limits.monthly_budget` |
-| value | jsonb | Validated by the key's Zod schema |
+| key | text | E.g. `agent.model`, `agent.key`, `limits.tool_output_chars` |
+| value | jsonb | Validated by the key's schema in the registry |
 | updated_at | timestamptz | Last modification (history is in the log) |
 
 Uniqueness: a single row per level and per key, with `UNIQUE NULLS NOT DISTINCT` (two empty level columns count as equal). Who set it: in the log, not in a column (a single person in beta).
@@ -588,14 +590,14 @@ Taken from the validated architecture: Slack-like channels, threads, a mention w
 - validated Approval buttons: **Allow once**, **Always allow**, **Deny**. Only "always" writes a rule (`allow`). The rest goes through the guardian, which denies or asks. If it proves unreliable in practice, we will add `ask` / `deny` (a simple value in the jsonb, no migration).
 - validated **Serious cases are forced by code, not by the guardian's judgment.** Each action declared by a connector carries its flags (like MCP tool annotations): irreversible, paid, speaks in your name, outbound. A third-party tool action without flags is treated as dangerous: always requires approval.
 - validated Dec 14th **The guardian reads the call, not only the tool**: a static flag cannot tell `ls` from `rm -rf`, so the decision takes the arguments into account; the flags remain a first filter, not the decision.
-- validated **Circuit breakers without a table.** Caps are settings (delegations, sub-agent depth, replies between agents). The engine checks before each action: spend from the log, counters from `agent_sessions` and `messages`. modified 2026-12-03 The budget is a monthly cap **per API key**, optional column `connections.monthly_budget_cap` (empty by default), not a setting: it belongs to the key, not to a channel nor to an agent. Budgets per workflow or per run: after beta. When a circuit breaker trips: run in `failed` + `error_code` (`budget_exceeded`, `too_many_replies`…) + notification.
-- validated **Setting families by key prefix**: `models.*` (default model, fallback), `limits.*` (circuit breakers), `permissions.*` (rules), etc. The catalog in code (Zod) gives each key its family, type, default value and merge behavior: most take the most specific value, `permissions.rules` sums the rules of all levels.
+- validated **Circuit breakers without a table.** Caps are settings (delegations, sub-agent depth, replies between agents). The engine checks before each action: spend from the log, counters from `agent_sessions` and `messages`. modified 2026-12-03 The budget is a monthly cap **per API key**, optional column `connections.monthly_budget_cap` (empty by default), not a setting: it belongs to the key, not to a channel nor to an agent. Budgets per workflow or per run: after beta. When a circuit breaker trips: run in `failed` + `error_code` (`budget_exceeded`, `too_many_replies`…) + notification. modified 2026-12-27 `limits.monthly_budget` is nonetheless catalogued as a setting (full workspace → step chain, no default = no cap): it caps the **workspace's** monthly spend across all keys, while `connections.monthly_budget_cap` caps each **API key** — two caps on different axes, the engine enforces both, whichever trips first.
+- validated **Setting families by key prefix**: `agent.*`/`workflow.*`/`step.*` (model and key reference per level), `limits.*` (circuit breakers), `permissions.*` (rules), etc. The catalog in code (modified 2026-12-27: the Rust registry in `crates/shared`, not Zod) gives each key its family, type, default value and merge behavior: most take the most specific value, `permissions.rules` sums the rules of all levels.
 
 ## Block 6 · Providers and models
 
 - validated No providers table: a provider is a row of `connections` with `kind = model_provider` (Gmail, Calendar… have `kind = app`). The model gateway only reads providers, agent tools only apps.
 - validated One connector per way of connecting: API key (`anthropic_api`, `openai_api`, paid per token) or subscription via SDK (`claude_code`, `codex`). With a subscription, the log records tokens and an estimated cost; no cap on the app side, the limit is the subscription's (`monthly_budget_cap` empty).
-- validated Model list and pricing in the provider's code module; model choice via the `models.*` settings (default, fallback, cascading).
+- validated Model list and pricing in the provider's code module; model choice via the per-level `agent.model`/`agent.key` settings (modified 2026-12-27: per-level keys instead of `models.*`, cascade step → workflow → executing agent, model and key reference resolved as a coherent pair from the same rank; catalogued but not yet plugged — the engine still reads the `agents.model` column until the plugging chantier).
 - at implementation Read each subscription's terms of use, provider by provider. Plug the guardian onto the SDK hooks (Claude Agent SDK: `canUseTool`, hooks, allowed tools; Codex to check).
 
 ## Block 7 · Global log

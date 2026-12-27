@@ -15,7 +15,7 @@ Design source of truth: [data-model.md](./data-model.md) (full data model, per-t
 | 1 | Core identity + auth | `accounts`, `auth_codes`, `sessions`, `devices`, `licenses` + Resend OTP login | ✅ done (migration `0001_core_init.sql`) |
 | 2 | Business foundation | `workspaces`, `workspace_members` | ✅ done (`1001_metier_v2.sql`) — `groups` removed by the Dec 7th redesign (migration `1006`): a category is a `channels` row with `kind = 'category'` |
 | 3 | Global event log | `events` (partitioned by month, `category`/`type`/`data`) | ✅ done (`1001_metier_v2.sql`) |
-| 4 | Settings cascade | `settings` | ✅ done (`1001_metier_v2.sql`) |
+| 4 | Settings cascade | `settings` | ✅ done (`1001_metier_v2.sql`; catalogue, cascade levels, seeded defaults: migration `1018` + registry + endpoints, 2026-12-27) |
 | 5 | Encrypted secrets | `secrets` (`ciphertext`, `key_version`) | ✅ done (`1001_metier_v2.sql`) |
 | 6 | Agents (simple version) | `agents` without `config_id`/`config_snapshot_id` | ✅ done (`1001_metier_v2.sql`) — **last because it depends on provider keys** |
 
@@ -47,7 +47,7 @@ Block 4 of the data model, already `validated` there. Done so far:
 - ✅ Desktop: the thread lists the sessions of its agents with their status, one opens in a third column (`?session=<id>`) with the transcript, the calls of a turn grouped in one accordion, the question card and the queue above a composer that is never disabled
 - ✅ December 17th: `publish` is the tool that writes in the thread, with **no character limit** and **one message per execution** (a second call gets an error result); the final text of a turn is never published automatically, and an execution that published nothing gets one reminder turn. A question is a single `question` message rendered as a card only, which keeps its answer in `payload.answer` (`message_updated` event, migration `1015`). A person is named `<@uuid>` in everything a provider reads, never by name or email (`read_thread`, destination line; `accounts.name` is the username at signup, migration `1016`), and the desktop resolves that mention through `GET /api/v1/members`. The instructions of a session are frozen at birth in `agent_sessions.system_prompt` (migration `1017`): identity `You are the agent <@uuid>, named "…"`, mission and rules, never rewritten, fingerprinted in `session.started`; the destination line stays dynamic context so an automatic wake can still acquire its thread
 
-Next in this block: the settings catalogue (`limits.tool_output_chars` is a module constant until it exists). Out of scope: `memories`, approvals/guardian decisions.
+✅ Done (2026-12-27): the **settings catalogue** — key registry in `crates/shared` (`SettingKey`/`SettingSpec`/`CATALOG`), migration `1018` (cascade level columns on `settings` and `secrets`, CHECKs, composite FKs, widened unique indexes, seeded-default backfill), seeding at workspace creation, cascade resolution (most specific wins, model family as a coherent pair walking step → workflow → executing agent), and the `/api/v1/settings` endpoints (catalog, rows with orphans flagged, resolved, PUT, DELETE with reset-to-default semantics). Consumers are deliberately **not plugged yet**: `limits.tool_output_chars` stays the `OUTPUT_CHARS` constant in `crates/api/src/tools` and the model keys stay unplugged (the engine keeps reading `agents.model`); plugging them is a follow-up chantier. Out of scope: `memories`, approvals/guardian decisions.
 
 ## Explicitly deferred (statuses in the data model)
 
