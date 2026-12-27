@@ -867,8 +867,12 @@ mod db_tests {
             .expect("second write");
         tx.commit().await.expect("commit");
         let rows = fetch_rows(&pool, tenant_id).await.expect("rows");
-        assert_eq!(rows.len(), 1, "the upsert updates in place");
-        assert_eq!(rows[0].value, Value::from(7_000));
+        let stored = rows
+            .iter()
+            .filter(|row| row.key == "limits.tool_output_chars")
+            .collect::<Vec<_>>();
+        assert_eq!(stored.len(), 1, "the upsert updates in place");
+        assert_eq!(stored[0].value, Value::from(7_000));
 
         let events: i64 = sqlx::query_scalar!(
             r#"SELECT count(*) FROM events WHERE tenant_id = $1 AND category = 'settings'"#,
@@ -1233,5 +1237,51 @@ mod db_tests {
             .await
             .expect_err("workflow target");
         assert_eq!(err.code(), "setting.target_not_found");
+    }
+
+    #[tokio::test]
+    async fn migration_1019_backfills_the_mention_cap_idempotently() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let fresh = new_workspace(&pool, "backfill-fresh").await;
+        let already = new_workspace(&pool, "backfill-already").await;
+        sqlx::query!(
+            r#"INSERT INTO settings (tenant_id, key, value)
+               VALUES ($1, 'limits.max_agent_mentions', '7')"#,
+            already
+        )
+        .execute(&pool)
+        .await
+        .expect("an existing row");
+
+        let backfill = include_str!("../../../../migrations/1019_limits_max_agent_mentions.sql");
+        for _ in 0..2 {
+            sqlx::raw_sql(backfill)
+                .execute(&pool)
+                .await
+                .expect("the backfill runs, twice");
+        }
+
+        let rows = fetch_rows(&pool, fresh).await.expect("rows");
+        let seeded = rows
+            .iter()
+            .filter(|row| row.key == "limits.max_agent_mentions")
+            .collect::<Vec<_>>();
+        assert_eq!(seeded.len(), 1, "one workspace-level row is backfilled");
+        assert_eq!(seeded[0].value, Value::from(3));
+        assert!(seeded[0].channel_id.is_none() && seeded[0].agent_id.is_none());
+
+        let rows = fetch_rows(&pool, already).await.expect("rows");
+        let kept = rows
+            .iter()
+            .filter(|row| row.key == "limits.max_agent_mentions")
+            .collect::<Vec<_>>();
+        assert_eq!(kept.len(), 1, "the NOT EXISTS guard adds no second row");
+        assert_eq!(
+            kept[0].value,
+            Value::from(7),
+            "an existing value is never overwritten"
+        );
     }
 }

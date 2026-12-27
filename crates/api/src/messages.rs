@@ -282,3 +282,192 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod db_tests {
+    //! Integration tests of the mention cap against a real database, skipped
+    //! unless `FACTORY_TEST_DATABASE_URL` is set (same pattern as
+    //! sessions/tests.rs: CI runs nextest with no Postgres). Point it at a
+    //! disposable database.
+
+    use super::*;
+    use sqlx::PgPool;
+
+    async fn test_pool() -> Option<PgPool> {
+        let url = std::env::var("FACTORY_TEST_DATABASE_URL").ok()?;
+        let pool = PgPool::connect(&url).await.ok()?;
+        sqlx::migrate!("../../migrations").run(&pool).await.ok()?;
+        Some(pool)
+    }
+
+    async fn new_workspace(pool: &PgPool, name: &str) -> Uuid {
+        sqlx::query_scalar!(r#"INSERT INTO workspaces (name) VALUES ($1) RETURNING id"#, name)
+            .fetch_one(pool)
+            .await
+            .expect("workspace insert")
+    }
+
+    /// A real account row: `messages.actor_account_id` and
+    /// `events.actor_account_id` have foreign keys to it.
+    async fn new_account(pool: &PgPool) -> Uuid {
+        let id = Uuid::new_v4();
+        let email = format!("mentions-{id}@example.com");
+        let username = format!("u{}", &id.simple().to_string()[..12]);
+        sqlx::query_scalar!(
+            r#"INSERT INTO accounts (email, name, unique_username) VALUES ($1, $2, $3) RETURNING id"#,
+            email,
+            username,
+            username
+        )
+        .fetch_one(pool)
+        .await
+        .expect("account insert")
+    }
+
+    async fn new_channel(
+        pool: &PgPool,
+        tenant_id: Uuid,
+        kind: &str,
+        parent_id: Option<Uuid>,
+        name: &str,
+    ) -> Uuid {
+        sqlx::query_scalar!(
+            r#"INSERT INTO channels (tenant_id, kind, parent_id, name) VALUES ($1, $2, $3, $4) RETURNING id"#,
+            tenant_id,
+            kind,
+            parent_id,
+            name
+        )
+        .fetch_one(pool)
+        .await
+        .expect("channel insert")
+    }
+
+    async fn new_member_agent(pool: &PgPool, tenant_id: Uuid, channel_id: Uuid) -> Uuid {
+        let agent_id = sqlx::query_scalar!(
+            r#"INSERT INTO agents (tenant_id, name) VALUES ($1, 'mentioned') RETURNING id"#,
+            tenant_id
+        )
+        .fetch_one(pool)
+        .await
+        .expect("agent insert");
+        sqlx::query!(
+            r#"INSERT INTO channel_members (tenant_id, channel_id, agent_id) VALUES ($1, $2, $3)"#,
+            tenant_id,
+            channel_id,
+            agent_id
+        )
+        .execute(pool)
+        .await
+        .expect("membership insert");
+        agent_id
+    }
+
+    /// Upserts the cap at one level of the chain (workspace when `channel_id`
+    /// is `None`, that channel or category otherwise).
+    async fn put_cap(pool: &PgPool, tenant_id: Uuid, channel_id: Option<Uuid>, cap: i64) {
+        sqlx::query!(
+            r#"INSERT INTO settings (tenant_id, channel_id, key, value)
+               VALUES ($1, $2, 'limits.max_agent_mentions', $3)
+               ON CONFLICT (tenant_id, channel_id, agent_id, workflow_id, step_key, key)
+               DO UPDATE SET value = EXCLUDED.value"#,
+            tenant_id,
+            channel_id,
+            serde_json::Value::from(cap)
+        )
+        .execute(pool)
+        .await
+        .expect("cap upsert");
+    }
+
+    async fn delete_cap(pool: &PgPool, tenant_id: Uuid, channel_id: Option<Uuid>) {
+        sqlx::query!(
+            r#"DELETE FROM settings
+               WHERE tenant_id = $1 AND key = 'limits.max_agent_mentions'
+                 AND channel_id IS NOT DISTINCT FROM $2
+                 AND agent_id IS NULL AND workflow_id IS NULL AND step_key IS NULL"#,
+            tenant_id,
+            channel_id
+        )
+        .execute(pool)
+        .await
+        .expect("cap delete");
+    }
+
+    /// Posts one root message mentioning every agent and returns how many
+    /// sessions the mentions woke.
+    async fn post_and_count_woken(
+        pool: &PgPool,
+        tenant_id: Uuid,
+        channel_id: Uuid,
+        account_id: Uuid,
+        agents: &[Uuid],
+    ) -> usize {
+        let body = agents
+            .iter()
+            .map(|id| format!("<@{id}>"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut tx = pool.begin().await.expect("tx");
+        let posted = post(
+            &mut tx,
+            tenant_id,
+            NewMessage {
+                channel_id,
+                thread_root_id: None,
+                author: Author::Account(account_id),
+                kind: "text",
+                body: &body,
+            },
+        )
+        .await
+        .expect("post");
+        tx.commit().await.expect("commit");
+        posted.woken.len()
+    }
+
+    #[tokio::test]
+    async fn the_mention_cap_resolves_over_the_channel_chain() {
+        let Some(pool) = test_pool().await else {
+            return;
+        };
+        let tenant_id = new_workspace(&pool, "mention-cap-test").await;
+        let account_id = new_account(&pool).await;
+        let category_id = new_channel(&pool, tenant_id, "category", None, "Ops").await;
+        let channel_id = new_channel(&pool, tenant_id, "channel", Some(category_id), "infra").await;
+        let mut members = Vec::new();
+        for _ in 0..4 {
+            members.push(new_member_agent(&pool, tenant_id, channel_id).await);
+        }
+
+        put_cap(&pool, tenant_id, None, 4).await;
+        put_cap(&pool, tenant_id, Some(category_id), 2).await;
+        put_cap(&pool, tenant_id, Some(channel_id), 1).await;
+        assert_eq!(
+            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            1,
+            "the channel row is the most specific rung"
+        );
+
+        delete_cap(&pool, tenant_id, Some(channel_id)).await;
+        assert_eq!(
+            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            2,
+            "without a channel row the category row wins"
+        );
+
+        delete_cap(&pool, tenant_id, Some(category_id)).await;
+        assert_eq!(
+            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            4,
+            "without a category row the workspace row wins"
+        );
+
+        delete_cap(&pool, tenant_id, None).await;
+        assert_eq!(
+            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            3,
+            "without any row the defensive fallback applies (hand-edited database)"
+        );
+    }
+}
