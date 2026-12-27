@@ -9,6 +9,7 @@ pub mod license;
 pub mod model;
 pub mod projection;
 pub mod search;
+pub mod settings;
 pub mod tool;
 pub mod transcript;
 pub mod types;

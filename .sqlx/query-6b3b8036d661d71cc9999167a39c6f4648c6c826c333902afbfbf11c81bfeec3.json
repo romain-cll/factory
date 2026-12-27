@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM settings\n           WHERE tenant_id = $1 AND key = $2\n             AND channel_id IS NOT DISTINCT FROM $3\n             AND agent_id IS NOT DISTINCT FROM $4\n             AND workflow_id IS NOT DISTINCT FROM $5\n             AND step_key IS NOT DISTINCT FROM $6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b3b8036d661d71cc9999167a39c6f4648c6c826c333902afbfbf11c81bfeec3"
+}

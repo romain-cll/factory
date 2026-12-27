@@ -42,6 +42,11 @@ const errors: Record<ErrorCode, string> = {
   'channel.not_found': 'Salon introuvable',
   'provider.unknown': 'Fournisseur inconnu',
   'provider.call_failed': 'Lappel au modèle a échoué',
+  'setting.unknown_key': 'Clé de paramètre inconnue',
+  'setting.invalid_value': 'Valeur invalide pour ce paramètre',
+  'setting.invalid_level': 'Ce paramètre ne peut pas être défini à ce niveau',
+  'setting.target_not_found': 'La cible de ce paramètre est introuvable',
+  'setting.not_found': 'Paramètre introuvable à ce niveau',
 }
 
 const frFR: typeof en = {

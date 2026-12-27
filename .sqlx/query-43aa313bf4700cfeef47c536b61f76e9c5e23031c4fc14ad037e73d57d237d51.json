@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO settings (tenant_id, channel_id, key, value)\n               VALUES ($1, $2, 'limits.tool_output_chars', '1')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43aa313bf4700cfeef47c536b61f76e9c5e23031c4fc14ad037e73d57d237d51"
+}

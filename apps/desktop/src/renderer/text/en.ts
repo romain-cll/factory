@@ -41,6 +41,11 @@ const errors: Record<ErrorCode, string> = {
   'channel.not_found': 'Channel not found',
   'provider.unknown': 'Unknown provider',
   'provider.call_failed': 'The model call failed',
+  'setting.unknown_key': 'Unknown setting key',
+  'setting.invalid_value': 'Invalid value for this setting',
+  'setting.invalid_level': 'This setting cannot be set at that level',
+  'setting.target_not_found': 'The target of this setting was not found',
+  'setting.not_found': 'Setting not found at this level',
 }
 
 const en = {
