@@ -77,6 +77,16 @@ pub enum ErrorCode {
     ProviderUnknown,
     #[serde(rename = "provider.call_failed")]
     ProviderCallFailed,
+    #[serde(rename = "setting.unknown_key")]
+    SettingUnknownKey,
+    #[serde(rename = "setting.invalid_value")]
+    SettingInvalidValue,
+    #[serde(rename = "setting.invalid_level")]
+    SettingInvalidLevel,
+    #[serde(rename = "setting.target_not_found")]
+    SettingTargetNotFound,
+    #[serde(rename = "setting.not_found")]
+    SettingNotFound,
 }
 
 impl ErrorCode {
@@ -116,6 +126,11 @@ impl ErrorCode {
             Self::ChannelNotFound => "channel.not_found",
             Self::ProviderUnknown => "provider.unknown",
             Self::ProviderCallFailed => "provider.call_failed",
+            Self::SettingUnknownKey => "setting.unknown_key",
+            Self::SettingInvalidValue => "setting.invalid_value",
+            Self::SettingInvalidLevel => "setting.invalid_level",
+            Self::SettingTargetNotFound => "setting.target_not_found",
+            Self::SettingNotFound => "setting.not_found",
         }
     }
 }
