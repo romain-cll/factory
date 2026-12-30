@@ -66,10 +66,11 @@ Same binary, two roles:
 
 ### D1. Durable queue = pgmq
 
-[pgmq](https://github.com/pgmq/pgmq) — a Postgres extension with an official Rust crate, used in production by Supabase and Tembo — lives in **its own Postgres schema**, outside the business schema. It **replaces** the in-process `mpsc(64)` + `dispatch_starts`.
+[pgmq](https://github.com/pgmq/pgmq) — a Postgres extension used in production by Supabase and Tembo — lives in **its own Postgres schema**, outside the business schema. It **replaces** the in-process `mpsc(64)` + `dispatch_starts`.
 
 - Enqueue happens in the **same Postgres transaction** as the message insert + `pending_inputs` append, preserving the validated "two writes, one transaction" rule: a message can never exist in the thread without a queued wake, and never the reverse.
 - Job payload: `tenant_id`, `session_id`, attempt counter.
+- **Client: raw sqlx, not the official Rust crate** (amended 2026-12-30 after roadmap step 2, PR #55). The stable crate (0.33.x) has no transaction-coupled send, and the rewritten 0.34.0-alpha would put an unstable API on a critical path. The extension version is **pinned** (dev image `pg18-pgmq:v1.13.2`), all pgmq calls are isolated in `crates/api/src/queue.rs`, and `sqlx::query!` verifies them at compile time against the pinned schema — an extension upgrade is a deliberate, compile-checked event, and a future pgmq major would mean adapting one module. Reevaluable if the crate matures.
 - R16 in the data model said "pg-boss in its own schema". pg-boss is a Node.js library — incompatible with the Rust backend. The *decision* (a durable queue in its own schema, outside the business tables) stands; the *technology* is revised to pgmq.
 
 ### D2. Topology: same binary, two roles
