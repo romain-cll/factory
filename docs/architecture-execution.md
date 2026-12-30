@@ -1,0 +1,164 @@
+# Execution architecture — durable queue, workers, leases
+
+Status: validated design (decided with Romain on 2026-12-30), implementation pending.
+Companion documents: [data-model.md](./data-model.md) (the map of every table and column, updated first), [priorisation.md](./priorisation.md).
+
+This document describes how session executions are queued, claimed, run and recovered. It replaces the in-process wake path shipped with the messaging block (PR #51) and revises two data-model decisions: the queue technology (R16) and the "no fencing token" rule.
+
+## 1. Regime
+
+Factory is an **I/O-bound relay** between users and LLM providers:
+
+- Users bring their own provider keys (BYOK). Rate limiting and budget capping of providers are not Factory's concern; the circuit breakers that exist are workspace-level spend guards, not queue regulators.
+- Wakeups are human mentions plus future triggers (cron, webhooks, connector events). Target volume: **tens of thousands per day within a year** (~1/s average, bursty).
+- Executions are **long**: seconds to hours. An agent may wait for a CI run to finish, poll a connector, or hold a `waiting_user` question open across a restart.
+
+Two consequences drive every decision below:
+
+1. The unit of work is a long-lived, mostly-idle future holding an open provider stream — not a short CPU-bound task.
+2. Losing or duplicating an execution is user-visible (a lost answer, a double-published message), so correctness lives in the database, not in process memory.
+
+## 2. Why the current in-process architecture hits its limits
+
+Today (PR #51, on `main`): the transaction that writes a message also appends to `agent_sessions.pending_inputs` and sets status `running`; then `announce()` (`crates/api/src/messages.rs`) pushes a `StartRequest` into an in-process `tokio::sync::mpsc::channel(64)`; a dedicated serial task `dispatch_starts` (`crates/api/src/sessions/wake.rs`) drains it and `tokio::spawn`s `execute_session`. The dispatcher exists because starting a session from *inside* an execution (an agent mentions another agent via the `publish` tool → `announce` → wake) would make the engine's futures self-referential and break their `Send` bound. `claim()` (`crates/api/src/sessions/mod.rs`) is a single guarded `UPDATE ... WHERE status IN ('done','cancelled','failed')` that acts as the lock enforcing one execution at a time. Boot reconciliation (`crates/api/src/sessions/boot.rs`) turns any `running` session at restart into `failed(interrupted)`. Stop uses an in-memory `Stops` registry of oneshot channels; WS rooms are in-process broadcast maps; the `publish` tool's one-message-per-execution guard is an in-memory flag (`already_published` in `crates/api/src/tools/mod.rs`).
+
+This works at N=1 process and breaks structurally beyond it:
+
+- **Blast radius of deploys and crashes from day one.** Every `running` session at restart becomes `failed(interrupted)`: a deploy kills every in-flight execution, and the user sees failures that are pure infrastructure noise. The in-memory stop registry and publish flag evaporate with the process.
+- **Vertical ceiling.** One process bounds total concurrency (memory, open streams, the mpsc(64) buffer). Long executions make the bound hit early.
+- **Impossibility of horizontal scaling.** The queue, the claim lock's meaning, the stop signal and the WS fan-out are all process-local. A second process would double-execute sessions, lose stops, and split WS rooms. There is no path from one process to N without redesign — which is exactly what this document is.
+
+## 3. Target architecture
+
+Same binary, two roles:
+
+```text
+                    ┌──────────────────────────────┐
+  HTTP/WS clients ──▶│  api role                    │
+                    │  auth, message writes,       │
+                    │  enqueue (same transaction)  │
+                    │  WS rooms (LISTEN/NOTIFY)    │
+                    └──────────────┬───────────────┘
+                                   │ INSERT job (pgmq)
+                                   ▼
+                    ┌──────────────────────────────┐
+                    │  PostgreSQL                  │
+                    │  business schema: state,     │
+                    │  leases, transcript          │
+                    │  pgmq schema: durable queue  │
+                    │  LISTEN/NOTIFY: stop, fan-out│
+                    └──────────────┬───────────────┘
+                                   │ dequeue (visibility timeout)
+                                   ▼
+                    ┌──────────────────────────────┐
+                    │  worker role (N replicas)    │
+                    │  claim (lease) → execute_    │
+                    │  session → fenced finish     │
+                    │  heartbeats: lease + set_vt  │
+                    └──────────────────────────────┘
+```
+
+- **api**: HTTP/WS, auth, message writes, enqueue. Stateless — any replica can take any request; scale it on request load.
+- **worker**: dequeues jobs, runs `execute_session`. Designed for N workers; runs at N=1 for solo self-host (one command launches both roles). Cloud autoscaling is driven by **queue depth** (dequeued − queued wait), not CPU — workers are I/O-bound. Vertical scaling first in practice; the architecture allows horizontal scaling without redesign.
+- **PostgreSQL is the central coordination point** for everything: state, queue, leases, notifications. No external broker, no Redis.
+
+## 4. Decisions
+
+### D1. Durable queue = pgmq
+
+[pgmq](https://github.com/pgmq/pgmq) — a Postgres extension with an official Rust crate, used in production by Supabase and Tembo — lives in **its own Postgres schema**, outside the business schema. It **replaces** the in-process `mpsc(64)` + `dispatch_starts`.
+
+- Enqueue happens in the **same Postgres transaction** as the message insert + `pending_inputs` append, preserving the validated "two writes, one transaction" rule: a message can never exist in the thread without a queued wake, and never the reverse.
+- Job payload: `tenant_id`, `session_id`, attempt counter.
+- R16 in the data model said "pg-boss in its own schema". pg-boss is a Node.js library — incompatible with the Rust backend. The *decision* (a durable queue in its own schema, outside the business tables) stands; the *technology* is revised to pgmq.
+
+### D2. Topology: same binary, two roles
+
+One binary, two roles (`api`, `worker`), so solo self-host stays **one command**. The split is a deployment concern, not a codebase fork: the worker role is the execution engine, the api role is the HTTP/WS surface, and both link the same crates.
+
+### D3. The mpsc dispatcher disappears — structurally, not by migration
+
+With a DB queue, "starting a session" means **INSERTing a row** — doable from inside an execution, in the same transaction as the `publish` tool's message insert. No future ever spawns another future, so the `Send` problem that motivated `dispatch_starts` disappears structurally. `mpsc(64)` and `dispatch_starts` are **deleted, not migrated**.
+
+### D4. Invariants preserved
+
+- **One execution at a time per session**, enforced by the DB claim on `agent_sessions`, extended with a lease (D5).
+- **`pending_inputs` drained at tool-call boundaries**: inputs arriving during an execution pile in the queue and are drained in a burst at the next tool boundary — one burst costs one turn, not one per input. Unchanged.
+
+### D5. Lease / heartbeat — revises "no fencing token"
+
+The validated "no fencing token" decision (data model, Dec 14th) was valid only mono-process: with one process, a session never starts an execution while a call is in flight, so a stale result cannot exist. At N workers it no longer holds, and fencing becomes required.
+
+`agent_sessions` gains, via an **additive migration documented in data-model.md first**:
+
+| Column | Type | Role |
+| --- | --- | --- |
+| `execution_id` | uuid | Identifies the current execution; set at claim, checked at finish |
+| `lease_owner` | uuid | Worker instance id holding the lease |
+| `lease_expires_at` | timestamptz | Lease deadline, heartbeated during execution |
+| `replay_attempts` | int | Replay counter for the poison pill (D6) |
+
+- **Claim** = one guarded `UPDATE` with two branches:
+  - (a) idle statuses (`done`, `cancelled`, `failed`) → new `execution_id`, new lease;
+  - (b) `running` with an **expired** lease → **handover of the same execution**: the replay relays the same `execution_id`, it is not a new execution.
+- **Heartbeats**: the worker extends `lease_expires_at` every 5–10 s (TTL 30 s) during the whole execution, **including provider streaming** (a background task), and heartbeats the pgmq message visibility (`set_vt`) every ~5 s with vt 10–15 s.
+- **Finish is fenced**: `UPDATE ... WHERE execution_id = $my_exec`. A late finish from a dead worker can never overwrite a newer execution.
+- The pgmq visibility timeout is only the **redelivery mechanism**; the **DB lease is the single arbiter** against double execution.
+
+### D6. Crash / replay semantics
+
+- Replay triggers **only on infra interruption** (worker crash, deploy), **never on self-failed executions** — those go straight to `failed` via `finish()`.
+- Replay = job re-delivery. The resuming worker closes unanswered provider calls with error results (existing `close_unanswered`) and re-asks the model; the transcript is append-only and validated, so the relay restores invariant 1 (an `assistant` entry with calls is followed by their results).
+- **Graceful shutdown (SIGTERM)**: stop dequeuing, explicitly release held leases (`lease_expires_at = now()`, `set_vt = 0`) → near-instant handover on deploys.
+- Worst-case crash→relay delay ≈ max(vt, TTL) ≈ **15–30 s**.
+- **Boot reconcile changes**: `running` + fresh lease → leave it (another worker owns it); `running` + expired lease → **re-enqueue (replay)** instead of `failed(interrupted)`.
+- **Poison pill**: max **3 replays** (`replay_attempts` on the session row), checked at **claim time** → fail-fast with a clear `error_code` + WS notification, bounding user-visible delay (~max × 1 min). Replay count is expected to be marginal — workers are not supposed to crash; if they do, that is the bug to fix.
+- An optional **"janitor"** task (polls expired leases and forces immediate redelivery) is explicitly **deferred**, to be added only if logs show the need.
+
+### D7. Anti-double-publish guard: transcript marker
+
+The `publish` tool's one-message-per-execution rule currently rests on an in-memory flag, which would reset on replay — a replayed execution could publish a second message. The replacement:
+
+- The `publish` tool writes a **marker entry** in the transcript jsonb (new `Entry` variant, e.g. `Marker { execution_id, kind: "published" }`) in the **same transaction** as the message insert, under `FOR UPDATE` on the session row.
+- Keyed by `execution_id`, so it **survives replay handover** (D5-b relays the same `execution_id`).
+- The marker is **internal only**: skipped in the provider projection (`message_of` in `crates/shared/src/projection.rs` becomes a `filter_map`), accepted in transcript `validate()`, filtered in desktop rendering. The compiler's exhaustive matches force explicit handling at every consumption point — the type system makes the error impossible.
+- The alternative (dedup in the `messages` table via a new execution-id column) was **rejected**: it would need an early lock-in toward a fuzzy concept, violating the prioritization rules (we only create what is ~90% stable).
+
+### D8. Stop & WS fan-out via LISTEN/NOTIFY
+
+- `POST /stop` writes `cancelled` + a Postgres `NOTIFY` carrying the `session_id`; the worker holding the lease **LISTEN**s and aborts the open provider stream. This replaces the in-memory `Stops` registry — "a database row wakes nobody", but a notification does, and it reaches the worker that actually holds the stream, on any host.
+- LISTEN/NOTIFY also carries `session_updated` / `session_delta` **fan-out from workers to the api's WS rooms**, so WS rooms no longer need to be process-local to the executor.
+
+### D9. Observability: the log is the metric
+
+The `events` table (partitioned by month) gains `session/queued`, `session/dequeued`, `session/started`, `session/finished`, `session/recovering` with precise timestamps.
+
+- **Queue wait** = dequeued − queued: the saturation metric and the future autoscaling signal.
+- **Execution duration** = finished − started: p50/p95/p99 used to **tune** lease TTL, heartbeat interval and vt — these are **tunable config constants, not hardcoded values**.
+- Philosophy, unchanged from the data model: **no separate counters, we sum the log**.
+
+### D10. Self-hosting
+
+- pgmq requires the Postgres **extension installed** — the installation step is documented in a runbook (roadmap step 7). The solo requirement remains **one command, no external broker**.
+- In cloud: managed Postgres with HA (automatic failover standby, automated backups, PITR). Self-hosters manage their own backups.
+
+## 5. Migration path — ordered 7-step roadmap
+
+Each step is shippable and reversible; the current behavior keeps working until step 4 switches it over.
+
+1. **Instrumentation events on the current path.** Add `session/queued`, `session/started`, `session/finished` (and later `dequeued`/`recovering`) on the existing mpsc path. Baseline p50/p95/p99 of queue wait and execution duration before anything moves.
+2. **pgmq in place + a `JobQueue` trait with two implementations** — `InProcess` (the current spawn) and `Pgmq` — running in **shadow mode**: every wake enqueues to both, only `InProcess` executes, logs compare. Validates payload shape, transaction coupling and pgmq operations under real load with zero behavior change.
+3. **Lease/heartbeat additive migration + extended claim + fenced finish.** The four new `agent_sessions` columns, the two-branch claim, the fenced `finish`. Still N=1: the lease is exercised but never contended. Boot reconcile learns the fresh-lease/expired-lease distinction.
+4. **Worker role in the binary + switch from spawn to dequeue.** The api enqueues to pgmq only; the worker dequeues and executes. `mpsc`/`dispatch_starts` are **deleted**. Shadow mode ends; `InProcess` implementation removed.
+5. **Stop + WS fan-out via LISTEN/NOTIFY.** The `Stops` registry and the in-process broadcast dependency for worker-originated events are replaced.
+6. **Boot replay + publish marker + poison pill.** Replay semantics (re-enqueue instead of `failed(interrupted)`), the transcript `Marker` entry with its projection/validation/rendering handling, `replay_attempts` enforcement at claim time.
+7. **Docs and self-host runbook.** pgmq extension installation, backup guidance, tuning constants (TTL, heartbeat, vt) with the log-derived values from step 1.
+
+## 6. Risks and open points
+
+- **Exact TTL / heartbeat / vt values** are tuned from the step-1 logs (execution-duration p50/p95/p99), not fixed in this document. They are config constants; the 5–10 s / 30 s / 10–15 s figures above are the starting points.
+- **Janitor deferred**: if crash→relay delays in logs exceed the ~15–30 s bound often enough to matter, add the janitor task that polls expired leases and forces immediate redelivery. Only then.
+- **pgmq extension install step**: self-hosters must install the extension (`CREATE EXTENSION pgmq` in its own schema); the runbook (step 7) carries this, and the solo "one command" story must keep covering it (e.g. the dev `docker compose` image ships the extension).
+- **Replay correctness rests on the transcript**: `close_unanswered` + `validate()` must keep holding under replay; the marker entry (D7) adds a new variant every consumer must handle — the exhaustive matches are the safety net, and the desktop rendering filter is a real (small) work item.
+- **LISTEN/NOTIFY delivery is at-most-once per connection**: a worker that misses a stop notification still stops at its next boundary (the `cancelled` status write is guarded and authoritative), so a missed notify costs latency, not correctness. Connection loss/reconnect handling on the LISTEN side is an implementation detail to get right in step 5.
+- **Queue depth as autoscaling signal** assumes `session/queued`/`session/dequeued` timestamps are reliable; clock skew between api and worker hosts is bounded by using DB time (`now()`) for both events.
