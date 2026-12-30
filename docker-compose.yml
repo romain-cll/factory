@@ -2,7 +2,12 @@
 # Moving = copy the database and relaunch. Nothing is exposed to the internet (Tailscale in beta).
 services:
   postgres:
-    image: postgres:18-alpine
+    # postgres:18-alpine + the pgmq extension (decision D1 of
+    # docs/architecture-execution.md), via the derived image in Dockerfile.postgres:
+    # it stays on alpine so existing dev volumes keep their uid and keep working.
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: factory

@@ -10,6 +10,7 @@ mod messages;
 mod middleware;
 mod models;
 mod modules;
+mod queue;
 mod routes;
 mod sessions;
 mod settings;
@@ -65,7 +66,15 @@ async fn main() -> anyhow::Result<()> {
 
     let email_sender = build_email_sender();
 
-    let app = routes::router(pool, email_sender, access_secret, hash_pepper, master_key);
+    let shadow_queue = shadow_queue_from_env(&pool).await;
+    let app = routes::router(
+        pool,
+        email_sender,
+        access_secret,
+        hash_pepper,
+        master_key,
+        shadow_queue,
+    );
 
     let addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port).parse()?;
     tracing::info!(%addr, "Factory API started");
@@ -85,5 +94,31 @@ fn build_email_sender() -> std::sync::Arc<dyn auth::EmailSender> {
     } else {
         tracing::warn!("RESEND_API_KEY missing: OTPs are not sent (log mode)");
         std::sync::Arc::new(auth::LogSender)
+    }
+}
+
+/// The durable queue every wake is also enqueued to when `FACTORY_QUEUE_SHADOW`
+/// names one (`pgmq`), while the in-process path keeps executing (roadmap step 2,
+/// shadow mode; read like the other single-underscore `FACTORY_*` flags, the
+/// config crate only collects the double-underscore ones). Best-effort
+/// infrastructure: a Postgres that refuses the extension never prevents the API
+/// from starting — the shadow enqueues then fail, traced, without effect.
+async fn shadow_queue_from_env(pool: &sqlx::PgPool) -> Option<queue::Pgmq> {
+    match std::env::var("FACTORY_QUEUE_SHADOW").as_deref() {
+        Ok("pgmq") => {
+            match queue::ensure_pgmq(pool).await {
+                Ok(()) => tracing::info!(queue = queue::QUEUE, "pgmq shadow queue ready"),
+                Err(error) => tracing::warn!(
+                    %error,
+                    "pgmq shadow setup failed; shadow enqueues will fail, traced, without effect"
+                ),
+            }
+            Some(queue::Pgmq::new(pool.clone()))
+        }
+        Ok(other) => {
+            tracing::warn!(value = %other, "unknown FACTORY_QUEUE_SHADOW value; shadow mode is off");
+            None
+        }
+        Err(_) => None,
     }
 }

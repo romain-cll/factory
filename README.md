@@ -89,9 +89,10 @@ cargo nextest run -p api
 `factory_test` database of the same Postgres container; the tests apply the
 migrations themselves. Each test seeds its own workspace with fresh ids and
 never deletes it, so drop and recreate `factory_test` when it grows. Today:
-`crates/api/src/sessions/tests.rs`
-(mention to published answer, inputs queued during a turn, tool loop, restart,
-stop).
+`crates/api/src/sessions/tests.rs` (mention to published answer, inputs queued
+during a turn, tool loop, restart, stop) and `crates/api/src/queue.rs` (the pgmq
+shadow queue; its tests install the extension themselves, so the disposable
+database needs no manual setup).
 
 ## Deployment (identical local → VPS)
 
