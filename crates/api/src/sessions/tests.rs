@@ -420,6 +420,80 @@ impl Fixture {
         .await
         .expect("the answers")
     }
+
+    /// The lifecycle events of a session, oldest first: what the wake path logs,
+    /// without the model and tool noise.
+    async fn session_events(
+        &self,
+        session_id: Uuid,
+    ) -> Vec<(String, serde_json::Value, chrono::DateTime<chrono::Utc>)> {
+        sqlx::query!(
+            r#"SELECT type AS event_type, data, created_at FROM events
+               WHERE tenant_id = $1 AND session_id = $2 AND category = 'session'
+               ORDER BY created_at, id"#,
+            self.tenant_id,
+            session_id
+        )
+        .fetch_all(&self.pool)
+        .await
+        .expect("the session events")
+        .into_iter()
+        .map(|row| (row.event_type, row.data, row.created_at))
+        .collect()
+    }
+
+    /// Waits for the lifecycle events of a session: the finished event is written
+    /// just after the status that closes the execution, so the row alone does not
+    /// say whether it landed yet.
+    async fn wait_for_events(
+        &self,
+        session_id: Uuid,
+        count: usize,
+    ) -> Vec<(String, serde_json::Value, chrono::DateTime<chrono::Utc>)> {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let events = self.session_events(session_id).await;
+            if events.len() >= count {
+                return events;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "session {session_id} logged {} events, expected {count}",
+                events.len()
+            );
+            tokio::time::sleep(POLL).await;
+        }
+    }
+
+    /// Mentions the agent in the thread, then announces the wake like the posting
+    /// path does once its transaction is committed: the queue push, and the
+    /// dispatcher task starts the session.
+    async fn mention_announced(&self, body: &str) -> Uuid {
+        let mut tx = self.pool.begin().await.expect("a transaction");
+        let message = sqlx::query_as!(
+            shared::types::Message,
+            r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
+               VALUES ($1, $2, $3, $4, 'text', $5)
+               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
+            self.tenant_id,
+            self.channel_id,
+            self.root_id,
+            self.account_id,
+            body
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .expect("a message");
+        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
+            .await
+            .expect("a queue entry");
+        tx.commit().await.expect("a commit");
+        let woken: Vec<Uuid> = opened.into_iter().collect();
+        let session_id = self.session_id(opened, self.root_id).await;
+        crate::messages::announce(&self.state, &crate::messages::Posted { message, woken }).await;
+        session_id
+    }
 }
 
 /// A tool of the registry, found by its location so the test never names one:
@@ -535,6 +609,103 @@ async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
     .await
     .expect("the posted message");
     assert_eq!(posted.thread_root_id, Some(fixture.root_id));
+}
+
+#[tokio::test]
+async fn a_wake_announced_after_the_commit_logs_queued_started_and_finished() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture
+        .mention_announced("which service is down? <@agent>")
+        .await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+
+    let events = fixture.wait_for_events(session_id, 3).await;
+    let types: Vec<&str> = events
+        .iter()
+        .map(|(event_type, _, _)| event_type.as_str())
+        .collect();
+    assert_eq!(
+        types,
+        vec!["queued", "started", "finished"],
+        "the wake is queued, started by the dispatcher, then finished"
+    );
+    assert!(
+        events[0].2 <= events[1].2 && events[1].2 <= events[2].2,
+        "the database timestamps order the lifecycle"
+    );
+    assert_eq!(
+        events[0].1,
+        serde_json::json!({}),
+        "a queued wake carries ids, never content"
+    );
+    assert_eq!(
+        events[1].1["agent_id"],
+        serde_json::json!(fixture.agent_id),
+        "the started event keeps its agent fact"
+    );
+    assert_eq!(
+        events[2].1["status"],
+        serde_json::json!("done"),
+        "the finished event carries how the execution ended"
+    );
+}
+
+#[tokio::test]
+async fn a_stopped_session_logs_a_finished_event() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let stopped = super::stop(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a stop");
+    assert_eq!(stopped.status, SessionStatus::Cancelled);
+
+    let events = fixture.wait_for_events(session_id, 1).await;
+    assert_eq!(
+        events.len(),
+        1,
+        "no execution ever started, so only the close is logged"
+    );
+    assert_eq!(events[0].0, "finished");
+    assert_eq!(events[0].1["status"], serde_json::json!("cancelled"));
+}
+
+#[tokio::test]
+async fn a_failed_execution_logs_a_finished_event_with_its_error_code() {
+    let forever: Vec<Vec<ChatToolCall>> = (0..20)
+        .map(|turn| {
+            vec![ChatToolCall {
+                id: format!("call_{turn}"),
+                name: "nonexistent".to_string(),
+                arguments: "{}".to_string(),
+            }]
+        })
+        .collect();
+    let Some(fixture) = fixture(None, forever).await else {
+        return;
+    };
+    let session_id = fixture.mention("loop forever <@agent>").await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Failed);
+
+    let events = fixture.wait_for_events(session_id, 2).await;
+    let finished = events
+        .iter()
+        .find(|(event_type, _, _)| event_type == "finished")
+        .expect("a finished event");
+    assert_eq!(finished.1["status"], serde_json::json!("failed"));
+    assert_eq!(
+        finished.1["error_code"],
+        serde_json::json!("session.too_many_steps")
+    );
 }
 
 #[tokio::test]

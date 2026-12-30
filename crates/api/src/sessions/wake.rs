@@ -232,3 +232,44 @@ pub(crate) async fn log_event(
     .map_err(AppError::Database)?;
     Ok(())
 }
+
+/// The same fact, for a caller that holds only the ids of the session: the event
+/// reads the channel, trace and agent straight from `agent_sessions` in the same
+/// insert, so no `Session` is loaded. A session that no longer exists writes
+/// nothing. Never the prompt nor the answer.
+pub(crate) async fn log_event_of(
+    state: &AppState,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    category: &str,
+    event_type: &str,
+    data: serde_json::Value,
+) -> AppResult<()> {
+    sqlx::query!(
+        r#"INSERT INTO events (tenant_id, channel_id, session_id, trace_id, actor_agent_id, category, type, data)
+           SELECT tenant_id, channel_id, id, trace_id, agent_id, $3, $4, $5
+           FROM agent_sessions
+           WHERE tenant_id = $1 AND id = $2"#,
+        tenant_id,
+        session_id,
+        category,
+        event_type,
+        data
+    )
+    .execute(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    Ok(())
+}
+
+/// Logs the close of an execution: how it ended, never what it said. The status
+/// is the one the row now carries; the error code rides along when the close was
+/// a failure. Callers treat a failure as log-and-move-on: observability must
+/// never change the outcome it observes.
+pub(crate) async fn log_finished(state: &AppState, session: &Session) -> AppResult<()> {
+    let mut data = serde_json::json!({ "status": session.status });
+    if let Some(code) = &session.error_code {
+        data["error_code"] = serde_json::json!(code);
+    }
+    log_event(state, session, "session", "finished", data).await
+}

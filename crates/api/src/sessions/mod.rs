@@ -22,6 +22,8 @@ pub use question::wait_for_a_person;
 pub use stop::{stop, Stops};
 pub use wake::{append_note, dispatch_starts, enqueue_mention, wake, StartRequest};
 
+pub(crate) use wake::log_event_of;
+
 pub(crate) use execute::first_line;
 
 use chrono::{DateTime, Utc};
@@ -184,7 +186,9 @@ pub(crate) async fn claim(
 }
 
 /// Closes an execution. Guarded by `running`, so a late `done` can never
-/// overwrite a `cancelled` written by a stop.
+/// overwrite a `cancelled` written by a stop. A close that happens logs a
+/// `session/finished` event; a logging failure is traced, never propagated:
+/// observability must not change the outcome it observes.
 pub(crate) async fn finish(
     state: &AppState,
     tenant_id: Uuid,
@@ -215,7 +219,17 @@ pub(crate) async fn finish(
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?;
-    Ok(row.map(Session::from))
+    let Some(session) = row.map(Session::from) else {
+        return Ok(None);
+    };
+    if let Err(error) = wake::log_finished(state, &session).await {
+        tracing::error!(
+            error = %error,
+            session_id = %session.id,
+            "could not log the finished session"
+        );
+    }
+    Ok(Some(session))
 }
 
 /// The instructions a session was born with: stored on its row before its first

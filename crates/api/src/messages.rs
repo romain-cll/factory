@@ -166,6 +166,10 @@ async fn mention_cap(
 /// running execution never starts a session directly: that would make the
 /// engine's futures reference themselves through the spawn bound. A queue
 /// failure is logged, never propagated: the message is already posted.
+///
+/// Each queued wake logs a `session/queued` event before the push, so its
+/// timestamp always precedes the `session/started` the dispatcher writes, however
+/// fast it drains the queue; a logging failure is traced, never propagated.
 pub async fn announce(state: &AppState, posted: &Posted) {
     ws::push_event(
         &state.ws_hub,
@@ -176,8 +180,21 @@ pub async fn announce(state: &AppState, posted: &Posted) {
         },
     );
     for session_id in &posted.woken {
+        let tenant_id = posted.message.tenant_id;
+        if let Err(error) = sessions::log_event_of(
+            state,
+            tenant_id,
+            *session_id,
+            "session",
+            "queued",
+            serde_json::json!({}),
+        )
+        .await
+        {
+            tracing::error!(error = %error, %session_id, "could not log the queued wake");
+        }
         let request = sessions::StartRequest {
-            tenant_id: posted.message.tenant_id,
+            tenant_id,
             session_id: *session_id,
         };
         if state.starts.send(request).await.is_err() {

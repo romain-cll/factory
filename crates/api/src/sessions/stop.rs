@@ -60,7 +60,8 @@ impl Stops {
 
 /// Writes `cancelled` and closes what the session was waiting for, then aborts the
 /// stream. The status comes first so the execution that wakes up on the signal
-/// already finds the session stopped.
+/// already finds the session stopped. A stop that cancels a session logs a
+/// `session/finished` event; a logging failure is traced, never propagated.
 pub async fn stop(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<Session> {
     let mut tx = state.pool.begin().await.map_err(AppError::Database)?;
     let row = sqlx::query!(
@@ -108,6 +109,15 @@ pub async fn stop(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppRes
 
     state.stops.signal(session_id);
     let session = load(state, tenant_id, session_id).await?;
+    if in_flight {
+        if let Err(error) = super::wake::log_finished(state, &session).await {
+            tracing::error!(
+                error = %error,
+                %session_id,
+                "could not log the finished session"
+            );
+        }
+    }
     broadcast(state, &session);
     Ok(session)
 }
