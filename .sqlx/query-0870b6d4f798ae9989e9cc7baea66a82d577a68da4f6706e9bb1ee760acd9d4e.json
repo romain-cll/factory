@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO events (tenant_id, channel_id, session_id, trace_id, actor_agent_id, category, type, data)\n           SELECT tenant_id, channel_id, id, trace_id, agent_id, $3, $4, $5\n           FROM agent_sessions\n           WHERE tenant_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0870b6d4f798ae9989e9cc7baea66a82d577a68da4f6706e9bb1ee760acd9d4e"
+}
