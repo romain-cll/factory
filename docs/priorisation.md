@@ -52,6 +52,10 @@ Block 4 of the data model, already `validated` there. Done so far:
 
 ✅ Done (2026-12-28): the **first consumers plugged** — new catalogue key `limits.max_agent_mentions` (integer 1…100, seeded default 3, migration `1019` backfills existing workspaces idempotently); `limits.tool_output_chars` replaces the `OUTPUT_CHARS` constant (the engine resolves it once per execution over the session's chain into `ToolContext.tool_output_chars`, every tool truncates with the context value); `limits.max_agent_mentions` replaces the `MAX_AGENT_MENTIONS` constant (the shared posting path resolves it at mention-parse time over the message's channel chain — channel → category → workspace). Both consumers keep a defensive fallback to the historical cap for hand-edited databases. The model keys stay cataloged but **unplugged** (the engine keeps reading `agents.model`); level-aware secrets endpoints and the desktop settings screen remain out of scope.
 
+## Current chantier (announced 2026-12-30): durable execution architecture
+
+Design validated, implementation pending: [architecture-execution.md](./architecture-execution.md) — pgmq durable queue in its own schema, api/worker roles in one binary, execution leases with fenced finish, replay on infra interruption only, transcript publish marker, stop & WS fan-out via LISTEN/NOTIFY. Data-model impacts already documented in [data-model.md](./data-model.md) (R16 revised, `agent_sessions` lease columns, fencing revision, replay semantics, `marker` transcript entry). Roadmap in 7 shippable steps, starting with instrumentation events on the current path.
+
 ## Explicitly deferred (statuses in the data model)
 
 - `workflows`, `configs`/`config_snapshots` (builder), `triggers`, `connections`, `external_items`, `budget_reservations`, `memories`, `group_access_grants`
