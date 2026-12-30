@@ -190,8 +190,28 @@ async fn seed(pool: &PgPool, ids: &Ids, ciphertext: &[u8]) {
     .expect("a fixture row");
 }
 
+/// The lease a test process holds unless a test overrides it: a per-test owner
+/// id, so two fixtures never share one, and the D5 default timings.
+fn test_lease() -> super::Lease {
+    super::Lease {
+        owner: Uuid::new_v4(),
+        ttl: chrono::Duration::seconds(30),
+        heartbeat: chrono::Duration::seconds(5),
+    }
+}
+
 /// Nothing to run without a database: the CI has none.
 async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> Option<Fixture> {
+    fixture_with_lease(gate, script, test_lease()).await
+}
+
+/// The fixture with an explicit lease, for the tests that exercise the lease
+/// timings themselves.
+async fn fixture_with_lease(
+    gate: Option<Arc<Notify>>,
+    script: Vec<Vec<ChatToolCall>>,
+    lease: super::Lease,
+) -> Option<Fixture> {
     let Ok(url) = std::env::var("FACTORY_TEST_DATABASE_URL") else {
         return None;
     };
@@ -232,6 +252,7 @@ async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> O
         stops: super::Stops::default(),
         in_process: crate::queue::InProcess::new(starts_tx),
         shadow_queue: None,
+        lease,
     };
     tokio::spawn(super::dispatch_starts(state.clone(), starts_rx));
     Some(Fixture {
@@ -1286,6 +1307,253 @@ async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() 
         .await
         .expect("the waiting session");
     assert_eq!(waiting.status, SessionStatus::WaitingUser);
+}
+
+/// The lease columns of a session row, read straight from the database: the
+/// engine state the public `Session` deliberately does not carry.
+async fn lease_of(
+    pool: &PgPool,
+    session_id: Uuid,
+) -> (
+    Option<Uuid>,
+    Option<Uuid>,
+    Option<chrono::DateTime<chrono::Utc>>,
+) {
+    let row = sqlx::query!(
+        r#"SELECT execution_id, lease_owner, lease_expires_at FROM agent_sessions WHERE id = $1"#,
+        session_id
+    )
+    .fetch_one(pool)
+    .await
+    .expect("the session row");
+    (row.execution_id, row.lease_owner, row.lease_expires_at)
+}
+
+/// Gives a session the lease of another worker, fresh or expired.
+async fn lease_as(pool: &PgPool, session_id: Uuid, owner: Uuid, expired: bool) {
+    sqlx::query!(
+        r#"UPDATE agent_sessions
+           SET lease_owner = $2,
+               lease_expires_at = CASE
+                   WHEN $3 THEN now() - interval '1 minute'
+                   ELSE now() + interval '1 minute'
+               END
+           WHERE id = $1"#,
+        session_id,
+        owner,
+        expired
+    )
+    .execute(pool)
+    .await
+    .expect("a lease");
+}
+
+#[tokio::test]
+async fn an_idle_claim_mints_a_new_execution_and_takes_the_lease() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("first <@agent>").await;
+    fixture.wait_for(session_id, &[SessionStatus::Done]).await;
+    let (first_execution, _, _) = lease_of(&fixture.pool, session_id).await;
+    let first_execution = first_execution.expect("the finished execution left its id");
+
+    let claimed = super::claim(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a claim")
+        .expect("an idle session is claimable");
+    assert_eq!(claimed.status, SessionStatus::Running);
+    let minted = claimed.execution_id.expect("a claim mints an execution id");
+    assert_ne!(
+        minted, first_execution,
+        "an idle claim starts a new execution, not a relay of the old one"
+    );
+    let (execution_id, owner, expires) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(execution_id, Some(minted));
+    assert_eq!(
+        owner,
+        Some(fixture.state.lease.owner),
+        "the claim takes the lease of this process"
+    );
+    assert!(
+        expires.expect("a claim sets the deadline") > chrono::Utc::now(),
+        "the claimed lease is fresh"
+    );
+}
+
+#[tokio::test]
+async fn a_running_session_with_an_expired_lease_is_handed_over_keeping_its_execution() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let (execution_id, _, _) = lease_of(&fixture.pool, session_id).await;
+    let execution_id = execution_id.expect("the waking transaction mints an execution id");
+    lease_as(&fixture.pool, session_id, Uuid::new_v4(), true).await;
+
+    let claimed = super::claim(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a claim")
+        .expect("an expired lease is handable over");
+    assert_eq!(
+        claimed.execution_id,
+        Some(execution_id),
+        "the handover relays the same execution, it is not a new one"
+    );
+    let (_, owner, expires) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        owner,
+        Some(fixture.state.lease.owner),
+        "the claim takes over the lease"
+    );
+    assert!(
+        expires.expect("a deadline") > chrono::Utc::now(),
+        "the taken-over lease is fresh"
+    );
+}
+
+#[tokio::test]
+async fn a_running_session_with_a_fresh_lease_refuses_the_claim() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let other_worker = Uuid::new_v4();
+    lease_as(&fixture.pool, session_id, other_worker, false).await;
+
+    let claimed = super::claim(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a claim");
+    assert!(
+        claimed.is_none(),
+        "a fresh lease means another worker owns the session"
+    );
+    let (_, owner, _) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        owner,
+        Some(other_worker),
+        "the refused claim changed nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_finish_carrying_a_stale_execution_id_does_not_touch_the_row() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let (execution_id, _, _) = lease_of(&fixture.pool, session_id).await;
+    let execution_id = execution_id.expect("an execution id");
+
+    let stale = super::finish(
+        &fixture.state,
+        fixture.tenant_id,
+        session_id,
+        Uuid::new_v4(),
+        SessionStatus::Done,
+        None,
+    )
+    .await
+    .expect("a finish");
+    assert!(stale.is_none(), "a stale execution id is fenced out");
+    let row = sqlx::query!(
+        r#"SELECT status AS "status: SessionStatus", execution_id FROM agent_sessions WHERE id = $1"#,
+        session_id
+    )
+    .fetch_one(&fixture.pool)
+    .await
+    .expect("the session row");
+    assert_eq!(row.status, SessionStatus::Running, "the row is untouched");
+    assert_eq!(row.execution_id, Some(execution_id));
+
+    let own = super::finish(
+        &fixture.state,
+        fixture.tenant_id,
+        session_id,
+        execution_id,
+        SessionStatus::Done,
+        None,
+    )
+    .await
+    .expect("a finish")
+    .expect("the execution's own finish lands");
+    assert_eq!(own.status, SessionStatus::Done);
+}
+
+#[tokio::test]
+async fn the_heartbeat_renews_the_lease_for_the_whole_execution() {
+    let gate = Arc::new(Notify::new());
+    let lease = super::Lease {
+        owner: Uuid::new_v4(),
+        ttl: chrono::Duration::seconds(30),
+        heartbeat: chrono::Duration::milliseconds(100),
+    };
+    let Some(fixture) = fixture_with_lease(Some(gate.clone()), Vec::new(), lease).await else {
+        return;
+    };
+    let session_id = fixture.mention("hello <@agent>").await;
+
+    let deadline = tokio::time::Instant::now() + WAIT;
+    while fixture.calls.load(Ordering::SeqCst) == 0 {
+        assert!(tokio::time::Instant::now() < deadline, "no call in flight");
+        tokio::time::sleep(POLL).await;
+    }
+    let (_, owner, first) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        owner,
+        Some(lease.owner),
+        "the dispatcher adopted the lease of this process"
+    );
+    let first = first.expect("the adoption set a deadline");
+
+    tokio::time::sleep(Duration::from_millis(350)).await;
+    let (_, _, second) = lease_of(&fixture.pool, session_id).await;
+    assert!(
+        second.expect("a deadline") > first,
+        "the heartbeat renewed the lease while the provider call was still open"
+    );
+
+    gate.notify_one();
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+}
+
+#[tokio::test]
+async fn the_reconciliation_leaves_a_fresh_lease_and_fails_an_expired_one() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let fresh_id = fixture.mention_without_start("hello <@agent>").await;
+    let expired_id = fixture
+        .mention_in_new_thread_without_start("hello again <@agent>")
+        .await;
+    let other_worker = Uuid::new_v4();
+    lease_as(&fixture.pool, fresh_id, other_worker, false).await;
+    lease_as(&fixture.pool, expired_id, other_worker, true).await;
+
+    let reconciled = reconcile(&fixture.pool, Some(fixture.tenant_id))
+        .await
+        .expect("a reconciliation");
+    assert_eq!(reconciled, 1, "only the expired lease is swept");
+
+    let fresh = super::load(&fixture.state, fixture.tenant_id, fresh_id)
+        .await
+        .expect("the fresh session");
+    assert_eq!(
+        fresh.status,
+        SessionStatus::Running,
+        "a fresh lease is left untouched: another worker owns it"
+    );
+    let (_, owner, _) = lease_of(&fixture.pool, fresh_id).await;
+    assert_eq!(owner, Some(other_worker), "the owner is unchanged");
+
+    let expired = super::load(&fixture.state, fixture.tenant_id, expired_id)
+        .await
+        .expect("the expired session");
+    assert_eq!(expired.status, SessionStatus::Failed);
+    assert_eq!(expired.error_code.as_deref(), Some("session.interrupted"));
 }
 
 #[tokio::test]

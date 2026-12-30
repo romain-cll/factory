@@ -150,6 +150,7 @@ pub fn router(
     hash_pepper: String,
     master_key: MasterKey,
     shadow_queue: Option<crate::queue::Pgmq>,
+    lease: crate::sessions::Lease,
 ) -> Router {
     let (starts_tx, starts_rx) = mpsc::channel(64);
     let state = AppState {
@@ -163,6 +164,7 @@ pub fn router(
         stops: crate::sessions::Stops::default(),
         in_process: crate::queue::InProcess::new(starts_tx),
         shadow_queue,
+        lease,
     };
 
     tokio::spawn(crate::sessions::dispatch_starts(state.clone(), starts_rx));
@@ -270,6 +272,9 @@ pub struct AppState {
     /// (`FACTORY_QUEUE_SHADOW`); best-effort, and nothing dequeues it yet
     /// (roadmap step 2 of docs/architecture-execution.md).
     pub shadow_queue: Option<crate::queue::Pgmq>,
+    /// The execution lease of this process: the worker instance id generated at
+    /// boot and the tunable TTL / heartbeat (roadmap step 3, decision D5).
+    pub lease: crate::sessions::Lease,
 }
 
 #[cfg(test)]

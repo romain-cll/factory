@@ -51,9 +51,18 @@ pub(crate) const NOTHING_SAID: &str = "You finished without a message in the thr
 pub(crate) const REMINDER: &str = "Your last answer reached nobody: this session has no destination yet. Find where you work, then answer again.";
 
 /// Runs an execution to its end and records how it ended. Nothing escapes: a
-/// failure becomes `failed` with its code, a stop is already `cancelled`.
-pub async fn execute_session(state: AppState, tenant_id: Uuid, session_id: Uuid) {
-    if let Err(error) = run(&state, tenant_id, session_id).await {
+/// failure becomes `failed` with its code, a stop is already `cancelled`. The
+/// `execution_id` is the fence of this execution: the heartbeat renews only this
+/// execution's lease, and the finishing `UPDATE` matches only this execution, so
+/// a late outcome of a dead worker can never overwrite a newer execution.
+pub async fn execute_session(
+    state: AppState,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    execution_id: Uuid,
+) {
+    let heartbeat = super::spawn_heartbeat(&state, tenant_id, session_id, execution_id);
+    if let Err(error) = run(&state, tenant_id, session_id, execution_id).await {
         let code = error.code().to_string();
         let message = error.to_string();
         tracing::warn!(%session_id, code = %code, "session execution ended in a failure");
@@ -61,6 +70,7 @@ pub async fn execute_session(state: AppState, tenant_id: Uuid, session_id: Uuid)
             &state,
             tenant_id,
             session_id,
+            execution_id,
             SessionStatus::Failed,
             Some((&code, message)),
         )
@@ -69,10 +79,16 @@ pub async fn execute_session(state: AppState, tenant_id: Uuid, session_id: Uuid)
             tracing::error!(error = %e, %session_id, "could not mark the session as failed");
         }
     }
+    heartbeat.abort();
     state.stops.clear(session_id);
 }
 
-async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<()> {
+async fn run(
+    state: &AppState,
+    tenant_id: Uuid,
+    session_id: Uuid,
+    execution_id: Uuid,
+) -> AppResult<()> {
     let session = load(state, tenant_id, session_id).await?;
     let agent = load_agent(state, tenant_id, session.agent_id).await?;
     let key_id = load_key(state, tenant_id).await?;
@@ -134,8 +150,7 @@ async fn run(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<(
             let closing = end_of_turn(
                 state,
                 &session,
-                tenant_id,
-                session_id,
+                execution_id,
                 entry,
                 published,
                 &mut reminded,
@@ -175,12 +190,13 @@ enum TurnEnd {
 async fn end_of_turn(
     state: &AppState,
     session: &Session,
-    tenant_id: Uuid,
-    session_id: Uuid,
+    execution_id: Uuid,
     entry: Entry,
     published: bool,
     reminded: &mut bool,
 ) -> AppResult<TurnEnd> {
+    let tenant_id = session.tenant_id;
+    let session_id = session.id;
     let committed = commit_entries(state, tenant_id, session_id, vec![entry]).await?;
     if committed.queued > 0 {
         return Ok(TurnEnd::Continue);
@@ -214,7 +230,16 @@ async fn end_of_turn(
         .await?;
         return Ok(TurnEnd::Continue);
     }
-    if let Some(session) = finish(state, tenant_id, session_id, SessionStatus::Done, None).await? {
+    if let Some(session) = finish(
+        state,
+        tenant_id,
+        session_id,
+        execution_id,
+        SessionStatus::Done,
+        None,
+    )
+    .await?
+    {
         super::broadcast(state, &session);
     }
     Ok(TurnEnd::Close)

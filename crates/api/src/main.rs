@@ -67,6 +67,13 @@ async fn main() -> anyhow::Result<()> {
     let email_sender = build_email_sender();
 
     let shadow_queue = shadow_queue_from_env(&pool).await;
+    let lease = sessions::Lease::from_env();
+    tracing::info!(
+        lease_owner = %lease.owner,
+        ttl_secs = lease.ttl.num_seconds(),
+        heartbeat_secs = lease.heartbeat.num_seconds(),
+        "execution lease loaded"
+    );
     let app = routes::router(
         pool,
         email_sender,
@@ -74,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
         hash_pepper,
         master_key,
         shadow_queue,
+        lease,
     );
 
     let addr: SocketAddr = format!("{}:{}", cfg.host, cfg.port).parse()?;
