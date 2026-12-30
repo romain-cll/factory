@@ -149,6 +149,7 @@ pub fn router(
     access_secret: String,
     hash_pepper: String,
     master_key: MasterKey,
+    shadow_queue: Option<crate::queue::Pgmq>,
 ) -> Router {
     let (starts_tx, starts_rx) = mpsc::channel(64);
     let state = AppState {
@@ -160,7 +161,8 @@ pub fn router(
         gateway: Gateway::new(),
         ws_hub: WsHub::default(),
         stops: crate::sessions::Stops::default(),
-        starts: starts_tx,
+        in_process: crate::queue::InProcess::new(starts_tx),
+        shadow_queue,
     };
 
     tokio::spawn(crate::sessions::dispatch_starts(state.clone(), starts_rx));
@@ -261,9 +263,13 @@ pub struct AppState {
     pub gateway: Gateway,
     pub ws_hub: WsHub,
     pub stops: crate::sessions::Stops,
-    /// Queue of sessions to start, drained by the dispatcher task: a running
+    /// The in-process wake queue, drained by the dispatcher task: a running
     /// execution never starts a session directly (spawn cycle, see wake.rs).
-    pub starts: mpsc::Sender<crate::sessions::StartRequest>,
+    pub in_process: crate::queue::InProcess,
+    /// The durable queue every wake is also enqueued to when shadow mode is on
+    /// (`FACTORY_QUEUE_SHADOW`); best-effort, and nothing dequeues it yet
+    /// (roadmap step 2 of docs/architecture-execution.md).
+    pub shadow_queue: Option<crate::queue::Pgmq>,
 }
 
 #[cfg(test)]

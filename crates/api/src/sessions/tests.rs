@@ -230,7 +230,8 @@ async fn fixture(gate: Option<Arc<Notify>>, script: Vec<Vec<ChatToolCall>>) -> O
         gateway,
         ws_hub: WsHub::default(),
         stops: super::Stops::default(),
-        starts: starts_tx,
+        in_process: crate::queue::InProcess::new(starts_tx),
+        shadow_queue: None,
     };
     tokio::spawn(super::dispatch_starts(state.clone(), starts_rx));
     Some(Fixture {
@@ -652,6 +653,74 @@ async fn a_wake_announced_after_the_commit_logs_queued_started_and_finished() {
         events[2].1["status"],
         serde_json::json!("done"),
         "the finished event carries how the execution ended"
+    );
+}
+
+/// Shadow mode (roadmap step 2): the wake is enqueued to the durable pgmq queue
+/// while the in-process path still executes, and the payload matches the job.
+#[tokio::test]
+async fn a_shadow_wake_enqueues_to_pgmq_while_the_in_process_path_executes() {
+    let Some(mut fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    crate::queue::ensure_pgmq(&fixture.pool)
+        .await
+        .expect("the pgmq queue");
+    fixture.state.shadow_queue = Some(crate::queue::Pgmq::new(fixture.pool.clone()));
+
+    let session_id = fixture
+        .mention_announced("which service is down? <@agent>")
+        .await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(
+        session.status,
+        SessionStatus::Done,
+        "the in-process path still executes the wake"
+    );
+
+    let rows = crate::queue::shadow_rows(&fixture.pool, session_id).await;
+    assert_eq!(
+        rows.len(),
+        1,
+        "the same wake is also enqueued to the durable queue"
+    );
+    assert_eq!(
+        rows[0].1,
+        serde_json::json!({
+            "tenant_id": fixture.tenant_id,
+            "session_id": session_id,
+            "attempt": 1,
+        }),
+        "the shadow payload is the validated job shape"
+    );
+    crate::queue::delete_shadow_rows(&fixture.pool, session_id).await;
+}
+
+/// The flag off changes nothing: the execution runs as before and the durable
+/// queue stays empty for the wake.
+#[tokio::test]
+async fn a_wake_without_the_shadow_flag_enqueues_nothing_to_pgmq() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    crate::queue::ensure_pgmq(&fixture.pool)
+        .await
+        .expect("the pgmq queue");
+
+    let session_id = fixture
+        .mention_announced("which service is down? <@agent>")
+        .await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert!(
+        crate::queue::shadow_rows(&fixture.pool, session_id)
+            .await
+            .is_empty(),
+        "shadow mode is off: nothing reaches the durable queue"
     );
 }
 

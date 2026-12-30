@@ -17,6 +17,7 @@ use shared::settings::SettingKey;
 use shared::types::{Message, WsEvent};
 
 use crate::membership;
+use crate::queue::JobQueue;
 use crate::routes::AppState;
 use crate::sessions;
 use crate::ws;
@@ -170,6 +171,11 @@ async fn mention_cap(
 /// Each queued wake logs a `session/queued` event before the push, so its
 /// timestamp always precedes the `session/started` the dispatcher writes, however
 /// fast it drains the queue; a logging failure is traced, never propagated.
+///
+/// When shadow mode is on (`FACTORY_QUEUE_SHADOW`), each wake is also enqueued to
+/// the durable queue — best-effort, traced, never propagated — while only the
+/// in-process push starts the execution (roadmap step 2). The attempt counter is
+/// 1: replays do not exist yet (roadmap step 6).
 pub async fn announce(state: &AppState, posted: &Posted) {
     ws::push_event(
         &state.ws_hub,
@@ -193,12 +199,29 @@ pub async fn announce(state: &AppState, posted: &Posted) {
         {
             tracing::error!(error = %error, %session_id, "could not log the queued wake");
         }
-        let request = sessions::StartRequest {
+        let job = crate::queue::WakeJob {
             tenant_id,
             session_id: *session_id,
+            attempt: 1,
         };
-        if state.starts.send(request).await.is_err() {
-            tracing::error!(%session_id, "the start queue is closed; a mention wake was dropped");
+        if let Err(error) = state.in_process.send(&job, None).await {
+            tracing::error!(error = %error, %session_id, "the start queue is closed; a mention wake was dropped");
+        }
+        if let Some(shadow) = &state.shadow_queue {
+            match shadow.send(&job, None).await {
+                Ok(()) => tracing::info!(
+                    %tenant_id,
+                    %session_id,
+                    queue = crate::queue::QUEUE,
+                    "shadow wake enqueued to the durable queue"
+                ),
+                Err(error) => tracing::warn!(
+                    error = %error,
+                    %tenant_id,
+                    %session_id,
+                    "shadow wake enqueue failed; the execution is unaffected"
+                ),
+            }
         }
     }
 }
