@@ -29,3 +29,27 @@ pub(crate) async fn load_key_rows(
     .await
     .map_err(AppError::Database)
 }
+
+/// The rows of the whole model family in one query, as `resolve_model` reads
+/// them: every `*.model`, `*.key` and `*.model.fallback` key of the catalogue.
+/// Loaded once per execution, not once per key.
+pub(crate) async fn load_model_family_rows(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+) -> AppResult<Vec<SettingRow>> {
+    let keys = SettingKey::ALL
+        .iter()
+        .filter(|key| key.is_model_family())
+        .map(|key| key.as_str().to_owned())
+        .collect::<Vec<_>>();
+    sqlx::query_as!(
+        SettingRow,
+        r#"SELECT key, value, channel_id, agent_id, workflow_id, step_key
+           FROM settings WHERE tenant_id = $1 AND key = ANY($2)"#,
+        tenant_id,
+        &keys
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(AppError::Database)
+}

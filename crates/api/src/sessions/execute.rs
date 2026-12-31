@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use futures_util::StreamExt;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
-use shared::cascade::{resolve_usize, Chain};
+use shared::cascade::{resolve_model, resolve_usize, Chain};
 use shared::error::{AppError, AppResult, ErrorCode};
 use shared::model::{
-    self, ChatEvent, ChatResponse, ChatStreamBuilder, ChatToolCall, DEFAULT_MAX_TOKENS,
+    self, ChatEvent, ChatRequest, ChatResponse, ChatStreamBuilder, ChatToolCall, DEFAULT_MAX_TOKENS,
 };
 use shared::projection::{project, SessionPrompt};
 use shared::settings::SettingKey;
@@ -90,8 +91,8 @@ async fn run(
 ) -> AppResult<()> {
     close_open_calls(state, tenant_id, session_id).await?;
     let session = load(state, tenant_id, session_id).await?;
-    let agent = load_agent(state, tenant_id, session.agent_id).await?;
-    let key_id = load_key(state, tenant_id).await?;
+    load_agent(state, tenant_id, session.agent_id).await?;
+    let family = resolve_model_family(state, tenant_id, &session).await?;
     let instructions = super::instructions(state, tenant_id, &session).await?;
     let tool_output_chars = resolve_tool_output_chars(state, tenant_id, &session).await?;
     let scope = CallScope {
@@ -111,31 +112,51 @@ async fn run(
         let transcript = committed.transcript;
 
         let destination = destination(state, tenant_id, &session).await?;
-        let prompt = SessionPrompt {
-            instructions: &instructions,
-            destination: destination.as_deref(),
-            model: agent.model.as_deref().unwrap_or_default(),
-            max_tokens: DEFAULT_MAX_TOKENS,
-            tools: offered.clone(),
-        };
-        let request = project(&transcript, &prompt);
-
         let started = Instant::now();
-        let call = state
-            .gateway
-            .stream_for_key(
-                &state.pool,
-                &state.master_key,
-                tenant_id,
-                key_id,
-                Turn {
-                    model: agent.model.clone(),
-                    messages: request.messages,
-                    tools: request.tools,
-                },
+        let mut attempt = family.model.as_str();
+        let outcome = loop {
+            let prompt = SessionPrompt {
+                instructions: &instructions,
+                destination: destination.as_deref(),
+                model: attempt,
+                max_tokens: DEFAULT_MAX_TOKENS,
+                tools: offered.clone(),
+            };
+            let request = project(&transcript, &prompt);
+            let result = call_provider(
+                state,
+                &session,
+                family.key_id,
+                attempt,
+                request,
+                &mut cancel,
+                started,
             )
-            .await?;
-        let outcome = stream_turn(state, &session, agent.id, call, &mut cancel, started).await?;
+            .await;
+            match result {
+                Ok(outcome) => break outcome,
+                Err(failure) => {
+                    let retry = failure.error.code() == ErrorCode::ProviderCallFailed.as_str()
+                        && !failure.emitted
+                        && attempt == family.model.as_str()
+                        && family.fallback_model.as_deref() != Some(attempt)
+                        && family.fallback_model.is_some();
+                    if retry {
+                        if let Some(fallback) = family.fallback_model.as_deref() {
+                            tracing::warn!(
+                                %session_id,
+                                from = %attempt,
+                                to = %fallback,
+                                "primary model failed before any token; retrying with the fallback model"
+                            );
+                            attempt = fallback;
+                            continue;
+                        }
+                    }
+                    return Err(failure.error);
+                }
+            }
+        };
         let answer = match outcome {
             TurnOutcome::Done(answer) => answer,
             TurnOutcome::Stopped(text) => {
@@ -143,7 +164,7 @@ async fn run(
                 return Ok(());
             }
         };
-        log_provider_call(state, &session, key_id, &answer).await?;
+        log_provider_call(state, &session, family.key_id, &answer).await?;
 
         let entry = assistant_entry(&answer.response);
         if answer.response.calls.is_empty() {
@@ -254,6 +275,46 @@ enum TurnOutcome {
     Stopped(String),
 }
 
+/// A turn that failed, with whether any delta reached the room: the fallback
+/// model only retries when nothing was emitted, so ephemeral room frames are
+/// never duplicated (docs/design-model-plugging.md D3).
+struct TurnFailure {
+    error: AppError,
+    emitted: bool,
+}
+
+/// One provider attempt for a turn: resolve the stored key, open the stream,
+/// consume it. A failure before the stream opens never emitted anything.
+async fn call_provider(
+    state: &AppState,
+    session: &Session,
+    key_id: Uuid,
+    model: &str,
+    request: ChatRequest,
+    cancel: &mut tokio::sync::oneshot::Receiver<()>,
+    started: Instant,
+) -> Result<TurnOutcome, TurnFailure> {
+    let call = state
+        .gateway
+        .stream_for_key(
+            &state.pool,
+            &state.master_key,
+            session.tenant_id,
+            key_id,
+            Turn {
+                model: Some(model.to_string()),
+                messages: request.messages,
+                tools: request.tools,
+            },
+        )
+        .await
+        .map_err(|error| TurnFailure {
+            error,
+            emitted: false,
+        })?;
+    stream_turn(state, session, session.agent_id, call, cancel, started).await
+}
+
 /// Consumes the provider stream, pushing the text into the channel room as it
 /// arrives, and assembles the turn.
 async fn stream_turn(
@@ -263,7 +324,7 @@ async fn stream_turn(
     call: ResolvedStream,
     cancel: &mut tokio::sync::oneshot::Receiver<()>,
     started: Instant,
-) -> AppResult<TurnOutcome> {
+) -> Result<TurnOutcome, TurnFailure> {
     let mut sink = DeltaSink {
         state,
         channel_id: session.channel_id,
@@ -282,7 +343,10 @@ async fn stream_turn(
                 None => break,
                 Some(Err(e)) => {
                     sink.flush().await;
-                    return Err(e);
+                    return Err(TurnFailure {
+                        error: e,
+                        emitted: first_token_ms.is_some(),
+                    });
                 }
                 Some(Ok(event)) => {
                     if let ChatEvent::Delta { content } = &event {
@@ -498,7 +562,7 @@ impl DeltaSink<'_> {
 async fn load_agent(state: &AppState, tenant_id: Uuid, agent_id: Uuid) -> AppResult<Agent> {
     sqlx::query_as!(
         Agent,
-        r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
+        r#"SELECT id, tenant_id, name, mission, status, created_at
            FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
         agent_id,
         tenant_id
@@ -515,22 +579,66 @@ async fn load_agent(state: &AppState, tenant_id: Uuid, agent_id: Uuid) -> AppRes
     })
 }
 
-/// The key a session calls its provider with: the first of the workspace, until a
-/// setting says otherwise.
-async fn load_key(state: &AppState, tenant_id: Uuid) -> AppResult<Uuid> {
-    sqlx::query_scalar!(
-        r#"SELECT id FROM secrets WHERE tenant_id = $1 ORDER BY updated_at LIMIT 1"#,
-        tenant_id
-    )
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(AppError::Database)?
-    .ok_or_else(|| {
-        AppError::coded(
-            ErrorCode::SecretNotFound,
-            422,
-            "no provider key in this workspace".to_string(),
+/// The model family of one execution, resolved once from the settings rows over
+/// the session's chain (docs/design-model-plugging.md): the coherent pair
+/// `agent.model` + `agent.key`, plus the optional fallback model.
+struct ModelFamily {
+    model: String,
+    key_id: Uuid,
+    fallback_model: Option<String>,
+}
+
+/// The cascade chain of a session: its origin channel, that channel's category,
+/// the executing agent. No workflow or step rung yet (D1).
+async fn session_chain(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    session: &Session,
+) -> AppResult<Chain> {
+    let category_id = match session.channel_id {
+        Some(channel_id) => sqlx::query_scalar!(
+            r#"SELECT parent_id FROM channels WHERE tenant_id = $1 AND id = $2"#,
+            tenant_id,
+            channel_id
         )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(AppError::Database)?
+        .flatten(),
+        None => None,
+    };
+    Ok(Chain {
+        category_id,
+        channel_id: session.channel_id,
+        agent_id: Some(session.agent_id),
+        workflow_id: None,
+        step_key: None,
+    })
+}
+
+/// Resolves the model family of the session. `Unset`, or a hand-edited row of
+/// the wrong shape, is an explicit error (`model.unset`), never a silent
+/// provider default (D2).
+async fn resolve_model_family(
+    state: &AppState,
+    tenant_id: Uuid,
+    session: &Session,
+) -> AppResult<ModelFamily> {
+    let mut conn = state.pool.acquire().await.map_err(AppError::Database)?;
+    let chain = session_chain(&mut conn, tenant_id, session).await?;
+    let rows = crate::settings::load_model_family_rows(&mut conn, tenant_id).await?;
+    let resolved = resolve_model(&rows, &chain);
+    let (Some(model), Some(key_id)) = (resolved.model, resolved.key_id) else {
+        return Err(AppError::coded(
+            ErrorCode::ModelUnset,
+            422,
+            "no model configured for this agent: set agent.key then agent.model at the agent level",
+        ));
+    };
+    Ok(ModelFamily {
+        model,
+        key_id,
+        fallback_model: resolved.fallback_model,
     })
 }
 
@@ -545,25 +653,7 @@ async fn resolve_tool_output_chars(
     session: &Session,
 ) -> AppResult<usize> {
     let mut conn = state.pool.acquire().await.map_err(AppError::Database)?;
-    let category_id = match session.channel_id {
-        Some(channel_id) => sqlx::query_scalar!(
-            r#"SELECT parent_id FROM channels WHERE tenant_id = $1 AND id = $2"#,
-            tenant_id,
-            channel_id
-        )
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(AppError::Database)?
-        .flatten(),
-        None => None,
-    };
-    let chain = Chain {
-        category_id,
-        channel_id: session.channel_id,
-        agent_id: Some(session.agent_id),
-        workflow_id: None,
-        step_key: None,
-    };
+    let chain = session_chain(&mut conn, tenant_id, session).await?;
     let rows =
         crate::settings::load_key_rows(&mut conn, tenant_id, SettingKey::LimitsToolOutputChars)
             .await?;

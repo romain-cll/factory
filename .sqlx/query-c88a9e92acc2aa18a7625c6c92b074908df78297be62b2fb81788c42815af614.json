@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO settings (tenant_id, key, value, agent_id)\n           VALUES ($1, 'agent.model', to_jsonb('fake-1'::text), $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c88a9e92acc2aa18a7625c6c92b074908df78297be62b2fb81788c42815af614"
+}

@@ -252,6 +252,25 @@ impl SettingKey {
         Self::LimitsMonthlyBudget,
     ];
 
+    /// Whether this key belongs to the model family — the `*.model`, `*.key`
+    /// and `*.model.fallback` keys of the agent/workflow/step levels, which
+    /// [`crate::cascade::resolve_model`] reads as one coherent family.
+    #[must_use]
+    pub const fn is_model_family(self) -> bool {
+        matches!(
+            self,
+            Self::AgentModel
+                | Self::AgentKey
+                | Self::AgentModelFallback
+                | Self::WorkflowModel
+                | Self::WorkflowKey
+                | Self::WorkflowModelFallback
+                | Self::StepModel
+                | Self::StepKey
+                | Self::StepModelFallback
+        )
+    }
+
     /// The exact wire name, stored in `settings.key`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {

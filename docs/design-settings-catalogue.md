@@ -24,6 +24,13 @@ to the validated 3 for hand-edited databases — was chosen at implementation
 time and is flagged for Romain's review. The model keys stay cataloged but
 unplugged ("do not plug model.default" stands).
 
+Revision 9 (2026-12-31, model-key plugging, see [design-model-plugging.md](./design-model-plugging.md)):
+the model family is now consumed by the engine. Two validated points of this document are
+revised there with Romain's approval: **Q3** ("`Unset` → provider default at call time")
+becomes an explicit `model.unset` error for the model family, and **section 12's deferred
+sub-decision** (the fate of the `agents.model` / `agents.fallback_model` columns) is resolved:
+migration `1021` backfilled them into agent-level settings rows and dropped the columns.
+
 Sources of truth recalled here: `docs/data-model.md` (section "Settings and secrets · the
 cascade", block 5, review rows R10/R14/R16/D1/D3) and `docs/priorisation.md` ("Next in this
 block: the settings catalogue"). Everything below stays inside the validated decisions;

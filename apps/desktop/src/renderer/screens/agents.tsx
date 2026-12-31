@@ -22,6 +22,17 @@ export default function Agents() {
     enabled: authenticated,
     gcTime: 0,
   })
+  const { data: settings } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => api.listSettings(),
+    enabled: authenticated,
+    gcTime: 0,
+  })
+
+  const modelOf = (agentId: string, key: string) => {
+    const value = settings?.find((row) => row.agent_id === agentId && row.key === key)?.value
+    return typeof value === 'string' ? value : null
+  }
 
   const createdAt = (date: string) =>
     new Intl.DateTimeFormat(i18n.language, { dateStyle: 'short' }).format(new Date(date))
@@ -78,11 +89,11 @@ export default function Agents() {
               <dl className="flex flex-wrap gap-(--inset-md) text-xs">
                 <div className="flex gap-1">
                   <dt>{t('agents.model')}</dt>
-                  <dd>{agent.model ?? t('agents.model.auto')}</dd>
+                  <dd>{modelOf(agent.id, 'agent.model') ?? t('agents.model.unset')}</dd>
                 </div>
                 <div className="flex gap-1">
                   <dt>{t('agents.fallback')}</dt>
-                  <dd>{agent.fallback_model ?? t('agents.model.auto')}</dd>
+                  <dd>{modelOf(agent.id, 'agent.model.fallback') ?? t('agents.model.unset')}</dd>
                 </div>
               </dl>
             </li>
