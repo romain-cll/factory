@@ -1,7 +1,7 @@
 # Execution architecture — durable queue, workers, leases
 
-Status: validated design (decided with Romain on 2026-12-30). Roadmap steps 1–4 implemented and merged (PRs #54–#58, 2026-12-31); steps 5–7 pending. Amendments are dated inline.
-Companion documents: [data-model.md](./data-model.md) (the map of every table and column, updated first), [priorisation.md](./priorisation.md).
+Status: validated design (decided with Romain on 2026-12-30), **fully implemented** — roadmap steps 1–6 merged (PRs #54–#61, 2026-12-31), step 7 (this PR) carries the [self-host runbook](./self-hosting.md). Amendments are dated inline.
+Companion documents: [data-model.md](./data-model.md) (the map of every table and column, updated first), [priorisation.md](./priorisation.md), [self-hosting.md](./self-hosting.md) (the operational runbook).
 
 This document describes how session executions are queued, claimed, run and recovered. It replaces the in-process wake path shipped with the messaging block (PR #51) and revises two data-model decisions: the queue technology (R16) and the "no fencing token" rule.
 
@@ -105,7 +105,7 @@ The validated "no fencing token" decision (data model, Dec 14th) was valid only 
   - `running` with a **fresh** lease → **refused** (another worker holds it; the job waits for the visibility timeout);
   - **idle row** (`done`/`cancelled`/`failed`) → the job is **stale and deleted, no execution starts**: only the writing transaction can arm a session, so a job finding an idle row means a stop or a finish happened in between — executing would override the stop or re-run a finished session (this closes the stop-override race and the finish→redelivery double-publish window).
 - **Heartbeats**: the worker extends `lease_expires_at` every 5–10 s (TTL 30 s) during the whole execution, **including provider streaming** (a background task), and heartbeats the pgmq message visibility (`set_vt`) every ~5 s with vt 10–15 s.
-- **Finish is fenced**: `UPDATE ... WHERE execution_id = $my_exec`. A late finish from a dead worker can never overwrite a newer execution.
+- **Finish is fenced** (amended 2026-12-31, PR #61, owner-validated): `UPDATE ... WHERE execution_id = $my_exec AND lease_owner = $my_owner`. A relay keeps the same `execution_id` (handover above), so the **owner fence** is what excludes the dead incarnation — a late finish from a dead worker can never overwrite a newer execution or the relay's outcome.
 - The pgmq visibility timeout is only the **redelivery mechanism**; the **DB lease is the single arbiter** against double execution.
 
 ### D6. Crash / replay semantics
@@ -114,8 +114,8 @@ The validated "no fencing token" decision (data model, Dec 14th) was valid only 
 - Replay = job re-delivery. The resuming worker closes unanswered provider calls with error results (existing `close_unanswered`) and re-asks the model; the transcript is append-only and validated, so the relay restores invariant 1 (an `assistant` entry with calls is followed by their results).
 - **Graceful shutdown (SIGTERM)**: stop dequeuing, explicitly release held leases (`lease_expires_at = now()`, `set_vt = 0`) → near-instant handover on deploys.
 - Worst-case crash→relay delay ≈ max(vt, TTL) ≈ **15–30 s**.
-- **Boot reconcile changes**: `running` + fresh lease → leave it (another worker owns it); `running` + expired lease → **re-enqueue (replay)** instead of `failed(interrupted)` — **replay enforcement pending (roadmap step 6**; until then expired/lease-less rows keep the current `failed(interrupted)` behavior**)**. **Amendment 2026-12-30 (N=1)**: until the worker role exists (roadmap step 4), boot reconcile keeps the previous behavior and fails **every** `running` session at boot, regardless of lease freshness — mono-process, no other process can hold the lease, and leaving a fresh-lease row would strand it `running` with no executor and nothing re-polling it. The fresh-lease-leave rule above activates only when multiple processes can hold leases (step 4+, **active since PR #58**).
-- **Poison pill**: max **3 replays** (`replay_attempts` on the session row), checked at **claim time** → fail-fast with a clear `error_code` + WS notification, bounding user-visible delay (~max × 1 min). Replay count is expected to be marginal — workers are not supposed to crash; if they do, that is the bug to fix.
+- **Boot reconcile** (**active since PR #61**): `running` + fresh lease → leave it (another worker owns it); `running` + expired lease → **re-enqueue (replay)** instead of `failed(interrupted)`, existence-checked against the queue so no duplicate job is created. **Amendment 2026-12-30 (N=1)**: until the worker role exists (roadmap step 4), boot reconcile keeps the previous behavior and fails **every** `running` session at boot, regardless of lease freshness — mono-process, no other process can hold the lease, and leaving a fresh-lease row would strand it `running` with no executor and nothing re-polling it. The fresh-lease-leave rule above activates only when multiple processes can hold leases (step 4+, **active since PR #58**).
+- **Poison pill** (amended 2026-12-31, PR #61, owner-validated): max **3 replays per execution** (`FACTORY_MAX_REPLAYS`, default 3; `replay_attempts` on the session row **resets at each arm** — the budget is per execution, not a session-lifetime counter), checked at **claim time** → fail-fast with error code `session.replay_exhausted` + WS notification, bounding user-visible delay. Replay count is expected to be marginal — workers are not supposed to crash; if they do, that is the bug to fix.
 - An optional **"janitor"** task (polls expired leases and forces immediate redelivery) is explicitly **deferred**, to be added only if logs show the need.
 
 ### D7. Anti-double-publish guard: transcript marker
@@ -142,26 +142,26 @@ The `events` table (partitioned by month) gains `session/queued`, `session/deque
 
 ### D10. Self-hosting
 
-- pgmq requires the Postgres **extension installed** — the installation step is documented in a runbook (roadmap step 7). The solo requirement remains **one command, no external broker**.
+- pgmq requires the Postgres **extension installed** — installation, backups and tuning are documented in the [self-host runbook](./self-hosting.md) (roadmap step 7, this PR). The solo requirement remains **one command, no external broker**.
 - In cloud: managed Postgres with HA (automatic failover standby, automated backups, PITR). Self-hosters manage their own backups.
 
 ## 5. Migration path — ordered 7-step roadmap
 
-Each step is shippable and reversible. Steps 1–4 are done (PRs #54–#58, merged 2026-12-31); steps 5–7 remain.
+Each step is shippable and reversible. **All 7 steps are done** (steps 1–6 merged as PRs #54–#61 on 2026-12-31; step 7 = this PR).
 
 1. **Instrumentation events on the current path.** Add `session/queued`, `session/started`, `session/finished` (and later `dequeued`/`recovering`) on the existing mpsc path. Baseline p50/p95/p99 of queue wait and execution duration before anything moves. **(done — PR #54)**
 2. **pgmq in place + a `JobQueue` trait with two implementations** — `InProcess` (the current spawn) and `Pgmq` — running in **shadow mode**: every wake enqueues to both, only `InProcess` executes, logs compare. Validates payload shape, transaction coupling and pgmq operations under real load with zero behavior change. **(done — PR #55)**
 3. **Lease/heartbeat additive migration + extended claim + fenced finish.** The four new `agent_sessions` columns, the extended claim, the fenced `finish`. Still N=1: the lease is exercised but never contended. Boot reconcile keeps the previous fail-all behavior at N=1 (**amendment 2026-12-30**: the fresh-lease/expired-lease distinction activates only with the worker role, step 4+). **(done — PR #57)**
 4. **Worker role in the binary + switch from spawn to dequeue.** The api enqueues to pgmq only, in the message transaction; the worker dequeues and executes. `mpsc`/`dispatch_starts` are **deleted**. Shadow mode ends; `InProcess` implementation removed. The publish marker guard (D7) was pulled forward into this step (owner-approved). **(done — PR #58)**
-5. **Stop + WS fan-out via LISTEN/NOTIFY.** The `Stops` registry and the in-process broadcast dependency for worker-originated events are replaced.
-6. **Boot replay + poison pill + graceful shutdown.** Replay semantics (re-enqueue instead of `failed(interrupted)`), `replay_attempts` enforcement at claim time, SIGTERM graceful lease release. (The transcript `Marker` guard was pulled forward and shipped in step 4, PR #58.)
-7. **Docs and self-host runbook.** pgmq extension installation, backup guidance, tuning constants (TTL, heartbeat, vt) with the log-derived values from step 1.
+5. **Stop + WS fan-out via LISTEN/NOTIFY.** The `Stops` registry and the in-process broadcast dependency for worker-originated events are replaced. **(done — PR #60)**
+6. **Boot replay + poison pill + graceful shutdown.** Replay semantics (re-enqueue instead of `failed(interrupted)`), `replay_attempts` enforcement at claim time, SIGTERM graceful lease release. (The transcript `Marker` guard was pulled forward and shipped in step 4, PR #58.) **(done — PR #61)**
+7. **Docs and self-host runbook.** pgmq extension installation, backup guidance, tuning constants (TTL, heartbeat, vt) with the log-derived values from step 1. **(done — this PR**: [self-hosting.md](./self-hosting.md))
 
 ## 6. Risks and open points
 
 - **Exact TTL / heartbeat / vt values** are tuned from the step-1 logs (execution-duration p50/p95/p99), not fixed in this document. They are config constants; the 5–10 s / 30 s / 10–15 s figures above are the starting points.
 - **Janitor deferred**: if crash→relay delays in logs exceed the ~15–30 s bound often enough to matter, add the janitor task that polls expired leases and forces immediate redelivery. Only then.
-- **pgmq extension install step**: self-hosters must install the extension (`CREATE EXTENSION pgmq` in its own schema); the runbook (step 7) carries this, and the solo "one command" story must keep covering it (e.g. the dev `docker compose` image ships the extension).
-- **Replay correctness rests on the transcript**: `close_unanswered` + `validate()` must keep holding under replay; the marker entry (D7) adds a new variant every consumer must handle — the exhaustive matches are the safety net, and the desktop rendering filter is a real (small) work item.
+- **pgmq extension install step**: self-hosters must install the extension (`CREATE EXTENSION pgmq` in its own schema); the [self-host runbook](./self-hosting.md) (step 7, this PR) carries this, and the solo "one command" story keeps covering it (the dev `docker compose` image ships the extension).
+- **Replay correctness rests on the transcript** (replay active since PR #61): `close_unanswered` + `validate()` must keep holding under replay; the marker entry (D7, implemented in PR #58, desktop rendering filter shipped) adds a new variant every consumer must handle — the exhaustive matches are the safety net.
 - **LISTEN/NOTIFY delivery is at-most-once per connection**: a worker that misses a stop notification still stops at its next boundary (the `cancelled` status write is guarded and authoritative), so a missed notify costs latency, not correctness. Connection loss/reconnect handling on the LISTEN side is an implementation detail to get right in step 5.
 - **Queue depth as autoscaling signal** assumes `session/queued`/`session/dequeued` timestamps are reliable; clock skew between api and worker hosts is bounded by using DB time (`now()`) for both events.
