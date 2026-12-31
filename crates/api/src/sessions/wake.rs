@@ -14,9 +14,9 @@ use uuid::Uuid;
 
 use shared::error::{AppError, AppResult, ErrorCode};
 use shared::transcript::{Entry, Transcript};
-use shared::types::{Message, Session};
+use shared::types::{Message, Session, SessionStatus};
 
-use super::{broadcast, claim, document, load};
+use super::{broadcast, claim, document, load, SessionRow};
 use crate::routes::AppState;
 
 /// A session to start once the transaction that woke it is committed.
@@ -39,32 +39,69 @@ pub async fn dispatch_starts(state: AppState, mut rx: mpsc::Receiver<StartReques
     }
 }
 
-/// Starts an execution when the session is idle. `None` means it is already
-/// running or waiting for a person: the inputs stay queued and the execution in
-/// flight drains them at its next tool boundary, which costs one turn, not one
-/// per input.
+/// Starts an execution when the session is idle or handable over. `None` means
+/// it is already running under a fresh lease or waiting for a person: the inputs
+/// stay queued and the execution in flight drains them at its next tool boundary,
+/// which costs one turn, not one per input.
 pub async fn wake(
     state: &AppState,
     tenant_id: Uuid,
     session_id: Uuid,
 ) -> AppResult<Option<Session>> {
-    let Some(session) = claim(state, tenant_id, session_id).await? else {
+    let Some(row) = claim(state, tenant_id, session_id).await? else {
         return Ok(None);
     };
-    launch(state, &session).await?;
+    let Some(execution_id) = row.execution_id else {
+        return Err(AppError::Internal(format!(
+            "session {session_id} was claimed without an execution id"
+        )));
+    };
+    let session = Session::from(row);
+    launch(state, &session, execution_id).await?;
     Ok(Some(session))
 }
 
-/// Starts a session the caller claimed in its own transaction: the row already says
-/// `running`, so there is nothing to claim, only to announce and to spawn. A crash
-/// between the commit and this call leaves a `running` session, which the restart
-/// reconciliation turns into `failed(interrupted)` like any other lost execution.
+/// Starts a session the waking transaction already wrote `running`: the row
+/// carries a fresh `execution_id` and no lease yet, and this call adopts the
+/// lease — one guarded `UPDATE` that only matches a `running` row no process
+/// owns — then launches the execution with that `execution_id`. A row already
+/// adopted, stopped or finished matches nothing and is left alone, so a
+/// duplicate or late start request can never launch a second execution. A crash
+/// between the commit and this call leaves a `running` session with no lease,
+/// which the restart reconciliation turns into `failed(interrupted)` like any
+/// other lost execution.
 pub async fn start(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<()> {
-    let session = load(state, tenant_id, session_id).await?;
-    launch(state, &session).await
+    let row = sqlx::query_as!(
+        SessionRow,
+        r#"UPDATE agent_sessions
+           SET lease_owner = $3,
+               lease_expires_at = now() + $4,
+               execution_id = COALESCE(execution_id, uuidv7())
+           WHERE id = $1 AND tenant_id = $2 AND status = 'running' AND lease_owner IS NULL
+           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
+                     kind, status AS "status: SessionStatus", error_code, error_message,
+                     pending_inputs AS "pending_inputs: Json<Transcript>",
+                     transcript AS "transcript: Json<Transcript>",
+                     system_prompt, last_activity_at, created_at, archived_at, execution_id"#,
+        session_id,
+        tenant_id,
+        state.lease.owner,
+        state.lease.ttl_interval()
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    let Some(execution_id) = row.execution_id else {
+        tracing::warn!(%session_id, "adopted a session without an execution id; not launching");
+        return Ok(());
+    };
+    launch(state, &Session::from(row), execution_id).await
 }
 
-async fn launch(state: &AppState, session: &Session) -> AppResult<()> {
+async fn launch(state: &AppState, session: &Session, execution_id: Uuid) -> AppResult<()> {
     let instructions = super::instructions(state, session.tenant_id, session).await?;
     broadcast(state, session);
     log_event(
@@ -81,7 +118,9 @@ async fn launch(state: &AppState, session: &Session) -> AppResult<()> {
     let state = state.clone();
     let tenant_id = session.tenant_id;
     let session_id = session.id;
-    tokio::spawn(async move { super::execute_session(state, tenant_id, session_id).await });
+    tokio::spawn(async move {
+        super::execute_session(state, tenant_id, session_id, execution_id).await;
+    });
     Ok(())
 }
 
@@ -90,6 +129,12 @@ async fn launch(state: &AppState, session: &Session) -> AppResult<()> {
 /// transaction of the message: a message never exists without its session
 /// knowing, and never the reverse. Returns the session to start once the commit is
 /// through, `None` when one was already in flight and the text simply queued.
+///
+/// A session born or revived here is written `running` with a fresh
+/// `execution_id` and no lease: rotating the id fences off any lingering task of
+/// the previous execution, and the empty lease marks the row as waiting for the
+/// dispatcher's `start`, which adopts it (a note written in that window cannot
+/// claim it, so the window cannot start two executions).
 pub async fn enqueue_mention(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
@@ -130,7 +175,8 @@ pub async fn enqueue_mention(
         .map_err(AppError::Database)?;
         let revived = sqlx::query_scalar!(
             r#"UPDATE agent_sessions
-               SET status = 'running', error_code = NULL, error_message = NULL
+               SET status = 'running', error_code = NULL, error_message = NULL,
+                   execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL
                WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')
                RETURNING id"#,
             row.id,
@@ -146,8 +192,8 @@ pub async fn enqueue_mention(
     queue.entries.push(entry);
     let session_id = sqlx::query_scalar!(
         r#"INSERT INTO agent_sessions
-               (tenant_id, channel_id, thread_root_id, agent_id, trace_id, kind, status, pending_inputs)
-           VALUES ($1, $2, $3, $4, uuidv7(), 'agent', 'running', $5)
+               (tenant_id, channel_id, thread_root_id, agent_id, trace_id, kind, status, pending_inputs, execution_id)
+           VALUES ($1, $2, $3, $4, uuidv7(), 'agent', 'running', $5, uuidv7())
            RETURNING id"#,
         tenant_id,
         message.channel_id,

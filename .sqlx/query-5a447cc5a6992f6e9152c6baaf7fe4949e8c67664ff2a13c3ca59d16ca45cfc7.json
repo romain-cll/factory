@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions\n           SET lease_owner = $2,\n               lease_expires_at = CASE\n                   WHEN $3 THEN now() - interval '1 minute'\n                   ELSE now() + interval '1 minute'\n               END\n           WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a447cc5a6992f6e9152c6baaf7fe4949e8c67664ff2a13c3ca59d16ca45cfc7"
+}

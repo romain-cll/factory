@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions\n               SET status = 'running', error_code = NULL, error_message = NULL,\n                   execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL\n               WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')\n               RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b146be94b52fc690a4e1be9b52c4b28b222f7b55ed0b430e24adffa1225a4924"
+}

@@ -8,6 +8,7 @@ mod boot;
 mod drain;
 mod execute;
 mod inputs;
+mod lease;
 mod question;
 mod stop;
 #[cfg(test)]
@@ -18,9 +19,12 @@ pub use answer::answer;
 pub use boot::reconcile;
 pub use execute::execute_session;
 pub use inputs::remove_input;
+pub use lease::Lease;
 pub use question::wait_for_a_person;
 pub use stop::{stop, Stops};
 pub use wake::{append_note, dispatch_starts, enqueue_mention, wake, StartRequest};
+
+pub(crate) use lease::spawn_heartbeat;
 
 pub(crate) use wake::log_event_of;
 
@@ -38,7 +42,13 @@ use crate::routes::AppState;
 use crate::ws;
 
 /// `agent_sessions` as sqlx reads it. The two documents come back as
-/// `Json<Transcript>` so the shared type stays free of the driver.
+/// `Json<Transcript>` so the shared type stays free of the driver. Of the lease
+/// columns (docs/architecture-execution.md, D5), only `execution_id` is read
+/// here — the fence every execution threads — and it is never mapped into the
+/// public `Session`: the lease columns are engine state, and the other three
+/// (`lease_owner`, `lease_expires_at`, `replay_attempts`) are written by the
+/// claims, adoptions and heartbeats and read by the reconciliation and the
+/// tests straight from the database.
 pub(crate) struct SessionRow {
     pub id: Uuid,
     pub tenant_id: Uuid,
@@ -57,6 +67,7 @@ pub(crate) struct SessionRow {
     pub last_activity_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+    pub execution_id: Option<Uuid>,
 }
 
 impl From<SessionRow> for Session {
@@ -91,7 +102,7 @@ pub async fn load(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppRes
                   kind, status AS "status: SessionStatus", error_code, error_message,
                   pending_inputs AS "pending_inputs: Json<Transcript>",
                   transcript AS "transcript: Json<Transcript>",
-                  system_prompt, last_activity_at, created_at, archived_at
+                  system_prompt, last_activity_at, created_at, archived_at, execution_id
            FROM agent_sessions WHERE id = $1 AND tenant_id = $2"#,
         session_id,
         tenant_id
@@ -121,7 +132,7 @@ pub async fn list_for_thread(
                   kind, status AS "status: SessionStatus", error_code, error_message,
                   pending_inputs AS "pending_inputs: Json<Transcript>",
                   transcript AS "transcript: Json<Transcript>",
-                  system_prompt, last_activity_at, created_at, archived_at
+                  system_prompt, last_activity_at, created_at, archived_at, execution_id
            FROM agent_sessions
            WHERE tenant_id = $1 AND thread_root_id = $2 AND archived_at IS NULL
            ORDER BY created_at"#,
@@ -156,43 +167,67 @@ pub(crate) fn broadcast(state: &AppState, session: &Session) {
     }
 }
 
-/// Claims an idle session for an execution: only a session with nothing in flight
-/// can be claimed, so three mentions on the same thread start one execution, not
-/// three. A session born with its first input skips this: it is written `running`
-/// by the transaction that commits the input, and `wake` is left to the paths that
-/// revive a session (`done`, `failed`, `cancelled`).
+/// Claims a session for an execution: one guarded `UPDATE` with two branches
+/// (docs/architecture-execution.md, D5). (a) An idle session (`done`,
+/// `cancelled`, `failed`) starts a NEW execution: a fresh `execution_id`, the
+/// lease of this process. (b) A `running` session whose lease EXPIRED is handed
+/// over: the SAME `execution_id` is kept — a relay continues the execution, it
+/// is not a new one — and this process takes over the lease. A `running`
+/// session with a fresh lease returns no row: someone owns it. A `running`
+/// session with no lease yet (the window between the transaction that woke it
+/// and the dispatcher's adoption) is not claimable either: only the dispatcher
+/// adopts it, so a note written in that window cannot start a second execution.
+///
+/// Returns the row with its `execution_id`, so the caller can thread it into
+/// the execution and the fenced `finish`. Still N=1 (roadmap step 3): one
+/// process holds every lease, so branch (b) is exercised but never contended.
 pub(crate) async fn claim(
     state: &AppState,
     tenant_id: Uuid,
     session_id: Uuid,
-) -> AppResult<Option<Session>> {
+) -> AppResult<Option<SessionRow>> {
     let row = sqlx::query_as!(
         SessionRow,
         r#"UPDATE agent_sessions
-           SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now()
-           WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')
+           SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now(),
+               execution_id = CASE
+                   WHEN status = 'running' AND execution_id IS NOT NULL THEN execution_id
+                   ELSE uuidv7()
+               END,
+               lease_owner = $3,
+               lease_expires_at = now() + $4
+           WHERE id = $1 AND tenant_id = $2
+             AND (
+                 status IN ('done', 'cancelled', 'failed')
+                 OR (status = 'running' AND lease_expires_at < now())
+             )
            RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",
                      transcript AS "transcript: Json<Transcript>",
-                     system_prompt, last_activity_at, created_at, archived_at"#,
+                     system_prompt, last_activity_at, created_at, archived_at, execution_id"#,
         session_id,
-        tenant_id
+        tenant_id,
+        state.lease.owner,
+        state.lease.ttl_interval()
     )
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?;
-    Ok(row.map(Session::from))
+    Ok(row)
 }
 
-/// Closes an execution. Guarded by `running`, so a late `done` can never
-/// overwrite a `cancelled` written by a stop. A close that happens logs a
-/// `session/finished` event; a logging failure is traced, never propagated:
+/// Closes an execution. Guarded by `running` AND fenced by `execution_id`: a
+/// late finish from a dead worker can never overwrite a newer execution, and a
+/// late `done` can never overwrite a `cancelled` written by a stop. The lease
+/// columns are left for the next claim to overwrite. A close that happens logs
+/// a `session/finished` event; a logging failure is traced, never propagated:
 /// observability must not change the outcome it observes.
 pub(crate) async fn finish(
     state: &AppState,
     tenant_id: Uuid,
     session_id: Uuid,
+    execution_id: Uuid,
     status: SessionStatus,
     error: Option<(&str, String)>,
 ) -> AppResult<Option<Session>> {
@@ -203,15 +238,16 @@ pub(crate) async fn finish(
     let row = sqlx::query_as!(
         SessionRow,
         r#"UPDATE agent_sessions
-           SET status = $3, error_code = $4, error_message = $5, last_activity_at = now()
-           WHERE id = $1 AND tenant_id = $2 AND status = 'running'
+           SET status = $4, error_code = $5, error_message = $6, last_activity_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND status = 'running' AND execution_id = $3
            RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",
                      transcript AS "transcript: Json<Transcript>",
-                     system_prompt, last_activity_at, created_at, archived_at"#,
+                     system_prompt, last_activity_at, created_at, archived_at, execution_id"#,
         session_id,
         tenant_id,
+        execution_id,
         status as SessionStatus,
         error_code,
         error_message

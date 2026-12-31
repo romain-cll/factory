@@ -62,6 +62,15 @@ impl Stops {
 /// stream. The status comes first so the execution that wakes up on the signal
 /// already finds the session stopped. A stop that cancels a session logs a
 /// `session/finished` event; a logging failure is traced, never propagated.
+///
+/// A stop deliberately bypasses the execution fence: it is the user's
+/// authoritative override, and it must cancel whatever execution holds the session
+/// — including one whose worker is dead. The fence protects the worker-authored
+/// `finish` instead: the stopped execution's own finish matches neither the
+/// `running` guard nor, once a new execution has been armed (a mention rotates
+/// `execution_id`), the `execution_id` guard. The lease columns are left as they
+/// are: the next claim or wake overwrites them, and the reconciliation only reads
+/// `running` rows.
 pub async fn stop(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppResult<Session> {
     let mut tx = state.pool.begin().await.map_err(AppError::Database)?;
     let row = sqlx::query!(

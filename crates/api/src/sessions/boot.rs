@@ -1,8 +1,12 @@
-//! Restart reconciliation. `running` does not survive a restart: no task holds the
-//! session any more, so it becomes `failed(interrupted)` with its unanswered calls
-//! closed, which keeps the transcript valid. `waiting_user` survives untouched: its
-//! pending call is in the transcript, so the question is shown again and the answer
-//! resumes the session.
+//! Restart reconciliation. At N=1 — roadmap step 3, before the worker role of
+//! step 4 exists — no `running` row survives a restart: no task holds the session
+//! any more, so EVERY one becomes `failed(interrupted)` with its unanswered calls
+//! closed, which keeps the transcript valid, regardless of lease freshness. The
+//! fresh-lease-leave rule of D6 activates only when several processes can hold
+//! leases (step 4+); until then no row may be left `running` with no executor,
+//! because nothing would re-poll it. `waiting_user` survives untouched: its
+//! pending call is in the transcript, so the question is shown again and the
+//! answer resumes the session.
 
 use chrono::Utc;
 use sqlx::types::Json;
@@ -19,7 +23,8 @@ const INTERRUPTED: &str = "the API restarted during this execution";
 /// Marks every execution the restart killed. Returns how many were reconciled.
 /// The boot sweeps every workspace (None); a test scopes the sweep to its own
 /// workspace, because it shares the database with other tests running in
-/// parallel and must not touch their sessions.
+/// parallel and must not touch their sessions. Every `running` row is swept,
+/// whatever its lease: at N=1 no other process can hold it (see the module doc).
 pub async fn reconcile(pool: &PgPool, tenant_id: Option<Uuid>) -> AppResult<usize> {
     let rows = sqlx::query!(
         r#"UPDATE agent_sessions
