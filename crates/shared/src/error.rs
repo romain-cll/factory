@@ -75,6 +75,8 @@ pub enum ErrorCode {
     ReplayExhausted,
     #[serde(rename = "channel.not_found")]
     ChannelNotFound,
+    #[serde(rename = "model.unset")]
+    ModelUnset,
     #[serde(rename = "provider.unknown")]
     ProviderUnknown,
     #[serde(rename = "provider.call_failed")]
@@ -127,6 +129,7 @@ impl ErrorCode {
             Self::TooManySteps => "session.too_many_steps",
             Self::ReplayExhausted => "session.replay_exhausted",
             Self::ChannelNotFound => "channel.not_found",
+            Self::ModelUnset => "model.unset",
             Self::ProviderUnknown => "provider.unknown",
             Self::ProviderCallFailed => "provider.call_failed",
             Self::SettingUnknownKey => "setting.unknown_key",

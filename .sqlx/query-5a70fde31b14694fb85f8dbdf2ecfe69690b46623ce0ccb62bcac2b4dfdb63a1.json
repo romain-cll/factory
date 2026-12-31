@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at\n           FROM agents\n           WHERE tenant_id = $1\n             AND archived_at IS NULL\n             AND ($2::text IS NULL OR name ILIKE '%' || $2 || '%')\n           ORDER BY created_at DESC\n           LIMIT $3",
+  "query": "UPDATE agents\n           SET name = $3, mission = $4\n           WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL\n           RETURNING id, tenant_id, name, mission, status, created_at",
   "describe": {
     "columns": [
       {
@@ -25,21 +25,11 @@
       },
       {
         "ordinal": 4,
-        "name": "model",
-        "type_info": "Text"
-      },
-      {
-        "ordinal": 5,
-        "name": "fallback_model",
-        "type_info": "Text"
-      },
-      {
-        "ordinal": 6,
         "name": "status",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 5,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
@@ -47,8 +37,9 @@
     "parameters": {
       "Left": [
         "Uuid",
+        "Uuid",
         "Text",
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
@@ -56,11 +47,9 @@
       false,
       false,
       false,
-      true,
-      true,
       false,
       false
     ]
   },
-  "hash": "7dc1c381f24d4b6fba3b378c10f27acaf8b5f1eb3ed9bbce4895d48d514ea0c6"
+  "hash": "5a70fde31b14694fb85f8dbdf2ecfe69690b46623ce0ccb62bcac2b4dfdb63a1"
 }

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO secrets (tenant_id, name, ciphertext, key_version, provider)\n           VALUES ($1, 'fake', $2, 1, 'fake')\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0940abce18e44ac85880c81058f93ccffc9ae19fb4a6564109d5ddd098f4251c"
+}

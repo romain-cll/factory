@@ -47,7 +47,7 @@ pub async fn list_agents(
 
     let agents = sqlx::query_as!(
         Agent,
-        r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
+        r#"SELECT id, tenant_id, name, mission, status, created_at
            FROM agents
            WHERE tenant_id = $1
              AND archived_at IS NULL
@@ -75,7 +75,7 @@ pub async fn get_agent(
 
     let agent = sqlx::query_as!(
         Agent,
-        r#"SELECT id, tenant_id, name, mission, model, fallback_model, status, created_at
+        r#"SELECT id, tenant_id, name, mission, status, created_at
            FROM agents WHERE id = $1 AND tenant_id = $2 AND archived_at IS NULL"#,
         id,
         tenant_id
@@ -106,14 +106,12 @@ pub async fn create_agent(
 
     let agent = sqlx::query_as!(
         Agent,
-        r#"INSERT INTO agents (tenant_id, name, mission, model, fallback_model, status)
-           VALUES ($1, $2, $3, $4, $5, 'active')
-           RETURNING id, tenant_id, name, mission, model, fallback_model, status, created_at"#,
+        r#"INSERT INTO agents (tenant_id, name, mission, status)
+           VALUES ($1, $2, $3, 'active')
+           RETURNING id, tenant_id, name, mission, status, created_at"#,
         tenant_id,
         payload.name,
-        payload.mission,
-        payload.model,
-        payload.fallback_model
+        payload.mission
     )
     .fetch_one(&state.pool)
     .await
@@ -131,24 +129,17 @@ pub async fn update_agent(
     payload.validate().map_err(|e| AppError::validation(&e))?;
 
     let tenant_id = resolve_tenant(&state.pool, auth.0).await?;
-    let model = payload.model.as_deref().filter(|value| !value.is_empty());
-    let fallback_model = payload
-        .fallback_model
-        .as_deref()
-        .filter(|value| !value.is_empty());
 
     let agent = sqlx::query_as!(
         Agent,
         r#"UPDATE agents
-           SET name = $3, mission = $4, model = $5, fallback_model = $6
+           SET name = $3, mission = $4
            WHERE tenant_id = $1 AND id = $2 AND archived_at IS NULL
-           RETURNING id, tenant_id, name, mission, model, fallback_model, status, created_at"#,
+           RETURNING id, tenant_id, name, mission, status, created_at"#,
         tenant_id,
         agent_id,
         payload.name.trim(),
-        payload.mission,
-        model,
-        fallback_model
+        payload.mission
     )
     .fetch_optional(&state.pool)
     .await

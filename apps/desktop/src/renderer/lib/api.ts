@@ -261,6 +261,26 @@ export class ApiClient {
     return this.unwrap(this.client.GET('/api/v1/providers'))
   }
 
+  listSettings(params?: { agent_id?: string }) {
+    return this.unwrap(
+      this.client.GET('/api/v1/settings', { params: { query: { agent_id: params?.agent_id } } }),
+    )
+  }
+
+  putSetting(key: string, body: components['schemas']['PutSetting']) {
+    return this.unwrap(
+      this.client.PUT('/api/v1/settings/{key}', { params: { path: { key } }, body }),
+    )
+  }
+
+  deleteSetting(key: string, params?: { agent_id?: string }) {
+    return this.unwrapEmpty(
+      this.client.DELETE('/api/v1/settings/{key}', {
+        params: { path: { key }, query: { agent_id: params?.agent_id } },
+      }),
+    )
+  }
+
   callModel(body: components['schemas']['ModelCallRequest']) {
     return this.unwrap(this.client.POST('/api/v1/model/call', { body }))
   }

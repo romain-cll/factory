@@ -18,9 +18,11 @@ use sqlx::PgPool;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
+use futures_util::stream::{self, Stream};
+
 use shared::crypto::{self, MasterKey};
-use shared::error::{AppResult, ErrorCode};
-use shared::model::{ChatMessage, ChatRequest, ChatResponse, ChatToolCall};
+use shared::error::{AppError, AppResult, ErrorCode};
+use shared::model::{ChatEvent, ChatMessage, ChatRequest, ChatResponse, ChatToolCall};
 use shared::tool::{ToolLocation, ToolResult};
 use shared::transcript::{Entry, ToolCall, Transcript};
 use shared::types::{Session, SessionStatus, WsEvent};
@@ -35,12 +37,17 @@ const WAIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(20);
 
 /// A provider that answers instantly, or waits on a gate so the test can send
-/// more inputs while a turn is in flight.
+/// more inputs while a turn is in flight. `fail_fast` counts the leading calls
+/// that fail before any token (the fallback model may retry those), and
+/// `fail_mid_stream` counts the calls whose stream drops after one delta (it
+/// may not).
 struct FakeProvider {
     calls: Arc<AtomicUsize>,
     requests: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
     gate: Option<Arc<Notify>>,
     script: Arc<Mutex<VecDeque<Vec<ChatToolCall>>>>,
+    fail_fast: Arc<AtomicUsize>,
+    fail_mid_stream: Arc<AtomicUsize>,
 }
 
 impl ModelProvider for FakeProvider {
@@ -57,7 +64,7 @@ impl ModelProvider for FakeProvider {
     }
 
     fn models(&self) -> &'static [&'static str] {
-        &["fake-1"]
+        &["fake-1", "fake-2"]
     }
 
     fn chat<'a>(
@@ -68,6 +75,14 @@ impl ModelProvider for FakeProvider {
     ) -> Pin<Box<dyn Future<Output = AppResult<ChatResponse>> + Send + 'a>> {
         Box::pin(async move {
             let index = self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail_fast.load(Ordering::SeqCst) > 0 {
+                self.fail_fast.fetch_sub(1, Ordering::SeqCst);
+                return Err(AppError::coded(
+                    ErrorCode::ProviderCallFailed,
+                    502,
+                    "fake provider down",
+                ));
+            }
             if let Ok(mut requests) = self.requests.lock() {
                 requests.push(req.messages.clone());
             }
@@ -94,6 +109,30 @@ impl ModelProvider for FakeProvider {
             })
         })
     }
+
+    fn chat_stream(
+        self: Arc<Self>,
+        http: HttpClient,
+        api_key: String,
+        req: ChatRequest,
+    ) -> Pin<Box<dyn Stream<Item = AppResult<ChatEvent>> + Send + 'static>> {
+        if self.fail_mid_stream.load(Ordering::SeqCst) > 0 {
+            self.fail_mid_stream.fetch_sub(1, Ordering::SeqCst);
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            return Box::pin(stream::iter(vec![
+                Ok(ChatEvent::Delta {
+                    content: "partial".to_string(),
+                }),
+                Err(AppError::coded(
+                    ErrorCode::ProviderCallFailed,
+                    502,
+                    "fake provider dropped the stream",
+                )),
+            ]));
+        }
+        let turn = async move { self.chat(&http, &api_key, req).await };
+        crate::models::one_chunk_stream(Box::pin(turn))
+    }
 }
 
 /// The rows one test owns, so a failure names them.
@@ -115,6 +154,8 @@ struct Fixture {
     root_id: Uuid,
     calls: Arc<AtomicUsize>,
     requests: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
+    fail_fast: Arc<AtomicUsize>,
+    fail_mid_stream: Arc<AtomicUsize>,
     worker: Option<tokio::task::JoinHandle<()>>,
     listeners: Vec<tokio::task::JoinHandle<()>>,
 }
@@ -191,11 +232,31 @@ async fn seed(pool: &PgPool, ids: &Ids, ciphertext: &[u8]) {
     .execute(pool)
     .await
     .expect("a fixture row");
-    sqlx::query!(
+    let secret_id = sqlx::query_scalar!(
         r#"INSERT INTO secrets (tenant_id, name, ciphertext, key_version, provider)
-           VALUES ($1, 'fake', $2, 1, 'fake')"#,
+           VALUES ($1, 'fake', $2, 1, 'fake')
+           RETURNING id"#,
         tenant_id,
         ciphertext
+    )
+    .fetch_one(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO settings (tenant_id, key, value, agent_id)
+           VALUES ($1, 'agent.key', to_jsonb($2::text), $3)"#,
+        tenant_id,
+        secret_id.to_string(),
+        agent_id
+    )
+    .execute(pool)
+    .await
+    .expect("a fixture row");
+    sqlx::query!(
+        r#"INSERT INTO settings (tenant_id, key, value, agent_id)
+           VALUES ($1, 'agent.model', to_jsonb('fake-1'::text), $2)"#,
+        tenant_id,
+        agent_id
     )
     .execute(pool)
     .await
@@ -278,11 +339,15 @@ async fn build_fixture(
 
     let calls = Arc::new(AtomicUsize::new(0));
     let requests = Arc::new(Mutex::new(Vec::new()));
+    let fail_fast = Arc::new(AtomicUsize::new(0));
+    let fail_mid_stream = Arc::new(AtomicUsize::new(0));
     let gateway = Gateway::with_providers(vec![Arc::new(FakeProvider {
         calls: calls.clone(),
         requests: requests.clone(),
         gate,
         script: Arc::new(Mutex::new(script.into())),
+        fail_fast: fail_fast.clone(),
+        fail_mid_stream: fail_mid_stream.clone(),
     })]);
     let queue = format!("wake_t_{}", &Uuid::new_v4().simple().to_string()[..12]);
     crate::queue::ensure_pgmq(&pool, &queue)
@@ -316,6 +381,8 @@ async fn build_fixture(
         root_id: ids.root,
         calls,
         requests,
+        fail_fast,
+        fail_mid_stream,
         worker,
         listeners: Vec::new(),
     })
@@ -853,6 +920,100 @@ async fn a_failed_execution_logs_a_finished_event_with_its_error_code() {
     assert_eq!(
         finished.1["error_code"],
         serde_json::json!("session.too_many_steps")
+    );
+}
+
+#[tokio::test]
+async fn an_execution_without_a_model_fails_with_model_unset() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    sqlx::query!(
+        r#"DELETE FROM settings WHERE tenant_id = $1 AND key LIKE 'agent.%'"#,
+        fixture.tenant_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("clear the model family");
+    let session_id = fixture.mention("hello <@agent>").await;
+    let session = fixture.wait_for(session_id, &[SessionStatus::Failed]).await;
+    assert_eq!(session.error_code.as_deref(), Some("model.unset"));
+    assert_eq!(fixture.calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_provider_failure_before_any_token_retries_with_the_fallback_model() {
+    let Some(fixture) = fixture(None, vec![vec![publish_call("call_1", "the api is down")]]).await
+    else {
+        return;
+    };
+    sqlx::query!(
+        r#"INSERT INTO settings (tenant_id, key, value, agent_id)
+           VALUES ($1, 'agent.model.fallback', to_jsonb('fake-2'::text), $2)"#,
+        fixture.tenant_id,
+        fixture.agent_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a fallback row");
+    fixture.fail_fast.store(1, Ordering::SeqCst);
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        3,
+        "the failed primary attempt, the fallback turn that publishes, the closing turn"
+    );
+    let logged = sqlx::query!(
+        r#"SELECT data FROM events
+           WHERE tenant_id = $1 AND session_id = $2 AND category = 'model' AND type = 'call'
+           ORDER BY created_at, id"#,
+        fixture.tenant_id,
+        session_id
+    )
+    .fetch_all(&fixture.pool)
+    .await
+    .expect("the model/call events");
+    let models = logged
+        .iter()
+        .map(|row| row.data["model"].as_str().unwrap_or_default().to_string())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        models,
+        vec!["fake-2".to_string(), "fake-1".to_string()],
+        "the fallback model carried the publishing turn, the primary recovered on the next one"
+    );
+}
+
+#[tokio::test]
+async fn a_mid_stream_failure_does_not_retry_the_fallback_model() {
+    let Some(fixture) = fixture(None, vec![vec![publish_call("call_1", "the api is down")]]).await
+    else {
+        return;
+    };
+    sqlx::query!(
+        r#"INSERT INTO settings (tenant_id, key, value, agent_id)
+           VALUES ($1, 'agent.model.fallback', to_jsonb('fake-2'::text), $2)"#,
+        fixture.tenant_id,
+        fixture.agent_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a fallback row");
+    fixture.fail_mid_stream.store(1, Ordering::SeqCst);
+    let session_id = fixture.mention("which service is down? <@agent>").await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Failed);
+    assert_eq!(session.error_code.as_deref(), Some("provider.call_failed"));
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        1,
+        "a stream that dropped after a delta is never retried"
     );
 }
 

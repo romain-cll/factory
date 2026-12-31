@@ -16,8 +16,6 @@ fn create_agent_valid() {
     let a = CreateAgent {
         name: "App development".into(),
         mission: String::new(),
-        model: None,
-        fallback_model: None,
     };
     assert!(a.validate().is_ok());
 }
@@ -27,8 +25,6 @@ fn create_agent_rejects_empty_name() {
     let a = CreateAgent {
         name: String::new(),
         mission: String::new(),
-        model: None,
-        fallback_model: None,
     };
     assert!(a.validate().is_err());
 }
@@ -38,8 +34,6 @@ fn create_agent_rejects_too_long_name() {
     let a = CreateAgent {
         name: "x".repeat(201),
         mission: String::new(),
-        model: None,
-        fallback_model: None,
     };
     assert!(a.validate().is_err());
 }

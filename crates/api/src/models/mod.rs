@@ -76,39 +76,48 @@ pub trait ModelProvider: Send + Sync + 'static {
         api_key: String,
         req: ChatRequest,
     ) -> Pin<Box<dyn Stream<Item = AppResult<ChatEvent>> + Send + 'static>> {
-        Box::pin(
-            stream::once(async move { self.chat(&http, &api_key, req).await }).flat_map(
-                |result: AppResult<ChatResponse>| {
-                    let events: Vec<AppResult<ChatEvent>> = match result {
-                        Ok(resp) => {
-                            let mut events = vec![Ok(ChatEvent::Delta {
-                                content: resp.content.clone(),
-                            })];
-                            for (index, call) in resp.calls.iter().enumerate() {
-                                events.push(Ok(ChatEvent::ToolCallDelta {
-                                    index: u32::try_from(index).unwrap_or(u32::MAX),
-                                    id: Some(call.id.clone()),
-                                    name: Some(call.name.clone()),
-                                    arguments_delta: call.arguments.clone(),
-                                }));
-                            }
-                            events.push(Ok(ChatEvent::Done {
-                                model: resp.model,
-                                usage: shared::model::ChatUsage {
-                                    prompt_tokens: resp.prompt_tokens,
-                                    completion_tokens: resp.completion_tokens,
-                                    total_tokens: resp.total_tokens,
-                                },
-                            }));
-                            events
-                        }
-                        Err(e) => vec![Err(e)],
-                    };
-                    stream::iter(events)
-                },
-            ),
-        )
+        let turn = async move { self.chat(&http, &api_key, req).await };
+        one_chunk_stream(Box::pin(turn))
     }
+}
+
+/// The one-chunk fallback stream of [`ModelProvider::chat_stream`], factored
+/// out so a provider that overrides `chat_stream` (a test double) can delegate
+/// to the default behavior instead of duplicating it. Takes the pending turn
+/// rather than the provider, so no `Self: Sized` bound is needed.
+pub(crate) fn one_chunk_stream(
+    turn: Pin<Box<dyn Future<Output = AppResult<ChatResponse>> + Send + 'static>>,
+) -> Pin<Box<dyn Stream<Item = AppResult<ChatEvent>> + Send + 'static>> {
+    Box::pin(
+        stream::once(turn).flat_map(|result: AppResult<ChatResponse>| {
+            let events: Vec<AppResult<ChatEvent>> = match result {
+                Ok(resp) => {
+                    let mut events = vec![Ok(ChatEvent::Delta {
+                        content: resp.content.clone(),
+                    })];
+                    for (index, call) in resp.calls.iter().enumerate() {
+                        events.push(Ok(ChatEvent::ToolCallDelta {
+                            index: u32::try_from(index).unwrap_or(u32::MAX),
+                            id: Some(call.id.clone()),
+                            name: Some(call.name.clone()),
+                            arguments_delta: call.arguments.clone(),
+                        }));
+                    }
+                    events.push(Ok(ChatEvent::Done {
+                        model: resp.model,
+                        usage: shared::model::ChatUsage {
+                            prompt_tokens: resp.prompt_tokens,
+                            completion_tokens: resp.completion_tokens,
+                            total_tokens: resp.total_tokens,
+                        },
+                    }));
+                    events
+                }
+                Err(e) => vec![Err(e)],
+            };
+            stream::iter(events)
+        }),
+    )
 }
 
 /// What one turn sends: the text the projection built, the tools the registry

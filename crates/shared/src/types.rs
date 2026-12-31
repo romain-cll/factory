@@ -52,10 +52,6 @@ pub struct Agent {
     pub tenant_id: TenantId,
     pub name: String,
     pub mission: String,
-    /// Default model of the agent (cascade: workspace → channel → agent → workflow → step).
-    pub model: Option<String>,
-    /// Fallback model in case of outage.
-    pub fallback_model: Option<String>,
     pub status: String,
     pub created_at: DateTime<Utc>,
 }
@@ -66,20 +62,18 @@ pub struct CreateAgent {
     pub name: String,
     #[validate(length(max = 5000))]
     pub mission: String,
-    pub model: Option<String>,
-    pub fallback_model: Option<String>,
 }
 
 /// Mutable state of an agent: a `PATCH` replaces all of it, so a client always
-/// sends the whole form. An empty or missing model means "the provider default".
+/// sends the whole form. The model configuration lives in the settings cascade
+/// (`agent.model` / `agent.key` / `agent.model.fallback` at the agent level),
+/// never on this payload (docs/design-model-plugging.md).
 #[derive(Debug, Clone, Serialize, Deserialize, Validate, ToSchema)]
 pub struct UpdateAgent {
     #[validate(length(min = 1, max = 200))]
     pub name: String,
     #[validate(length(max = 5000))]
     pub mission: String,
-    pub model: Option<String>,
-    pub fallback_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -468,8 +462,6 @@ mod tests {
         UpdateAgent {
             name: name.to_string(),
             mission: String::new(),
-            model: None,
-            fallback_model: None,
         }
     }
 
@@ -482,10 +474,7 @@ mod tests {
     #[test]
     fn update_agent_reads_a_null_model_as_no_model() {
         let parsed: UpdateAgent =
-            serde_json::from_str(r#"{"name":"bot","mission":"watch","model":null}"#)
-                .expect("payload");
-        assert!(parsed.model.is_none());
-        assert!(parsed.fallback_model.is_none());
+            serde_json::from_str(r#"{"name":"bot","mission":"watch"}"#).expect("payload");
         assert_eq!(parsed.mission, "watch");
     }
 
