@@ -13,11 +13,10 @@ use uuid::Uuid;
 
 use shared::error::{AppError, AppResult, ErrorCode};
 use shared::transcript::{Entry, Transcript};
-use shared::types::{Message, Session, SessionStatus, WsEvent};
+use shared::types::{Message, Session, SessionStatus};
 
 use super::{document, load, wake};
 use crate::routes::AppState;
-use crate::ws;
 
 /// Resolves the pending call of a session in `waiting_user`, arms it for its
 /// next execution and enqueues the wake job, all in one transaction.
@@ -104,14 +103,7 @@ pub async fn answer(
     tx.commit().await.map_err(AppError::Database)?;
 
     if let Some(message) = written {
-        ws::push_event(
-            &state.ws_hub,
-            message.channel_id,
-            &WsEvent::MessageUpdated {
-                channel_id: message.channel_id,
-                message,
-            },
-        );
+        crate::notify::emit_message_updated(state, &message).await;
     }
     load(state, tenant_id, session_id).await
 }

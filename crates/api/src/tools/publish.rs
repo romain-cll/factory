@@ -120,7 +120,7 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> Outcome {
     };
     match write(context, channel_id, thread_root_id, &message).await {
         Ok(posted) => {
-            messages::announce(context.state, &posted);
+            messages::announce(context.state, &posted).await;
             Outcome::Published(ToolResult::ok("published"))
         }
         Err(Refused::AlreadyPublished) => Outcome::Result(ToolResult::error(

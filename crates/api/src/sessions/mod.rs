@@ -21,7 +21,7 @@ pub use execute::execute_session;
 pub use inputs::remove_input;
 pub use lease::Lease;
 pub use question::wait_for_a_person;
-pub use stop::{stop, Stops};
+pub use stop::{stop, Aborts};
 pub use wake::{append_note, enqueue_mention};
 
 pub(crate) use lease::spawn_heartbeat;
@@ -39,7 +39,6 @@ use shared::transcript::Transcript;
 use shared::types::{Session, SessionStatus};
 
 use crate::routes::AppState;
-use crate::ws;
 
 /// `agent_sessions` as sqlx reads it. The two documents come back as
 /// `Json<Transcript>` so the shared type stays free of the driver. Of the lease
@@ -152,19 +151,13 @@ pub(crate) fn document(value: &Transcript) -> AppResult<serde_json::Value> {
         .map_err(|e| AppError::Internal(format!("a transcript is not serializable: {e}")))
 }
 
-/// Pushes the new state of a session to its channel room. A session without a
+/// Pushes the new state of a session to its channel room, through the
+/// database: a hint sent on the ws channel, fetched back and pushed by
+/// the api role's LISTEN loop ([`crate::notify`], D8) — so a worker-originated
+/// update reaches the api's rooms in a split deployment. A session without a
 /// channel yet (an automatic wake) has nobody to tell.
-pub(crate) fn broadcast(state: &AppState, session: &Session) {
-    if let Some(channel_id) = session.channel_id {
-        ws::push_event(
-            &state.ws_hub,
-            channel_id,
-            &shared::types::WsEvent::SessionUpdated {
-                channel_id,
-                session: session.clone(),
-            },
-        );
-    }
+pub(crate) async fn broadcast(state: &AppState, session: &Session) {
+    crate::notify::emit_session_updated(state, session).await;
 }
 
 /// Claims a session for an execution: one guarded `UPDATE` with two branches

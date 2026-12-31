@@ -49,6 +49,13 @@ impl WsHub {
     pub fn broadcast(&self, channel_id: Uuid, payload: &str) {
         let _ = self.room(channel_id).send(payload.to_string());
     }
+
+    /// Subscribes to a channel room. Test-only: the fan-out tests listen on
+    /// a room the way a WS client would.
+    #[cfg(test)]
+    pub(crate) fn subscribe(&self, channel_id: Uuid) -> broadcast::Receiver<String> {
+        self.room(channel_id).subscribe()
+    }
 }
 
 #[derive(Debug, Deserialize)]

@@ -5,7 +5,9 @@
 //! serves HTTP/WS and enqueues wakes, the **worker** role dequeues them and runs
 //! the executions. `FACTORY_ROLE=api|worker|all` selects the roles of the
 //! process; the default `all` runs both, which is the solo one-command
-//! deployment, unchanged end-to-end.
+//! deployment, unchanged end-to-end. Each role also runs its LISTEN loop
+//! ([`notify`], D8): the api role fans worker-originated WS events out to its
+//! rooms, the worker role receives stops.
 
 mod auth;
 mod config;
@@ -16,6 +18,7 @@ mod messages;
 mod middleware;
 mod models;
 mod modules;
+mod notify;
 mod queue;
 mod routes;
 mod sessions;
@@ -119,15 +122,23 @@ async fn main() -> anyhow::Result<()> {
         master_key,
         gateway: models::Gateway::new(),
         ws_hub: ws::WsHub::default(),
-        stops: sessions::Stops::default(),
+        aborts: sessions::Aborts::default(),
         lease,
         queue: queue::QUEUE.to_string(),
     };
 
     match role {
-        Role::Api => serve(&cfg, state).await?,
-        Role::Worker => worker::run(state, worker::WorkerConfig::from_env()).await?,
+        Role::Api => {
+            tokio::spawn(notify::listen_ws(state.clone()));
+            serve(&cfg, state).await?;
+        }
+        Role::Worker => {
+            tokio::spawn(notify::listen_stops(state.clone()));
+            worker::run(state, worker::WorkerConfig::from_env()).await?;
+        }
         Role::All => {
+            tokio::spawn(notify::listen_stops(state.clone()));
+            tokio::spawn(notify::listen_ws(state.clone()));
             let worker_state = state.clone();
             tokio::spawn(async move {
                 if let Err(error) =

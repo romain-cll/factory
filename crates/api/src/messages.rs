@@ -14,12 +14,11 @@ use uuid::Uuid;
 use shared::cascade::{resolve_usize, Chain};
 use shared::error::{AppError, AppResult, ErrorCode};
 use shared::settings::SettingKey;
-use shared::types::{Message, WsEvent};
+use shared::types::Message;
 
 use crate::membership;
 use crate::routes::AppState;
 use crate::sessions;
-use crate::ws;
 
 /// The defensive fallback of `limits.max_agent_mentions` when no row resolves:
 /// only reachable in a hand-edited database, since every workspace holds a
@@ -162,19 +161,38 @@ async fn mention_cap(
     ))
 }
 
-/// After the commit: push the message to the channel room. The wakes themselves
-/// were enqueued to the durable queue inside the posting transaction (D1); the
-/// worker role dequeues them and starts the executions, so nothing here starts
-/// a session anymore.
-pub fn announce(state: &AppState, posted: &Posted) {
-    ws::push_event(
-        &state.ws_hub,
-        posted.message.channel_id,
-        &WsEvent::MessageCreated {
-            channel_id: posted.message.channel_id,
-            message: posted.message.clone(),
-        },
-    );
+/// After the commit: push the message to the channel room, through the
+/// database — a hint sent on the ws channel, fetched back and pushed by
+/// the api role's LISTEN loop ([`crate::notify`], D8), so a message published
+/// by a worker reaches the api's rooms in a split deployment. The wakes
+/// themselves were enqueued to the durable queue inside the posting
+/// transaction (D1); the worker role dequeues them and starts the executions,
+/// so nothing here starts a session anymore.
+pub async fn announce(state: &AppState, posted: &Posted) {
+    crate::notify::emit_message_created(state, &posted.message).await;
+}
+
+/// One message of the workspace, as the fan-out listener fetches it behind a
+/// hint ([`crate::notify`]).
+pub async fn load(pool: &sqlx::PgPool, tenant_id: Uuid, message_id: Uuid) -> AppResult<Message> {
+    sqlx::query_as!(
+        Message,
+        r#"SELECT id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                  actor_agent_id, kind, body, payload, external_origin, created_at
+           FROM messages WHERE id = $1 AND tenant_id = $2"#,
+        message_id,
+        tenant_id
+    )
+    .fetch_optional(pool)
+    .await
+    .map_err(AppError::Database)?
+    .ok_or_else(|| {
+        AppError::coded(
+            ErrorCode::NotFound,
+            404,
+            format!("message {message_id} not found"),
+        )
+    })
 }
 
 /// An agent is woken by a mention only when it exists, is not archived, and is

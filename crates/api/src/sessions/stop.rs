@@ -1,7 +1,11 @@
-//! Stopping an execution, immediately: the row says `cancelled` and an in-memory
-//! signal aborts the open provider stream, because closing the stream is how a
-//! provider learns that generation stops. A database row wakes nobody, so the
-//! registry is the only way to reach a task awaiting a stream.
+//! Stopping an execution, immediately: the row says `cancelled` and a Postgres
+//! NOTIFY carries the `session_id` to the worker holding the execution, whose
+//! LISTEN loop aborts the open provider stream — closing the stream is how a
+//! provider learns that generation stops. The write and the notify commit
+//! together, so a committed stop always wakes its worker, on any host
+//! (docs/architecture-execution.md, D8). A worker that misses the notify still
+//! stops at its next tool boundary: the `cancelled` status is guarded and
+//! authoritative, so a missed notify costs latency, not correctness.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -20,11 +24,17 @@ use shared::types::{Session, SessionStatus};
 use super::{broadcast, load};
 use crate::routes::AppState;
 
-/// Sessions whose execution is in flight, and the signal that aborts it.
+/// The executions this process is running, and the signal that aborts each.
+/// Fed exclusively by the worker's LISTEN loop ([`crate::notify`]): the HTTP
+/// stop never touches process memory — it writes the row and sends a NOTIFY,
+/// and the loop delivers the signal here, so solo and split deployments
+/// behave identically. An execution registers when it starts and clears when
+/// it ends; a notify for a session this process does not run is ignored
+/// (another worker holds it, or nobody does).
 #[derive(Clone, Default)]
-pub struct Stops(Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>);
+pub struct Aborts(Arc<Mutex<HashMap<Uuid, oneshot::Sender<()>>>>);
 
-impl Stops {
+impl Aborts {
     /// Registers the signal of an execution that is about to start.
     pub fn register(&self, session_id: Uuid) -> oneshot::Receiver<()> {
         let (sender, receiver) = oneshot::channel();
@@ -36,7 +46,8 @@ impl Stops {
         receiver
     }
 
-    /// Aborts the execution of a session, if one is listening.
+    /// Aborts the execution of a session, if this process is running one.
+    /// Called by the worker's LISTEN loop on a stop notification.
     pub fn signal(&self, session_id: Uuid) -> bool {
         let mut stops = self
             .0
@@ -58,10 +69,11 @@ impl Stops {
     }
 }
 
-/// Writes `cancelled` and closes what the session was waiting for, then aborts the
-/// stream. The status comes first so the execution that wakes up on the signal
-/// already finds the session stopped. A stop that cancels a session logs a
-/// `session/finished` event; a logging failure is traced, never propagated.
+/// Writes `cancelled` and sends the worker holding the execution a NOTIFY,
+/// then closes what the session was waiting for. The status comes first so
+/// the execution that wakes up on the notification already finds the session
+/// stopped. A stop that cancels a session logs a `session/finished` event; a
+/// logging failure is traced, never propagated.
 ///
 /// A stop deliberately bypasses the execution fence: it is the user's
 /// authoritative override, and it must cancel whatever execution holds the session
@@ -113,10 +125,10 @@ pub async fn stop(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppRes
         .execute(&mut *tx)
         .await
         .map_err(AppError::Database)?;
+        crate::notify::send_stop(&mut tx, session_id).await?;
     }
     tx.commit().await.map_err(AppError::Database)?;
 
-    state.stops.signal(session_id);
     let session = load(state, tenant_id, session_id).await?;
     if in_flight {
         if let Err(error) = super::wake::log_finished(state, &session).await {
@@ -127,7 +139,7 @@ pub async fn stop(state: &AppState, tenant_id: Uuid, session_id: Uuid) -> AppRes
             );
         }
     }
-    broadcast(state, &session);
+    broadcast(state, &session).await;
     Ok(session)
 }
 
@@ -137,20 +149,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_signal_reaches_the_execution_that_registered_first() {
-        let stops = Stops::default();
+        let aborts = Aborts::default();
         let session_id = Uuid::new_v4();
-        let mut receiver = stops.register(session_id);
-        assert!(stops.signal(session_id), "the execution is listening");
+        let mut receiver = aborts.register(session_id);
+        assert!(aborts.signal(session_id), "the execution is listening");
         assert!(receiver.try_recv().is_ok(), "the signal arrived");
-        assert!(!stops.signal(session_id), "one signal per registration");
+        assert!(!aborts.signal(session_id), "one signal per registration");
     }
 
     #[tokio::test]
     async fn a_cleared_execution_is_no_longer_listening() {
-        let stops = Stops::default();
+        let aborts = Aborts::default();
         let session_id = Uuid::new_v4();
-        let _receiver = stops.register(session_id);
-        stops.clear(session_id);
-        assert!(!stops.signal(session_id));
+        let _receiver = aborts.register(session_id);
+        aborts.clear(session_id);
+        assert!(!aborts.signal(session_id));
     }
 }
