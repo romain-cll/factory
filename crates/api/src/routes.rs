@@ -238,7 +238,9 @@ pub struct AppState {
     pub master_key: MasterKey,
     pub gateway: Gateway,
     pub ws_hub: WsHub,
-    pub stops: crate::sessions::Stops,
+    /// The executions this process runs and the signal that aborts each,
+    /// fed only by the worker's LISTEN loop ([`crate::notify`], D8).
+    pub aborts: crate::sessions::Aborts,
     /// The execution lease of this process: the worker instance id generated at
     /// boot and the tunable TTL / heartbeat (decision D5).
     pub lease: crate::sessions::Lease,

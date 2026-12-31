@@ -19,7 +19,7 @@ use shared::projection::{project, SessionPrompt};
 use shared::settings::SettingKey;
 use shared::tool::ToolResult;
 use shared::transcript::{Entry, ToolCall};
-use shared::types::{Agent, Session, SessionStatus, WsEvent};
+use shared::types::{Agent, Session, SessionStatus};
 
 use super::drain::{commit_and_drain, commit_entries, commit_stopped};
 use super::wake::log_event;
@@ -27,7 +27,6 @@ use super::{finish, load};
 use crate::models::{elapsed_ms, ResolvedStream, Turn};
 use crate::routes::AppState;
 use crate::tools::{self, Outcome, ToolContext};
-use crate::ws;
 
 /// How long streamed text is buffered before a room push, so a fast provider does
 /// not cost one WebSocket frame per token.
@@ -80,7 +79,7 @@ pub async fn execute_session(
         }
     }
     heartbeat.abort();
-    state.stops.clear(session_id);
+    state.aborts.clear(session_id);
 }
 
 async fn run(
@@ -102,7 +101,7 @@ async fn run(
         execution_id,
         tool_output_chars,
     };
-    let mut cancel = state.stops.register(session_id);
+    let mut cancel = state.aborts.register(session_id);
     let mut reminded = false;
     let offered = tools::offered();
 
@@ -234,7 +233,7 @@ async fn end_of_turn(
     )
     .await?
     {
-        super::broadcast(state, &session);
+        super::broadcast(state, &session).await;
     }
     Ok(TurnEnd::Close)
 }
@@ -281,7 +280,7 @@ async fn stream_turn(
             item = stream.next() => match item {
                 None => break,
                 Some(Err(e)) => {
-                    sink.flush();
+                    sink.flush().await;
                     return Err(e);
                 }
                 Some(Ok(event)) => {
@@ -295,13 +294,13 @@ async fn stream_turn(
                 }
             },
             _ = &mut *cancel => {
-                sink.flush();
+                sink.flush().await;
                 return Ok(TurnOutcome::Stopped(builder.finish(&model, 0).content));
             }
-            _ = flush.tick() => sink.flush(),
+            _ = flush.tick() => sink.flush().await,
         }
     }
-    sink.flush();
+    sink.flush().await;
     Ok(TurnOutcome::Done(Answer {
         response: builder.finish(&model, elapsed_ms(started)),
         provider: call.provider,
@@ -460,8 +459,9 @@ async fn run_calls(
     Ok(outcomes)
 }
 
-/// Buffers the text of a streaming answer and pushes it to the channel room in
-/// batches.
+/// Buffers the text of a streaming answer and emits it to the channel room in
+/// batches, through the database ([`crate::notify`], D8): a worker-originated
+/// delta reaches the api's rooms in a split deployment.
 struct DeltaSink<'a> {
     state: &'a AppState,
     channel_id: Option<Uuid>,
@@ -475,7 +475,7 @@ impl DeltaSink<'_> {
         self.buffer.push_str(content);
     }
 
-    fn flush(&mut self) {
+    async fn flush(&mut self) {
         if self.buffer.is_empty() {
             return;
         }
@@ -483,16 +483,14 @@ impl DeltaSink<'_> {
         let Some(channel_id) = self.channel_id else {
             return;
         };
-        ws::push_event(
-            &self.state.ws_hub,
+        crate::notify::emit_session_delta(
+            self.state,
             channel_id,
-            &WsEvent::SessionDelta {
-                channel_id,
-                session_id: self.session_id,
-                agent_id: self.agent_id,
-                delta,
-            },
-        );
+            self.session_id,
+            self.agent_id,
+            &delta,
+        )
+        .await;
     }
 }
 

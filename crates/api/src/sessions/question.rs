@@ -98,9 +98,9 @@ pub async fn wait_for_a_person(
     tx.commit().await.map_err(AppError::Database)?;
 
     if let Some(posted) = written {
-        messages::announce(state, &posted);
+        messages::announce(state, &posted).await;
     }
     let session = load(state, tenant_id, session_id).await?;
-    broadcast(state, &session);
+    broadcast(state, &session).await;
     Ok(())
 }

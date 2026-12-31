@@ -116,12 +116,16 @@ struct Fixture {
     calls: Arc<AtomicUsize>,
     requests: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
     worker: Option<tokio::task::JoinHandle<()>>,
+    listeners: Vec<tokio::task::JoinHandle<()>>,
 }
 
 impl Drop for Fixture {
     fn drop(&mut self) {
         if let Some(worker) = self.worker.take() {
             worker.abort();
+        }
+        for listener in self.listeners.drain(..) {
+            listener.abort();
         }
     }
 }
@@ -291,7 +295,7 @@ async fn build_fixture(
         master_key,
         gateway,
         ws_hub: WsHub::default(),
-        stops: super::Stops::default(),
+        aborts: super::Aborts::default(),
         lease,
         queue,
     };
@@ -312,6 +316,7 @@ async fn build_fixture(
         calls,
         requests,
         worker,
+        listeners: Vec::new(),
     })
 }
 
@@ -519,11 +524,98 @@ impl Fixture {
     async fn mention_announced(&self, body: &str) -> Uuid {
         let (message, opened) = self.arm(Some(self.root_id), body).await;
         let session_id = self.session_id(opened, self.root_id).await;
-        crate::messages::announce(&self.state, &crate::messages::Posted { message });
+        crate::messages::announce(&self.state, &crate::messages::Posted { message }).await;
         if opened.is_some() {
             self.adopt_and_run(session_id).await;
         }
         session_id
+    }
+
+    /// A second `AppState` over the same database and queue: the other process
+    /// of a split deployment — its own rooms, its own abort registry, its own
+    /// lease owner — the way `FACTORY_ROLE` splits one deployment across
+    /// processes (D2, D8).
+    fn second_state(&self) -> AppState {
+        AppState {
+            pool: self.pool.clone(),
+            email_sender: Arc::new(LogSender),
+            access_secret: "test-secret".to_string(),
+            hash_pepper: "test-pepper".to_string(),
+            master_key: self.state.master_key.clone(),
+            gateway: self.state.gateway.clone(),
+            ws_hub: WsHub::default(),
+            aborts: super::Aborts::default(),
+            lease: test_lease(),
+            queue: self.state.queue.clone(),
+        }
+    }
+
+    /// Spins the worker role's stop listener on this fixture's state, like
+    /// `main` does for a process running the worker role, and waits until it
+    /// LISTENs: delivery is at most once, so a test must never NOTIFY into a
+    /// listener that is not ready yet.
+    async fn listen_stops(&mut self) {
+        let (ready, wait) = tokio::sync::oneshot::channel();
+        let state = self.state.clone();
+        self.listeners.push(tokio::spawn(async move {
+            crate::notify::listen_stops_ready(state, ready).await;
+        }));
+        wait.await.expect("the stop listener is listening");
+    }
+
+    /// Spins the api role's WS fan-out listener on a state, like `main` does
+    /// for a process serving the api role, and waits until it LISTENs.
+    async fn listen_ws(&mut self, state: AppState) {
+        let (ready, wait) = tokio::sync::oneshot::channel();
+        self.listeners.push(tokio::spawn(async move {
+            crate::notify::listen_ws_ready(state, ready).await;
+        }));
+        wait.await.expect("the ws listener is listening");
+    }
+
+    /// Waits until a provider call is in flight.
+    async fn wait_for_calls(&self, count: usize) {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        while self.calls.load(Ordering::SeqCst) < count {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "no provider call in flight"
+            );
+            tokio::time::sleep(POLL).await;
+        }
+    }
+
+    /// Waits until the wake job of a session is gone from the queue: the worker
+    /// deletes it when the execution ends, just after the status write that
+    /// closes the session — so a test observes the end of an execution by
+    /// waiting for the delete, never by asserting it immediately.
+    async fn wait_for_job_gone(&self, session_id: Uuid) {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            if crate::queue::queue_rows(&self.pool, &self.state.queue, session_id)
+                .await
+                .is_empty()
+            {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the wake job of {session_id} is still queued"
+            );
+            tokio::time::sleep(POLL).await;
+        }
+    }
+}
+
+/// The next frame of a room, within the test wait.
+async fn next_frame(room: &mut tokio::sync::broadcast::Receiver<String>) -> String {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        match tokio::time::timeout_at(deadline, room.recv()).await {
+            Ok(Ok(frame)) => return frame,
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
+            _ => panic!("no frame on the room within {WAIT:?}"),
+        }
     }
 }
 
@@ -2162,7 +2254,7 @@ async fn a_worker_dequeues_the_wake_executes_and_removes_the_job() {
     .await
     .expect("a post");
     tx.commit().await.expect("a commit");
-    crate::messages::announce(&fixture.state, &posted);
+    crate::messages::announce(&fixture.state, &posted).await;
 
     let session_id = session_of(&fixture, fixture.agent_id)
         .await
@@ -2176,12 +2268,7 @@ async fn a_worker_dequeues_the_wake_executes_and_removes_the_job() {
         vec!["the api is down".to_string()],
         "the solo default end to end: a mention is answered in the thread"
     );
-    assert!(
-        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
-            .await
-            .is_empty(),
-        "the job was removed when the execution ended"
-    );
+    fixture.wait_for_job_gone(session_id).await;
 
     let events = fixture.wait_for_events(session_id, 4).await;
     let types: Vec<&str> = events
@@ -2365,12 +2452,7 @@ async fn a_dead_workers_fresh_lease_is_recovered_by_redelivery_and_handover() {
         vec!["the api is down".to_string()],
         "the relayed execution finished its work"
     );
-    assert!(
-        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
-            .await
-            .is_empty(),
-        "the job was removed when the relayed execution ended"
-    );
+    fixture.wait_for_job_gone(session_id).await;
 }
 
 /// Runs the publish tool in a fresh tool context — what a new incarnation of an
@@ -2448,4 +2530,235 @@ async fn a_publish_marker_survives_a_relayed_execution() {
         .filter(|entry| matches!(entry, Entry::Marker { .. }))
         .count();
     assert_eq!(markers, 2, "one marker per publishing execution");
+}
+
+/// Roadmap step 5 (D8): a stop written by another process — the api role of
+/// a split deployment, simulated by a second `AppState` over the same database
+/// — reaches the execution this process holds, through the NOTIFY alone. The
+/// provider stream is blocked on the gate the whole time, so only the
+/// notification can end the execution: the cooperative boundary fallback
+/// cannot fire while no turn completes.
+#[tokio::test]
+async fn a_stop_reaches_a_worker_held_execution_in_split_mode() {
+    let gate = Arc::new(Notify::new());
+    let Some(mut fixture) =
+        fixture_with_worker(Some(gate.clone()), Vec::new(), test_worker_config()).await
+    else {
+        return;
+    };
+    fixture.listen_stops().await;
+    let api = fixture.second_state();
+
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    fixture.wait_for_calls(1).await;
+
+    let stopped = super::stop(&api, fixture.tenant_id, session_id)
+        .await
+        .expect("a stop from the other process");
+    assert_eq!(stopped.status, SessionStatus::Cancelled);
+
+    fixture.wait_for_job_gone(session_id).await;
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        1,
+        "the execution aborted on the notification, mid-stream, without a further turn"
+    );
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    assert_eq!(
+        session.status,
+        SessionStatus::Cancelled,
+        "the aborted execution's own finish never overwrote the stop"
+    );
+    gate.notify_one();
+}
+
+/// Roadmap step 5 (D8), at-most-once delivery: a worker that misses the stop
+/// notification — no listener ran here — still stops at its next tool
+/// boundary, because the `cancelled` write is guarded and authoritative. The
+/// missed notify costs latency (the stream runs to its end), not correctness.
+#[tokio::test]
+async fn a_missed_stop_notification_still_stops_at_the_next_boundary() {
+    let gate = Arc::new(Notify::new());
+    let Some(fixture) =
+        fixture_with_worker(Some(gate.clone()), Vec::new(), test_worker_config()).await
+    else {
+        return;
+    };
+    let api = fixture.second_state();
+
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    fixture.wait_for_calls(1).await;
+
+    let stopped = super::stop(&api, fixture.tenant_id, session_id)
+        .await
+        .expect("a stop from the other process");
+    assert_eq!(stopped.status, SessionStatus::Cancelled);
+
+    gate.notify_one();
+    fixture.wait_for_job_gone(session_id).await;
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Cancelled])
+        .await;
+    assert_eq!(
+        session.status,
+        SessionStatus::Cancelled,
+        "the boundary check stopped the execution and its fenced finish did not overwrite the stop"
+    );
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        1,
+        "no second turn was started after the stop"
+    );
+}
+
+/// Roadmap step 5 (D8): worker-originated events reach the api role's rooms
+/// in a split deployment. The listener runs on a second `AppState` — the api
+/// process — and the events are emitted from the fixture's state, the worker
+/// process. `session_updated` and `message_created` travel as id hints the
+/// listener fetches back; a `session_delta` travels as its full frame, split
+/// so every notify fits the 8000-byte payload limit.
+#[tokio::test]
+async fn a_worker_notify_reaches_the_api_room_in_split_mode() {
+    let Some(mut fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let api = fixture.second_state();
+    fixture.listen_ws(api.clone()).await;
+    let mut room = api.ws_hub.subscribe(fixture.channel_id);
+
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    super::broadcast(&fixture.state, &session).await;
+    let frame = next_frame(&mut room).await;
+    let event: WsEvent = serde_json::from_str(&frame).expect("a ws event");
+    match event {
+        WsEvent::SessionUpdated {
+            channel_id,
+            session: pushed,
+        } => {
+            assert_eq!(channel_id, fixture.channel_id);
+            assert_eq!(pushed.id, session_id, "the listener fetched the hinted row");
+            assert_eq!(pushed.status, session.status);
+        }
+        other => panic!("expected a session_updated frame, got {other:?}"),
+    }
+
+    let mut tx = fixture.pool.begin().await.expect("a transaction");
+    let posted = crate::messages::post(
+        &mut tx,
+        &fixture.state.queue,
+        fixture.tenant_id,
+        crate::messages::NewMessage {
+            channel_id: fixture.channel_id,
+            thread_root_id: Some(fixture.root_id),
+            author: crate::messages::Author::Agent {
+                agent_id: fixture.agent_id,
+                session_id: Some(session_id),
+            },
+            kind: "text",
+            body: "the api is down",
+        },
+    )
+    .await
+    .expect("a post");
+    tx.commit().await.expect("a commit");
+    crate::messages::announce(&fixture.state, &posted).await;
+    let frame = next_frame(&mut room).await;
+    let event: WsEvent = serde_json::from_str(&frame).expect("a ws event");
+    match event {
+        WsEvent::MessageCreated {
+            channel_id,
+            message,
+        } => {
+            assert_eq!(channel_id, fixture.channel_id);
+            assert_eq!(message.id, posted.message.id);
+            assert_eq!(message.body, "the api is down");
+        }
+        other => panic!("expected a message_created frame, got {other:?}"),
+    }
+
+    let big = "streamed text ".repeat(2_000);
+    crate::notify::emit_session_delta(
+        &fixture.state,
+        fixture.channel_id,
+        session_id,
+        fixture.agent_id,
+        &big,
+    )
+    .await;
+    let mut reassembled = String::new();
+    let mut frames = 0;
+    while reassembled.len() < big.len() {
+        let frame = next_frame(&mut room).await;
+        let event: WsEvent = serde_json::from_str(&frame).expect("a ws event");
+        match event {
+            WsEvent::SessionDelta { delta, .. } => {
+                reassembled.push_str(&delta);
+                frames += 1;
+            }
+            other => panic!("expected a session_delta frame, got {other:?}"),
+        }
+    }
+    assert!(
+        frames > 1,
+        "the overflowing delta was split into several frames"
+    );
+    assert_eq!(
+        reassembled, big,
+        "the split frames reassemble the original text"
+    );
+}
+
+/// Roadmap step 5 (D8), solo regression: one process runs both roles, like
+/// the default `FACTORY_ROLE=all` deployment. The stop round-trips through
+/// the database and the process's own listener — the single code path, no
+/// in-process fast path — and the room sees the cancelled state through the
+/// same loop.
+#[tokio::test]
+async fn solo_all_a_stop_aborts_a_streaming_execution() {
+    let gate = Arc::new(Notify::new());
+    let Some(mut fixture) =
+        fixture_with_worker(Some(gate.clone()), Vec::new(), test_worker_config()).await
+    else {
+        return;
+    };
+    fixture.listen_stops().await;
+    let state = fixture.state.clone();
+    fixture.listen_ws(state).await;
+    let mut room = fixture.state.ws_hub.subscribe(fixture.channel_id);
+
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    fixture.wait_for_calls(1).await;
+
+    let stopped = super::stop(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a stop");
+    assert_eq!(stopped.status, SessionStatus::Cancelled);
+
+    fixture.wait_for_job_gone(session_id).await;
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let frame = next_frame(&mut room).await;
+        let event: WsEvent = serde_json::from_str(&frame).expect("a ws event");
+        match event {
+            WsEvent::SessionUpdated { session, .. }
+                if session.status == SessionStatus::Cancelled =>
+            {
+                assert_eq!(session.id, session_id);
+                break;
+            }
+            WsEvent::SessionUpdated { .. } => {
+                assert!(
+                    tokio::time::Instant::now() < deadline,
+                    "the room never learned the stop"
+                );
+            }
+            other => panic!("expected a session_updated frame, got {other:?}"),
+        }
+    }
+    gate.notify_one();
 }

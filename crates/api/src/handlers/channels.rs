@@ -268,6 +268,6 @@ pub async fn post_message(
     )
     .await?;
     tx.commit().await.map_err(AppError::Database)?;
-    messages::announce(&state, &posted);
+    messages::announce(&state, &posted).await;
     Ok(Json(posted.message))
 }

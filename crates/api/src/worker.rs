@@ -226,7 +226,7 @@ pub(crate) async fn execute_claimed(
 /// of the worker, so the database timestamps order the lifecycle (D9).
 pub(crate) async fn announce_started(state: &AppState, session: &Session) -> AppResult<()> {
     let instructions = sessions::instructions(state, session.tenant_id, session).await?;
-    sessions::broadcast(state, session);
+    sessions::broadcast(state, session).await;
     sessions::log_event(
         state,
         session,

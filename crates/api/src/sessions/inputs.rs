@@ -61,6 +61,6 @@ pub async fn remove_input(
     .map_err(AppError::Database)?;
     tx.commit().await.map_err(AppError::Database)?;
     let session = load(state, tenant_id, session_id).await?;
-    broadcast(state, &session);
+    broadcast(state, &session).await;
     Ok(session)
 }
