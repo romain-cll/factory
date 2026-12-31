@@ -92,3 +92,15 @@ The same shape with `started`/`finished` gives the execution-duration percentile
 - **Solo pays one local Postgres round trip per event** — solo and split run the single identical code path (every wake, stop and WS event goes through Postgres, even in one process). A fast path could be reintroduced later **only if the logs ever show it matters**.
 - **The janitor task is deferred** (section 5): added only if logs show the ~15–30 s crash→relay bound often exceeded.
 - **NOTIFY payloads are strictly under 8000 bytes** (the Postgres hard limit) by construction: `session_updated` and message events travel as small **id hints** — the listener fetches the row from the database, which also coalesces bursts to the latest state — and a `session_delta` frame (streamed text, never in the DB) is **split into as many frames as needed on char boundaries** so each serialized frame fits.
+
+## 8. Rolling deployments (zero downtime, hosted)
+
+**Prerequisites**: at least **two `api` replicas behind a load balancer** that health-checks `GET /api/v1/health`, plus a separate worker group. With a single process (solo), an update means a few seconds of downtime — that is physical, not tunable; boot replay and redelivery recover executions automatically (~30 s, section 6).
+
+**Procedure, per replica**: start the new-version replica → wait for `/api/v1/health` to return 200 → the load balancer shifts traffic to it → send SIGTERM to the old replica → repeat for the next one. Users connected over WS to the stopped replica reconnect and **resync via GET**; in-flight HTTP requests on the stopped replica are dropped and retried by the client.
+
+**Workers** deploy the same way: SIGTERM triggers the graceful release (section 6) — held leases are zeroed and held messages made immediately visible, so another worker relays each execution almost instantly. A hard kill instead recovers via redelivery + lease expiry (~15–45 s).
+
+**Database**: use managed Postgres with HA (automatic failover standby) in hosted deployments; self-hosters own their database availability (section 4).
+
+**Known caveat**: message POST has no idempotency key today (the id is server-generated) — a client that blindly retries after a lost response can duplicate a message. If that ever matters, the fix is a client-generated message id plus a unique constraint.
