@@ -755,6 +755,7 @@ mod db_tests {
 
     use super::*;
     use sqlx::postgres::PgPoolOptions;
+    use sqlx::Acquire;
 
     async fn test_pool() -> Option<PgPool> {
         let url = std::env::var("FACTORY_TEST_DATABASE_URL").ok()?;
@@ -1239,6 +1240,15 @@ mod db_tests {
         assert_eq!(err.code(), "setting.target_not_found");
     }
 
+    /// Runs the migration file verbatim, but scoped to this test's own workspaces:
+    /// the backfill sweeps every workspace, and on the database shared with the
+    /// other tests running in parallel that global sweep writes into their
+    /// workspaces and races their seeding on the settings unique index. A temp
+    /// table shadows `workspaces` on this connection only (`pg_temp` is searched
+    /// before `public`), so the unmodified migration sees only this test's rows —
+    /// the same rule as the boot tests: a test scopes the sweep to its own
+    /// workspace. The inserts land in the real `settings` table, for this test's
+    /// workspaces only.
     #[tokio::test]
     async fn migration_1019_backfills_the_mention_cap_idempotently() {
         let Some(pool) = test_pool().await else {
@@ -1256,12 +1266,23 @@ mod db_tests {
         .expect("an existing row");
 
         let backfill = include_str!("../../../../migrations/1019_limits_max_agent_mentions.sql");
+        let mut conn = pool.acquire().await.expect("a connection");
+        let mut tx = conn.begin().await.expect("a transaction");
+        sqlx::query(
+            r"CREATE TEMP TABLE workspaces ON COMMIT DROP AS
+               SELECT id FROM public.workspaces WHERE id = ANY($1::uuid[])",
+        )
+        .bind(vec![fresh, already])
+        .execute(&mut *tx)
+        .await
+        .expect("the scoped workspaces");
         for _ in 0..2 {
             sqlx::raw_sql(backfill)
-                .execute(&pool)
+                .execute(&mut *tx)
                 .await
                 .expect("the backfill runs, twice");
         }
+        tx.commit().await.expect("commit");
 
         let rows = fetch_rows(&pool, fresh).await.expect("rows");
         let seeded = rows
