@@ -1,6 +1,6 @@
 # Execution architecture — durable queue, workers, leases
 
-Status: validated design (decided with Romain on 2026-12-30), implementation pending.
+Status: validated design (decided with Romain on 2026-12-30). Roadmap steps 1–4 implemented and merged (PRs #54–#58, 2026-12-31); steps 5–7 pending. Amendments are dated inline.
 Companion documents: [data-model.md](./data-model.md) (the map of every table and column, updated first), [priorisation.md](./priorisation.md).
 
 This document describes how session executions are queued, claimed, run and recovered. It replaces the in-process wake path shipped with the messaging block (PR #51) and revises two data-model decisions: the queue technology (R16) and the "no fencing token" rule.
@@ -99,9 +99,11 @@ The validated "no fencing token" decision (data model, Dec 14th) was valid only 
 | `lease_expires_at` | timestamptz | Lease deadline, heartbeated during execution |
 | `replay_attempts` | int | Replay counter for the poison pill (D6) |
 
-- **Claim** = one guarded `UPDATE` with two branches:
-  - (a) idle statuses (`done`, `cancelled`, `failed`) → new `execution_id`, new lease;
-  - (b) `running` with an **expired** lease → **handover of the same execution**: the replay relays the same `execution_id`, it is not a new execution.
+- **Claim** (amended 2026-12-31 after step 4, PR #58, owner-validated): the writing transaction **arms** the row (`running` + `execution_id` minted) in the same transaction as the enqueue, so a legitimate job always finds a `running` row. Claim = one guarded `UPDATE` with four outcomes:
+  - `running` with **no lease** → **adopt**: the worker takes the lease (the commit→dequeue window);
+  - `running` with an **expired** lease → **handover of the same execution**: the relay keeps the same `execution_id`, it is not a new execution;
+  - `running` with a **fresh** lease → **refused** (another worker holds it; the job waits for the visibility timeout);
+  - **idle row** (`done`/`cancelled`/`failed`) → the job is **stale and deleted, no execution starts**: only the writing transaction can arm a session, so a job finding an idle row means a stop or a finish happened in between — executing would override the stop or re-run a finished session (this closes the stop-override race and the finish→redelivery double-publish window).
 - **Heartbeats**: the worker extends `lease_expires_at` every 5–10 s (TTL 30 s) during the whole execution, **including provider streaming** (a background task), and heartbeats the pgmq message visibility (`set_vt`) every ~5 s with vt 10–15 s.
 - **Finish is fenced**: `UPDATE ... WHERE execution_id = $my_exec`. A late finish from a dead worker can never overwrite a newer execution.
 - The pgmq visibility timeout is only the **redelivery mechanism**; the **DB lease is the single arbiter** against double execution.
@@ -112,13 +114,13 @@ The validated "no fencing token" decision (data model, Dec 14th) was valid only 
 - Replay = job re-delivery. The resuming worker closes unanswered provider calls with error results (existing `close_unanswered`) and re-asks the model; the transcript is append-only and validated, so the relay restores invariant 1 (an `assistant` entry with calls is followed by their results).
 - **Graceful shutdown (SIGTERM)**: stop dequeuing, explicitly release held leases (`lease_expires_at = now()`, `set_vt = 0`) → near-instant handover on deploys.
 - Worst-case crash→relay delay ≈ max(vt, TTL) ≈ **15–30 s**.
-- **Boot reconcile changes**: `running` + fresh lease → leave it (another worker owns it); `running` + expired lease → **re-enqueue (replay)** instead of `failed(interrupted)`. **Amendment 2026-12-30 (N=1)**: until the worker role exists (roadmap step 4), boot reconcile keeps the previous behavior and fails **every** `running` session at boot, regardless of lease freshness — mono-process, no other process can hold the lease, and leaving a fresh-lease row would strand it `running` with no executor and nothing re-polling it. The fresh-lease-leave rule above activates only when multiple processes can hold leases (step 4+).
+- **Boot reconcile changes**: `running` + fresh lease → leave it (another worker owns it); `running` + expired lease → **re-enqueue (replay)** instead of `failed(interrupted)` — **replay enforcement pending (roadmap step 6**; until then expired/lease-less rows keep the current `failed(interrupted)` behavior**)**. **Amendment 2026-12-30 (N=1)**: until the worker role exists (roadmap step 4), boot reconcile keeps the previous behavior and fails **every** `running` session at boot, regardless of lease freshness — mono-process, no other process can hold the lease, and leaving a fresh-lease row would strand it `running` with no executor and nothing re-polling it. The fresh-lease-leave rule above activates only when multiple processes can hold leases (step 4+, **active since PR #58**).
 - **Poison pill**: max **3 replays** (`replay_attempts` on the session row), checked at **claim time** → fail-fast with a clear `error_code` + WS notification, bounding user-visible delay (~max × 1 min). Replay count is expected to be marginal — workers are not supposed to crash; if they do, that is the bug to fix.
 - An optional **"janitor"** task (polls expired leases and forces immediate redelivery) is explicitly **deferred**, to be added only if logs show the need.
 
 ### D7. Anti-double-publish guard: transcript marker
 
-The `publish` tool's one-message-per-execution rule currently rests on an in-memory flag, which would reset on replay — a replayed execution could publish a second message. The replacement:
+**Implemented in PR #58** (2026-12-31, pulled forward from roadmap step 6, owner-approved). The `publish` tool's one-message-per-execution rule rested on an in-memory flag, which would reset on relay — a relayed execution could publish a second message. The replacement:
 
 - The `publish` tool writes a **marker entry** in the transcript jsonb (new `Entry` variant, e.g. `Marker { execution_id, kind: "published" }`) in the **same transaction** as the message insert, under `FOR UPDATE` on the session row.
 - Keyed by `execution_id`, so it **survives replay handover** (D5-b relays the same `execution_id`).
@@ -145,14 +147,14 @@ The `events` table (partitioned by month) gains `session/queued`, `session/deque
 
 ## 5. Migration path — ordered 7-step roadmap
 
-Each step is shippable and reversible; the current behavior keeps working until step 4 switches it over.
+Each step is shippable and reversible. Steps 1–4 are done (PRs #54–#58, merged 2026-12-31); steps 5–7 remain.
 
-1. **Instrumentation events on the current path.** Add `session/queued`, `session/started`, `session/finished` (and later `dequeued`/`recovering`) on the existing mpsc path. Baseline p50/p95/p99 of queue wait and execution duration before anything moves.
-2. **pgmq in place + a `JobQueue` trait with two implementations** — `InProcess` (the current spawn) and `Pgmq` — running in **shadow mode**: every wake enqueues to both, only `InProcess` executes, logs compare. Validates payload shape, transaction coupling and pgmq operations under real load with zero behavior change.
-3. **Lease/heartbeat additive migration + extended claim + fenced finish.** The four new `agent_sessions` columns, the two-branch claim, the fenced `finish`. Still N=1: the lease is exercised but never contended. Boot reconcile keeps the previous fail-all behavior at N=1 (**amendment 2026-12-30**: the fresh-lease/expired-lease distinction activates only with the worker role, step 4+).
-4. **Worker role in the binary + switch from spawn to dequeue.** The api enqueues to pgmq only; the worker dequeues and executes. `mpsc`/`dispatch_starts` are **deleted**. Shadow mode ends; `InProcess` implementation removed.
+1. **Instrumentation events on the current path.** Add `session/queued`, `session/started`, `session/finished` (and later `dequeued`/`recovering`) on the existing mpsc path. Baseline p50/p95/p99 of queue wait and execution duration before anything moves. **(done — PR #54)**
+2. **pgmq in place + a `JobQueue` trait with two implementations** — `InProcess` (the current spawn) and `Pgmq` — running in **shadow mode**: every wake enqueues to both, only `InProcess` executes, logs compare. Validates payload shape, transaction coupling and pgmq operations under real load with zero behavior change. **(done — PR #55)**
+3. **Lease/heartbeat additive migration + extended claim + fenced finish.** The four new `agent_sessions` columns, the extended claim, the fenced `finish`. Still N=1: the lease is exercised but never contended. Boot reconcile keeps the previous fail-all behavior at N=1 (**amendment 2026-12-30**: the fresh-lease/expired-lease distinction activates only with the worker role, step 4+). **(done — PR #57)**
+4. **Worker role in the binary + switch from spawn to dequeue.** The api enqueues to pgmq only, in the message transaction; the worker dequeues and executes. `mpsc`/`dispatch_starts` are **deleted**. Shadow mode ends; `InProcess` implementation removed. The publish marker guard (D7) was pulled forward into this step (owner-approved). **(done — PR #58)**
 5. **Stop + WS fan-out via LISTEN/NOTIFY.** The `Stops` registry and the in-process broadcast dependency for worker-originated events are replaced.
-6. **Boot replay + publish marker + poison pill.** Replay semantics (re-enqueue instead of `failed(interrupted)`), the transcript `Marker` entry with its projection/validation/rendering handling, `replay_attempts` enforcement at claim time.
+6. **Boot replay + poison pill + graceful shutdown.** Replay semantics (re-enqueue instead of `failed(interrupted)`), `replay_attempts` enforcement at claim time, SIGTERM graceful lease release. (The transcript `Marker` guard was pulled forward and shipped in step 4, PR #58.)
 7. **Docs and self-host runbook.** pgmq extension installation, backup guidance, tuning constants (TTL, heartbeat, vt) with the log-derived values from step 1.
 
 ## 6. Risks and open points
