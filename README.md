@@ -1,41 +1,46 @@
 # Factory
 
-Orchestrator of autonomous AI agents that run 24/7. Rust monorepo (Cargo workspace) + mobile React Native (V1).
+Orchestrator of autonomous AI agents. Rust monorepo (Cargo workspace) + Electron/React desktop in `apps/` (React Native mobile scaffold later).
 
-Design: [docs/priorisation.md](docs/priorisation.md) (build order) and [docs/data-model.md](docs/data-model.md) (full data model).
+Design: [docs/priorisation.md](docs/priorisation.md) (build order) · [docs/data-model.md](docs/data-model.md) (full data model) · [docs/architecture-execution.md](docs/architecture-execution.md) (execution engine) · [docs/self-hosting.md](docs/self-hosting.md) (operations runbook). Code rules: [AGENTS.md](AGENTS.md).
 
 ## Architecture
 
 ```
 factory/
-├── Cargo.toml            # Cargo workspace (3 crates + shared deps)
+├── Cargo.toml            # Cargo workspace
 ├── crates/
-│   ├── api/              # HTTP server — Axum + Tokio + sqlx (Postgres)
-│   │                     # Runs embedded in the desktop OR in Docker/VPS
-│   └── shared/           # Business types + typed errors (thiserror), shared by api/desktop
+│   ├── api/              # HTTP/WS API + worker loop — Axum + Tokio + sqlx (Postgres + pgmq)
+│   ├── shared/           # Business types + typed errors (thiserror), shared by api/desktop
+│   └── xtask/            # Task runner + linters (cargo xtask check)
 ├── apps/                 # pnpm workspace — all frontends (TS)
 │   ├── desktop/          # Desktop client — Electron + React + shadcn
 │   └── mobile/           # React Native scaffold (later)
 ├── migrations/           # sqlx migrations (RLS, black box, etc.)
+├── hooks/                # Git hooks (commit-msg, pre-push)
+├── docs/                 # Design docs + self-hosting runbook
 ├── .sqlx/                # Offline-verified queries (cargo sqlx prepare)
-├── config/               # default.toml + {env}.toml + local.toml (git-ignored)
-├── mobile/               # React Native (Expo) — V1, not the beta
-├── docker-compose.yml    # Postgres + API, identical local and VPS
-└── Dockerfile            # API image
+├── config/               # default.toml + development/production.toml (+ local.toml git-ignored)
+├── docker-compose.yml    # Postgres (+ API), identical local and VPS
+├── Dockerfile            # API image
+└── Dockerfile.postgres   # Dev Postgres image with the pgmq extension
 ```
+
+## Runtime roles & durable queue
+
+One binary, role selected by `FACTORY_ROLE` (default `all`): `api` (HTTP/WS + enqueue), `worker` (dequeues and runs executions), `all` (both — the solo default, one command). Wake-ups go through a durable **pgmq** queue inside Postgres — the **pgmq extension is mandatory** (the dev image `Dockerfile.postgres` ships it). See [docs/self-hosting.md](docs/self-hosting.md) for installation, split/cloud topology, backups, tuning and zero-downtime rolling deployments.
 
 Code rules: `cargo clippy -- -D warnings` blocking, no `unwrap()` outside tests, all incoming data validated with serde, typed errors (`thiserror`), `cargo fmt` mandatory.
 
 ## Prerequisites
 
 ```bash
-# Rust (already done) + components
+# Rust + components
 rustup component add clippy rustfmt
 cargo install sqlx-cli --no-default-features --features postgres
 cargo install cargo-watch
 
-# On macOS, GPUI requires the Xcode Metal Toolchain
-xcodebuild -downloadComponent MetalToolchain
+# Desktop client (apps/): Node 24 + pnpm 10
 ```
 
 ## Local setup
@@ -91,7 +96,7 @@ migrations themselves. Each test seeds its own workspace with fresh ids and
 never deletes it, so drop and recreate `factory_test` when it grows. Today:
 `crates/api/src/sessions/tests.rs` (mention to published answer, inputs queued
 during a turn, tool loop, restart, stop) and `crates/api/src/queue.rs` (the pgmq
-shadow queue; its tests install the extension themselves, so the disposable
+queue; its tests install the extension themselves, so the disposable
 database needs no manual setup).
 
 ## Deployment (identical local → VPS)
@@ -100,7 +105,7 @@ database needs no manual setup).
 docker compose up -d           # Postgres + API
 ```
 
-In beta, nothing is exposed to the internet: access via **Tailscale**. Moving from PC → VPS = copy the Postgres database and relaunch. Config comes from `config/*.toml` + `FACTORY__*` variables (e.g. `FACTORY__DATABASE_URL`).
+In beta, nothing is exposed to the internet: access via **Tailscale**. Moving from PC → VPS = copy the Postgres database and relaunch. Config comes from `config/*.toml` + `FACTORY__*` variables (e.g. `FACTORY__DATABASE_URL`). For split/cloud topologies, rolling zero-downtime deployments, backups and tuning constants, see [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Cross-compilation (macOS → Linux/Windows)
 
