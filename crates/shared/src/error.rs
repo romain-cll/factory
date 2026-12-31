@@ -71,6 +71,8 @@ pub enum ErrorCode {
     MissingDestination,
     #[serde(rename = "session.too_many_steps")]
     TooManySteps,
+    #[serde(rename = "session.replay_exhausted")]
+    ReplayExhausted,
     #[serde(rename = "channel.not_found")]
     ChannelNotFound,
     #[serde(rename = "provider.unknown")]
@@ -123,6 +125,7 @@ impl ErrorCode {
             Self::Interrupted => "session.interrupted",
             Self::MissingDestination => "session.missing_destination",
             Self::TooManySteps => "session.too_many_steps",
+            Self::ReplayExhausted => "session.replay_exhausted",
             Self::ChannelNotFound => "channel.not_found",
             Self::ProviderUnknown => "provider.unknown",
             Self::ProviderCallFailed => "provider.call_failed",

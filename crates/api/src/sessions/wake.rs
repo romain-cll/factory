@@ -25,8 +25,9 @@ use crate::routes::AppState;
 /// that armed it, and logs the `session/queued` event in the same transaction:
 /// a committed wake always has its job and its log (decision D1), and the
 /// queued timestamp always precedes the `session/started` the worker writes,
-/// however fast it dequeues. The attempt counter is 1: replays do not exist
-/// yet (roadmap step 6).
+/// however fast it dequeues. The attempt counter is 1: this is the original
+/// wake of a fresh execution — replays are re-enqueued by the boot
+/// reconciliation with the replay they arm (roadmap step 6).
 pub(crate) async fn enqueue_wake(
     tx: &mut Transaction<'_, Postgres>,
     queue: &str,
@@ -66,10 +67,12 @@ pub(crate) async fn enqueue_wake(
 /// `None` when one was already in flight and the text simply queued.
 ///
 /// A session born or revived here is written `running` with a fresh
-/// `execution_id` and no lease: rotating the id fences off any lingering task of
-/// the previous execution, and the empty lease marks the row as armed, waiting
-/// for the worker that dequeues its job to adopt it (a note written in that
-/// window cannot claim it, so the window cannot start two executions).
+/// `execution_id`, no lease and a zeroed replay counter: rotating the id fences
+/// off any lingering task of the previous execution, the empty lease marks the
+/// row as armed, waiting for the worker that dequeues its job to adopt it (a
+/// note written in that window cannot claim it, so the window cannot start two
+/// executions), and the poison pill (D6) counts replays per execution, not per
+/// session — a new execution gets a fresh replay budget.
 pub async fn enqueue_mention(
     tx: &mut Transaction<'_, Postgres>,
     tenant_id: Uuid,
@@ -111,7 +114,8 @@ pub async fn enqueue_mention(
         let revived = sqlx::query_scalar!(
             r#"UPDATE agent_sessions
                SET status = 'running', error_code = NULL, error_message = NULL,
-                   execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL
+                   execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL,
+                   replay_attempts = 0
                WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')
                RETURNING id"#,
             row.id,
@@ -190,7 +194,8 @@ pub async fn append_note(
     let armed = sqlx::query_scalar!(
         r#"UPDATE agent_sessions
            SET status = 'running', error_code = NULL, error_message = NULL,
-               execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL
+               execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL,
+               replay_attempts = 0
            WHERE id = $1 AND tenant_id = $2 AND status IN ('done', 'cancelled', 'failed')
            RETURNING id"#,
         session_id,

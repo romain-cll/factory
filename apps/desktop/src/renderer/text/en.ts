@@ -38,6 +38,7 @@ const errors: Record<ErrorCode, string> = {
   'session.interrupted': 'The session was interrupted by a restart',
   'session.missing_destination': 'The session found no thread to answer in',
   'session.too_many_steps': 'The session used too many steps without answering',
+  'session.replay_exhausted': 'The session was interrupted too many times and could not resume',
   'channel.not_found': 'Channel not found',
   'provider.unknown': 'Unknown provider',
   'provider.call_failed': 'The model call failed',

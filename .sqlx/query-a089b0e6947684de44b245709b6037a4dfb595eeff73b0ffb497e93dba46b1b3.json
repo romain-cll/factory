@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions SET lease_expires_at = now()\n           WHERE id = $1 AND tenant_id = $2 AND execution_id = $3 AND lease_owner = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a089b0e6947684de44b245709b6037a4dfb595eeff73b0ffb497e93dba46b1b3"
+}

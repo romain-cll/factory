@@ -21,7 +21,7 @@ use shared::tool::ToolResult;
 use shared::transcript::{Entry, ToolCall};
 use shared::types::{Agent, Session, SessionStatus};
 
-use super::drain::{commit_and_drain, commit_entries, commit_stopped};
+use super::drain::{close_open_calls, commit_and_drain, commit_entries, commit_stopped};
 use super::wake::log_event;
 use super::{finish, load};
 use crate::models::{elapsed_ms, ResolvedStream, Turn};
@@ -88,6 +88,7 @@ async fn run(
     session_id: Uuid,
     execution_id: Uuid,
 ) -> AppResult<()> {
+    close_open_calls(state, tenant_id, session_id).await?;
     let session = load(state, tenant_id, session_id).await?;
     let agent = load_agent(state, tenant_id, session.agent_id).await?;
     let key_id = load_key(state, tenant_id).await?;

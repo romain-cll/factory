@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tenant_id, replay_attempts FROM agent_sessions\n           WHERE id = $1 AND status = 'running'\n             AND (lease_expires_at IS NULL OR lease_expires_at < now())\n           FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tenant_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "replay_attempts",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ddc00dda7212cc91d91c1b9340753c528724f9ed4d909a9ce6ea36a9da339724"
+}

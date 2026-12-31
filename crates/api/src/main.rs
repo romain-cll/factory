@@ -98,10 +98,10 @@ async fn main() -> anyhow::Result<()> {
     });
     let master_key = shared::crypto::MasterKey::from_hex(&master_key_hex)?;
 
-    let reconciled = sessions::reconcile(&pool, None).await?;
+    let reconciled = sessions::reconcile(&pool, queue::QUEUE, None).await?;
     tracing::info!(
-        sessions = reconciled,
-        "restart reconciliation: orphaned executions failed, fresh leases left to their workers"
+        reenqueued = reconciled,
+        "restart reconciliation: orphaned executions re-queued for replay, fresh leases and queued jobs left to their workers"
     );
 
     let email_sender = build_email_sender();
@@ -111,6 +111,7 @@ async fn main() -> anyhow::Result<()> {
         lease_owner = %lease.owner,
         ttl_secs = lease.ttl.num_seconds(),
         heartbeat_secs = lease.heartbeat.num_seconds(),
+        max_replays = lease.max_replays,
         "execution lease loaded"
     );
 
@@ -127,10 +128,23 @@ async fn main() -> anyhow::Result<()> {
         queue: queue::QUEUE.to_string(),
     };
 
+    run_roles(role, &cfg, state).await
+}
+
+/// Runs the roles of this process. The worker role returns when the shutdown
+/// signal releases its held leases (D6); the api role serves until the process
+/// is stopped. The `all` role exits as soon as the worker has released: the
+/// signal fires every listener, the worker returns after its release, and the
+/// http server is stopped then — a deploy never waits on a draining request.
+async fn run_roles(
+    role: Role,
+    cfg: &config::Config,
+    state: routes::AppState,
+) -> anyhow::Result<()> {
     match role {
         Role::Api => {
             tokio::spawn(notify::listen_ws(state.clone()));
-            serve(&cfg, state).await?;
+            serve(cfg, state).await?;
         }
         Role::Worker => {
             tokio::spawn(notify::listen_stops(state.clone()));
@@ -140,17 +154,35 @@ async fn main() -> anyhow::Result<()> {
             tokio::spawn(notify::listen_stops(state.clone()));
             tokio::spawn(notify::listen_ws(state.clone()));
             let worker_state = state.clone();
-            tokio::spawn(async move {
+            let worker_handle = tokio::spawn(async move {
                 if let Err(error) =
                     worker::run(worker_state, worker::WorkerConfig::from_env()).await
                 {
                     tracing::error!(error = %error, "the worker loop stopped");
                 }
             });
-            serve(&cfg, state).await?;
+            let server_handle = {
+                let cfg = cfg.clone();
+                tokio::spawn(async move { serve(&cfg, state).await })
+            };
+            let server_abort = server_handle.abort_handle();
+            tokio::select! {
+                joined = worker_handle => {
+                    if let Err(error) = joined {
+                        tracing::error!(error = %error, "the worker task failed");
+                    }
+                    server_abort.abort();
+                }
+                joined = server_handle => {
+                    match joined {
+                        Ok(Ok(())) => tracing::info!("the http server stopped"),
+                        Ok(Err(error)) => tracing::error!(error = %error, "the http server stopped"),
+                        Err(error) => tracing::error!(error = %error, "the http server task failed"),
+                    }
+                }
+            }
         }
     }
-
     Ok(())
 }
 

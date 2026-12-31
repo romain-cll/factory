@@ -28,10 +28,14 @@ const DEFAULT_TTL_INTERVAL: PgInterval = PgInterval {
     microseconds: 30_000_000,
 };
 
+/// The default poison-pill bound: the most replays (claim-time handovers of an
+/// expired lease) one execution survives before the session is failed (D6).
+const DEFAULT_MAX_REPLAYS: u32 = 3;
+
 /// The lease of one process: the worker instance id generated at boot, and the
-/// tunable timing constants every claim, adoption and heartbeat of this process
-/// uses. The durations are `chrono` ones so they bind straight to the SQL
-/// `interval` parameters, without a numeric cast anywhere.
+/// tunable constants every claim, adoption and heartbeat of this process uses.
+/// The durations are `chrono` ones so they bind straight to the SQL `interval`
+/// parameters, without a numeric cast anywhere.
 #[derive(Debug, Clone, Copy)]
 pub struct Lease {
     /// The worker instance holding the leases this process takes. Generated at
@@ -41,21 +45,26 @@ pub struct Lease {
     pub ttl: chrono::Duration,
     /// How often the heartbeat renews the lease during an execution.
     pub heartbeat: chrono::Duration,
+    /// The poison pill (D6): the most handovers of an expired lease one
+    /// execution survives. The handover that would exceed it fails the session
+    /// with `session.replay_exhausted` instead of relaying it.
+    pub max_replays: u32,
 }
 
 impl Lease {
     /// The lease of this process, read from the environment like the other
     /// single-underscore `FACTORY_*` flags (the config crate only collects the
-    /// double-underscore ones): `FACTORY_LEASE_TTL_SECS` and
-    /// `FACTORY_LEASE_HEARTBEAT_SECS`, both in seconds, defaulting to the D5
-    /// starting points. An unreadable or non-positive value falls back to the
-    /// default with a warning, never to a panic: a bad tuning must not prevent
-    /// the API from starting.
+    /// double-underscore ones): `FACTORY_LEASE_TTL_SECS`,
+    /// `FACTORY_LEASE_HEARTBEAT_SECS` and `FACTORY_MAX_REPLAYS`, defaulting to
+    /// the D5/D6 starting points. An unreadable or non-positive value falls
+    /// back to the default with a warning, never to a panic: a bad tuning must
+    /// not prevent the API from starting.
     pub fn from_env() -> Self {
         Self {
             owner: Uuid::new_v4(),
             ttl: env_secs("FACTORY_LEASE_TTL_SECS", DEFAULT_TTL),
             heartbeat: env_secs("FACTORY_LEASE_HEARTBEAT_SECS", DEFAULT_HEARTBEAT),
+            max_replays: env_count("FACTORY_MAX_REPLAYS", DEFAULT_MAX_REPLAYS),
         }
     }
 
@@ -83,6 +92,19 @@ fn env_secs(var: &str, default: chrono::Duration) -> chrono::Duration {
             Ok(secs) if secs > 0 => chrono::Duration::seconds(secs),
             _ => {
                 tracing::warn!(value = %value, %var, default = %default, "invalid lease timing; using the default");
+                default
+            }
+        },
+        Err(_) => default,
+    }
+}
+
+fn env_count(var: &str, default: u32) -> u32 {
+    match std::env::var(var) {
+        Ok(value) => match value.parse::<u32>() {
+            Ok(parsed) if parsed > 0 => parsed,
+            _ => {
+                tracing::warn!(value = %value, %var, default, "invalid replay bound; using the default");
                 default
             }
         },
