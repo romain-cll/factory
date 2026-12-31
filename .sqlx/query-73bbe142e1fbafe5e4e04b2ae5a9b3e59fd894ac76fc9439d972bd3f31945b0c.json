@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE agent_sessions\n           SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now(),\n               execution_id = CASE\n                   WHEN status = 'running' AND execution_id IS NOT NULL THEN execution_id\n                   ELSE uuidv7()\n               END,\n               lease_owner = $3,\n               lease_expires_at = now() + $4\n           WHERE id = $1 AND tenant_id = $2\n             AND (\n                 status IN ('done', 'cancelled', 'failed')\n                 OR (status = 'running' AND lease_expires_at < now())\n             )\n           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                     kind, status AS \"status: SessionStatus\", error_code, error_message,\n                     pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                     transcript AS \"transcript: Json<Transcript>\",\n                     system_prompt, last_activity_at, created_at, archived_at, execution_id",
+  "query": "UPDATE agent_sessions\n           SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now(),\n               execution_id = COALESCE(execution_id, uuidv7()),\n               lease_owner = $3,\n               lease_expires_at = now() + $4\n           WHERE id = $1 AND tenant_id = $2 AND status = 'running'\n             AND (lease_owner IS NULL OR lease_expires_at < now())\n           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,\n                     kind, status AS \"status: SessionStatus\", error_code, error_message,\n                     pending_inputs AS \"pending_inputs: Json<Transcript>\",\n                     transcript AS \"transcript: Json<Transcript>\",\n                     system_prompt, last_activity_at, created_at, archived_at, execution_id",
   "describe": {
     "columns": [
       {
@@ -123,5 +123,5 @@
       true
     ]
   },
-  "hash": "6c1ff9c91800103cca86889def0f768fe6b55f10c673db71e1d0585b31a73ba2"
+  "hash": "73bbe142e1fbafe5e4e04b2ae5a9b3e59fd894ac76fc9439d972bd3f31945b0c"
 }

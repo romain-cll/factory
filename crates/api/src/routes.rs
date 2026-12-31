@@ -12,7 +12,6 @@ use axum::{
     Router,
 };
 use sqlx::PgPool;
-use tokio::sync::mpsc;
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
 use utoipa::OpenApi as _;
 
@@ -143,32 +142,7 @@ async fn openapi_json() -> axum::Json<utoipa::openapi::OpenApi> {
     axum::Json(ApiDoc::openapi())
 }
 
-pub fn router(
-    pool: PgPool,
-    email_sender: Arc<dyn auth::EmailSender>,
-    access_secret: String,
-    hash_pepper: String,
-    master_key: MasterKey,
-    shadow_queue: Option<crate::queue::Pgmq>,
-    lease: crate::sessions::Lease,
-) -> Router {
-    let (starts_tx, starts_rx) = mpsc::channel(64);
-    let state = AppState {
-        pool,
-        email_sender,
-        access_secret,
-        hash_pepper,
-        master_key,
-        gateway: Gateway::new(),
-        ws_hub: WsHub::default(),
-        stops: crate::sessions::Stops::default(),
-        in_process: crate::queue::InProcess::new(starts_tx),
-        shadow_queue,
-        lease,
-    };
-
-    tokio::spawn(crate::sessions::dispatch_starts(state.clone(), starts_rx));
-
+pub fn router(state: AppState) -> Router {
     let public = Router::new()
         .route("/auth/request-code", post(auth::request_code))
         .route("/auth/verify-code", post(auth::verify_code))
@@ -265,16 +239,14 @@ pub struct AppState {
     pub gateway: Gateway,
     pub ws_hub: WsHub,
     pub stops: crate::sessions::Stops,
-    /// The in-process wake queue, drained by the dispatcher task: a running
-    /// execution never starts a session directly (spawn cycle, see wake.rs).
-    pub in_process: crate::queue::InProcess,
-    /// The durable queue every wake is also enqueued to when shadow mode is on
-    /// (`FACTORY_QUEUE_SHADOW`); best-effort, and nothing dequeues it yet
-    /// (roadmap step 2 of docs/architecture-execution.md).
-    pub shadow_queue: Option<crate::queue::Pgmq>,
     /// The execution lease of this process: the worker instance id generated at
-    /// boot and the tunable TTL / heartbeat (roadmap step 3, decision D5).
+    /// boot and the tunable TTL / heartbeat (decision D5).
     pub lease: crate::sessions::Lease,
+    /// The durable queue wakes are enqueued to and the worker dequeues from
+    /// (decision D1). One name per deployment ([`crate::queue::QUEUE`]); the
+    /// tests use a per-fixture name so parallel test processes never steal each
+    /// other's jobs.
+    pub queue: String,
 }
 
 #[cfg(test)]

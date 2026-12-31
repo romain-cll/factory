@@ -99,11 +99,11 @@ async fn run(
         session: &session,
         tenant_id,
         session_id,
+        execution_id,
         tool_output_chars,
     };
     let mut cancel = state.stops.register(session_id);
     let mut reminded = false;
-    let mut published = false;
     let offered = tools::offered();
 
     for _ in 0..MAX_TURNS {
@@ -147,23 +147,14 @@ async fn run(
 
         let entry = assistant_entry(&answer.response);
         if answer.response.calls.is_empty() {
-            let closing = end_of_turn(
-                state,
-                &session,
-                execution_id,
-                entry,
-                published,
-                &mut reminded,
-            )
-            .await?;
+            let closing = end_of_turn(state, &session, execution_id, entry, &mut reminded).await?;
             if closing == TurnEnd::Close {
                 return Ok(());
             }
             continue;
         }
 
-        let recorded = record_calls(&scope, published, entry, &answer.response.calls).await?;
-        published = published || recorded.published;
+        let recorded = record_calls(&scope, entry, &answer.response.calls).await?;
         if recorded.waiting {
             return Ok(());
         }
@@ -187,12 +178,14 @@ enum TurnEnd {
 /// The end of an execution: nothing more to call. A session says something in the
 /// thread before it stops, so an execution that published nothing gets one reminder
 /// turn - its conclusion stays private, and silence teaches the thread nothing.
+/// Whether the execution published is read from the transcript marker keyed by
+/// its `execution_id`, not from process memory: a relayed execution still sees
+/// what its dead incarnation published (D7).
 async fn end_of_turn(
     state: &AppState,
     session: &Session,
     execution_id: Uuid,
     entry: Entry,
-    published: bool,
     reminded: &mut bool,
 ) -> AppResult<TurnEnd> {
     let tenant_id = session.tenant_id;
@@ -201,6 +194,7 @@ async fn end_of_turn(
     if committed.queued > 0 {
         return Ok(TurnEnd::Continue);
     }
+    let published = committed.transcript.has_published_marker(execution_id);
     let next_text = if session.thread_root_id.is_none() {
         Some(REMINDER)
     } else if !published && !*reminded {
@@ -342,10 +336,9 @@ enum Ran {
 }
 
 /// What a turn of calls left behind: whether the session stopped to wait for a
-/// person, and whether it said something in the thread.
+/// person.
 struct Recorded {
     waiting: bool,
-    published: bool,
 }
 
 /// The scope a turn of calls runs in: the execution's session and workspace,
@@ -357,6 +350,7 @@ struct CallScope<'a> {
     session: &'a Session,
     tenant_id: Uuid,
     session_id: Uuid,
+    execution_id: Uuid,
     tool_output_chars: usize,
 }
 
@@ -365,11 +359,10 @@ struct CallScope<'a> {
 /// case it is finished for this execution.
 async fn record_calls(
     scope: &CallScope<'_>,
-    already_published: bool,
     entry: Entry,
     calls: &[ChatToolCall],
 ) -> AppResult<Recorded> {
-    let outcomes = run_calls(scope, already_published, calls).await?;
+    let outcomes = run_calls(scope, calls).await?;
     if let [(_, Ran::Waits(question))] = outcomes.as_slice() {
         super::wait_for_a_person(
             scope.state,
@@ -379,14 +372,8 @@ async fn record_calls(
             question,
         )
         .await?;
-        return Ok(Recorded {
-            waiting: true,
-            published: false,
-        });
+        return Ok(Recorded { waiting: true });
     }
-    let published = outcomes
-        .iter()
-        .any(|(_, outcome)| matches!(outcome, Ran::Published(_)));
 
     let mut entries = Vec::with_capacity(outcomes.len() + 1);
     entries.push(entry);
@@ -407,10 +394,7 @@ async fn record_calls(
         });
     }
     commit_and_drain(scope.state, scope.tenant_id, scope.session_id, entries).await?;
-    Ok(Recorded {
-        waiting: false,
-        published,
-    })
+    Ok(Recorded { waiting: false })
 }
 
 /// Runs the calls of one turn, in the order the model made them, and logs each
@@ -418,17 +402,15 @@ async fn record_calls(
 /// left open for a person.
 async fn run_calls(
     scope: &CallScope<'_>,
-    already_published: bool,
     calls: &[ChatToolCall],
 ) -> AppResult<Vec<(ToolCall, Ran)>> {
-    let mut published = already_published;
     let mut outcomes = Vec::with_capacity(calls.len());
     for call in calls {
         let context = ToolContext {
             state: scope.state,
             session: scope.session,
             tenant_id: scope.tenant_id,
-            already_published: published,
+            execution_id: scope.execution_id,
             tool_output_chars: scope.tool_output_chars,
         };
         let tool_call = tool_call_of(call);
@@ -471,7 +453,6 @@ async fn run_calls(
                     }),
                 )
                 .await?;
-                published = true;
                 outcomes.push((tool_call, Ran::Published(result)));
             }
         }

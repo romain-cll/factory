@@ -39,9 +39,11 @@ pub struct ToolContext<'a> {
     pub state: &'a AppState,
     pub session: &'a Session,
     pub tenant_id: Uuid,
-    /// Whether this execution already wrote in the thread. An execution says one
-    /// thing, in one message: the tool that writes refuses a second one.
-    pub already_published: bool,
+    /// The execution this call belongs to. The publish guard is keyed by it in
+    /// the transcript (a marker entry), not in process memory, so a relayed
+    /// execution — a handover keeps the same id — still refuses a second
+    /// message (docs/architecture-execution.md, D7).
+    pub execution_id: Uuid,
     /// How much of its own output a tool may return, in characters, cut in the
     /// middle so the head and the tail both survive. Resolved once per execution
     /// from the `limits.tool_output_chars` rows (most specific rung of the

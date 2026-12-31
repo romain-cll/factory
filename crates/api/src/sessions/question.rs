@@ -78,6 +78,7 @@ pub async fn wait_for_a_person(
         (Some(channel_id), Some(thread_root_id)) => Some(
             messages::post(
                 &mut tx,
+                &state.queue,
                 tenant_id,
                 NewMessage {
                     channel_id,
@@ -97,7 +98,7 @@ pub async fn wait_for_a_person(
     tx.commit().await.map_err(AppError::Database)?;
 
     if let Some(posted) = written {
-        messages::announce(state, &posted).await;
+        messages::announce(state, &posted);
     }
     let session = load(state, tenant_id, session_id).await?;
     broadcast(state, &session);

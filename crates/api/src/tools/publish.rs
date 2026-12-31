@@ -5,12 +5,21 @@
 //! enforced: one execution says one thing, in one message. The tool keeps its own
 //! rules and posts through the shared service (`crate::messages`), so a mention in
 //! the message wakes the mentioned agents exactly like a human post does.
+//!
+//! The one-message-per-execution guard is a transcript fact, not process memory
+//! (docs/architecture-execution.md, D7): the tool writes a `marker` entry keyed by
+//! the `execution_id` in the same transaction as the message insert, under the
+//! session row lock. A relayed execution keeps its `execution_id`, so it still
+//! sees the marker the dead incarnation wrote and refuses a second message.
 
+use chrono::Utc;
 use serde_json::{json, Value};
+use sqlx::types::Json;
 use uuid::Uuid;
 
-use shared::error::{AppError, AppResult, ErrorCode};
+use shared::error::{AppError, ErrorCode};
 use shared::tool::{ToolFlags, ToolLocation, ToolResult, ToolSpec};
+use shared::transcript::{Entry, MarkerKind, Transcript};
 
 use crate::messages::{self, Author, NewMessage};
 
@@ -84,15 +93,19 @@ fn destination(context: &ToolContext<'_>) -> Result<(Uuid, Uuid), AppError> {
     Ok((channel_id, thread_root_id))
 }
 
+/// Why a publish did not happen.
+enum Refused {
+    /// The execution already published: the marker is in the transcript.
+    AlreadyPublished,
+    /// The message could not be written.
+    Failed(AppError),
+}
+
 /// Checks the message, then writes it in the thread of the session through the
-/// shared posting service. An execution that already spoke is answered with an
-/// error result, not a second message.
+/// shared posting service, with the marker of this execution in the same
+/// transaction. An execution that already spoke is answered with an error
+/// result, not a second message.
 pub async fn run(context: &ToolContext<'_>, args: &Value) -> Outcome {
-    if context.already_published {
-        return Outcome::Result(ToolResult::error(
-            "this execution already published its message: one execution says one thing, in one message. Do not call this tool again: finish your turn.",
-        ));
-    }
     let message = match check_arguments(args) {
         Ok(message) => message,
         Err(refused) => return Outcome::Result(refused),
@@ -105,41 +118,94 @@ pub async fn run(context: &ToolContext<'_>, args: &Value) -> Outcome {
             )));
         }
     };
-    let posted: AppResult<messages::Posted> = async {
-        let mut tx = context
-            .state
-            .pool
-            .begin()
-            .await
-            .map_err(AppError::Database)?;
-        let posted = messages::post(
-            &mut tx,
-            context.tenant_id,
-            NewMessage {
-                channel_id,
-                thread_root_id: Some(thread_root_id),
-                author: Author::Agent {
-                    agent_id: context.session.agent_id,
-                    session_id: Some(context.session.id),
-                },
-                kind: "text",
-                body: &message,
-            },
-        )
-        .await?;
-        tx.commit().await.map_err(AppError::Database)?;
-        Ok(posted)
-    }
-    .await;
-    match posted {
+    match write(context, channel_id, thread_root_id, &message).await {
         Ok(posted) => {
-            messages::announce(context.state, &posted).await;
+            messages::announce(context.state, &posted);
             Outcome::Published(ToolResult::ok("published"))
         }
-        Err(error) => Outcome::Result(ToolResult::error(format!(
+        Err(Refused::AlreadyPublished) => Outcome::Result(ToolResult::error(
+            "this execution already published its message: one execution says one thing, in one message. Do not call this tool again: finish your turn.",
+        )),
+        Err(Refused::Failed(error)) => Outcome::Result(ToolResult::error(format!(
             "the message could not be published: {error}"
         ))),
     }
+}
+
+/// The message insert and the marker write, in one transaction under the session
+/// row lock: a committed message always carries its marker, and a concurrent
+/// publish of the same execution sees the marker before it writes.
+async fn write(
+    context: &ToolContext<'_>,
+    channel_id: Uuid,
+    thread_root_id: Uuid,
+    message: &str,
+) -> Result<messages::Posted, Refused> {
+    let mut tx = context
+        .state
+        .pool
+        .begin()
+        .await
+        .map_err(|error| Refused::Failed(AppError::Database(error)))?;
+    let row = sqlx::query!(
+        r#"SELECT transcript AS "transcript: Json<Transcript>"
+           FROM agent_sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE"#,
+        context.session.id,
+        context.tenant_id
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|error| Refused::Failed(AppError::Database(error)))?
+    .ok_or_else(|| {
+        Refused::Failed(AppError::coded(
+            ErrorCode::SessionNotFound,
+            404,
+            format!("session {} not found", context.session.id),
+        ))
+    })?;
+    let mut transcript = row.transcript.0;
+    if transcript.has_published_marker(context.execution_id) {
+        return Err(Refused::AlreadyPublished);
+    }
+    let posted = messages::post(
+        &mut tx,
+        &context.state.queue,
+        context.tenant_id,
+        NewMessage {
+            channel_id,
+            thread_root_id: Some(thread_root_id),
+            author: Author::Agent {
+                agent_id: context.session.agent_id,
+                session_id: Some(context.session.id),
+            },
+            kind: "text",
+            body: message,
+        },
+    )
+    .await
+    .map_err(Refused::Failed)?;
+    transcript.entries.push(Entry::Marker {
+        id: Uuid::new_v4(),
+        at: Utc::now(),
+        execution_id: context.execution_id,
+        kind: MarkerKind::Published,
+    });
+    transcript.validate().map_err(|error| {
+        Refused::Failed(AppError::Internal(format!("invalid transcript: {error}")))
+    })?;
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET transcript = $3 WHERE id = $1 AND tenant_id = $2"#,
+        context.session.id,
+        context.tenant_id,
+        crate::sessions::document(&transcript).map_err(Refused::Failed)?
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| Refused::Failed(AppError::Database(error)))?;
+    tx.commit()
+        .await
+        .map_err(|error| Refused::Failed(AppError::Database(error)))?;
+    Ok(posted)
 }
 
 #[cfg(test)]

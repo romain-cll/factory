@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT msg_id AS \"msg_id!\", message AS \"message!\" FROM pgmq.read($1::text, $2::integer, 1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "msg_id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "message!",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "ed2f5af541762189bc557caf230be57c3781d08e4a05d2467097174757d46718"
+}
