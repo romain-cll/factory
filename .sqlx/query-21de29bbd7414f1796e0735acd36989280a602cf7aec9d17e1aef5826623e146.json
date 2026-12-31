@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions\n           SET status = 'failed', error_code = $1, error_message = $2, last_activity_at = now()\n           WHERE status = 'running' AND ($3::uuid IS NULL OR tenant_id = $3)\n           RETURNING id, transcript AS \"transcript: Json<Transcript>\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "transcript: Json<Transcript>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "21de29bbd7414f1796e0735acd36989280a602cf7aec9d17e1aef5826623e146"
+}

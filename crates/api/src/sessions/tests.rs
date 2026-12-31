@@ -1521,13 +1521,16 @@ async fn the_heartbeat_renews_the_lease_for_the_whole_execution() {
 }
 
 #[tokio::test]
-async fn the_reconciliation_leaves_a_fresh_lease_and_fails_an_expired_one() {
+async fn the_reconciliation_fails_every_running_session_regardless_of_its_lease() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
     let fresh_id = fixture.mention_without_start("hello <@agent>").await;
     let expired_id = fixture
         .mention_in_new_thread_without_start("hello again <@agent>")
+        .await;
+    let bare_id = fixture
+        .mention_in_new_thread_without_start("hello once more <@agent>")
         .await;
     let other_worker = Uuid::new_v4();
     lease_as(&fixture.pool, fresh_id, other_worker, false).await;
@@ -1536,24 +1539,26 @@ async fn the_reconciliation_leaves_a_fresh_lease_and_fails_an_expired_one() {
     let reconciled = reconcile(&fixture.pool, Some(fixture.tenant_id))
         .await
         .expect("a reconciliation");
-    assert_eq!(reconciled, 1, "only the expired lease is swept");
-
-    let fresh = super::load(&fixture.state, fixture.tenant_id, fresh_id)
-        .await
-        .expect("the fresh session");
     assert_eq!(
-        fresh.status,
-        SessionStatus::Running,
-        "a fresh lease is left untouched: another worker owns it"
+        reconciled, 3,
+        "at N=1 every running session is swept, whatever its lease"
     );
-    let (_, owner, _) = lease_of(&fixture.pool, fresh_id).await;
-    assert_eq!(owner, Some(other_worker), "the owner is unchanged");
 
-    let expired = super::load(&fixture.state, fixture.tenant_id, expired_id)
-        .await
-        .expect("the expired session");
-    assert_eq!(expired.status, SessionStatus::Failed);
-    assert_eq!(expired.error_code.as_deref(), Some("session.interrupted"));
+    for (session_id, lease) in [
+        (fresh_id, "a fresh lease"),
+        (expired_id, "an expired lease"),
+        (bare_id, "no lease at all"),
+    ] {
+        let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+            .await
+            .expect("the swept session");
+        assert_eq!(
+            session.status,
+            SessionStatus::Failed,
+            "a running session with {lease} is failed at boot: no executor holds it at N=1"
+        );
+        assert_eq!(session.error_code.as_deref(), Some("session.interrupted"));
+    }
 }
 
 #[tokio::test]
