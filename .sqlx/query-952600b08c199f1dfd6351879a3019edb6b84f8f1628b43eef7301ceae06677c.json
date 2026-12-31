@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions\n           SET transcript = $3, status = 'running', error_code = NULL, error_message = NULL,\n               execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL,\n               replay_attempts = 0,\n               last_activity_at = now()\n           WHERE id = $1 AND tenant_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "952600b08c199f1dfd6351879a3019edb6b84f8f1628b43eef7301ceae06677c"
+}

@@ -166,3 +166,57 @@ pub async fn commit_stopped(
     tx.commit().await.map_err(AppError::Database)?;
     Ok(())
 }
+
+/// Closes the calls a dead incarnation left open (docs/architecture-execution.md,
+/// D6): a relayed execution re-asks the model from the transcript its previous
+/// incarnation was writing, and a provider refuses a dangling tool call, so the
+/// open calls are closed with error results before the first projection. Runs in
+/// one transaction under the row lock, so the close cannot race a concurrent
+/// writer, and only when the row is still `running` — a stop owns the transcript
+/// of a cancelled row. No open call means no write: a normal execution start
+/// costs the read it already does.
+pub async fn close_open_calls(
+    state: &AppState,
+    tenant_id: Uuid,
+    session_id: Uuid,
+) -> AppResult<()> {
+    let mut tx = state.pool.begin().await.map_err(AppError::Database)?;
+    let row = sqlx::query!(
+        r#"SELECT status AS "status: SessionStatus",
+                  transcript AS "transcript: Json<Transcript>"
+           FROM agent_sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE"#,
+        session_id,
+        tenant_id
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::Database)?;
+    let Some(row) = row else {
+        tx.rollback().await.map_err(AppError::Database)?;
+        return Ok(());
+    };
+    if row.status != SessionStatus::Running {
+        tx.rollback().await.map_err(AppError::Database)?;
+        return Ok(());
+    }
+    let mut transcript = row.transcript.0;
+    if transcript.close_unanswered("interrupted", Utc::now()) == 0 {
+        tx.rollback().await.map_err(AppError::Database)?;
+        return Ok(());
+    }
+    transcript
+        .validate()
+        .map_err(|e| AppError::Internal(format!("invalid transcript: {e}")))?;
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET transcript = $3, last_activity_at = now()
+           WHERE id = $1 AND tenant_id = $2"#,
+        session_id,
+        tenant_id,
+        document(&transcript)?
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(AppError::Database)?;
+    tx.commit().await.map_err(AppError::Database)?;
+    Ok(())
+}

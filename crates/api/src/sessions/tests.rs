@@ -203,12 +203,13 @@ async fn seed(pool: &PgPool, ids: &Ids, ciphertext: &[u8]) {
 }
 
 /// The lease a test process holds unless a test overrides it: a per-test owner
-/// id, so two fixtures never share one, and the D5 default timings.
+/// id, so two fixtures never share one, and the D5/D6 default timings.
 fn test_lease() -> super::Lease {
     super::Lease {
         owner: Uuid::new_v4(),
         ttl: chrono::Duration::seconds(30),
         heartbeat: chrono::Duration::seconds(5),
+        max_replays: 3,
     }
 }
 
@@ -362,10 +363,16 @@ impl Fixture {
     /// takes after dequeuing the wake job. The tests that do not run a worker
     /// loop drive the same steps directly.
     async fn adopt_and_run(&self, session_id: Uuid) {
-        let row = super::claim(&self.state, self.tenant_id, session_id)
+        let row = match super::claim(&self.state, self.tenant_id, session_id)
             .await
             .expect("a claim")
-            .expect("an armed session is claimable");
+        {
+            super::ClaimOutcome::Claimed(row) => row,
+            super::ClaimOutcome::Refused => panic!("an armed session is claimable, got a refusal"),
+            super::ClaimOutcome::Poisoned(_) => {
+                panic!("an armed session is claimable, got a poison")
+            }
+        };
         let execution_id = row
             .execution_id
             .expect("a claimed session carries an execution id");
@@ -571,6 +578,16 @@ impl Fixture {
             crate::notify::listen_ws_ready(state, ready).await;
         }));
         wait.await.expect("the ws listener is listening");
+    }
+
+    /// Starts a worker loop on this fixture's state that runs until the test
+    /// ends, for the tests that drive the queue end to end but set the scene
+    /// before any worker may dequeue.
+    fn start_worker(&mut self, config: crate::worker::WorkerConfig) {
+        let state = self.state.clone();
+        self.listeners.push(tokio::spawn(async move {
+            let _ = crate::worker::run_until(state, config, std::future::pending::<()>()).await;
+        }));
     }
 
     /// Waits until a provider call is in flight.
@@ -1287,7 +1304,7 @@ async fn a_second_session_for_the_same_agent_and_thread_is_refused() {
 }
 
 #[tokio::test]
-async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() {
+async fn a_restart_replays_what_was_in_flight_and_keeps_what_waits_for_a_person() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
@@ -1295,34 +1312,6 @@ async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() 
     let waiting_id = fixture
         .mention_in_new_thread_without_start("hello again <@agent>")
         .await;
-    let unanswered = Transcript {
-        version: shared::transcript::TRANSCRIPT_VERSION,
-        entries: vec![
-            Entry::User {
-                id: Uuid::new_v4(),
-                at: chrono::Utc::now(),
-                text: "a question".to_string(),
-            },
-            Entry::Assistant {
-                id: Uuid::new_v4(),
-                at: chrono::Utc::now(),
-                text: String::new(),
-                calls: vec![ToolCall {
-                    id: "call_1".to_string(),
-                    name: waiting_tool(),
-                    args: serde_json::json!({ "question": "which one?" }),
-                }],
-            },
-        ],
-    };
-    sqlx::query!(
-        r#"UPDATE agent_sessions SET status = 'running', transcript = $2 WHERE id = $1"#,
-        session_id,
-        serde_json::to_value(&unanswered).expect("a document")
-    )
-    .execute(&fixture.pool)
-    .await
-    .expect("a running session");
     sqlx::query!(
         r#"UPDATE agent_sessions SET status = 'waiting_user' WHERE id = $1"#,
         waiting_id
@@ -1331,23 +1320,28 @@ async fn a_restart_fails_what_was_in_flight_and_keeps_what_waits_for_a_person() 
     .await
     .expect("a waiting session");
 
-    let reconciled = reconcile(&fixture.pool, Some(fixture.tenant_id))
+    let reconciled = reconcile(&fixture.pool, &fixture.state.queue, Some(fixture.tenant_id))
         .await
         .expect("a reconciliation");
-    assert!(reconciled >= 1);
+    assert_eq!(
+        reconciled, 0,
+        "both running rows still hold their wake job: the redelivery replays them, boot does not duplicate it"
+    );
 
-    let failed = super::load(&fixture.state, fixture.tenant_id, session_id)
+    let replayed = super::load(&fixture.state, fixture.tenant_id, session_id)
         .await
-        .expect("the failed session");
-    assert_eq!(failed.status, SessionStatus::Failed);
-    assert_eq!(failed.error_code.as_deref(), Some("session.interrupted"));
-    assert!(
-        failed.transcript.validate().is_ok(),
-        "the unanswered call was closed by an error result"
+        .expect("the replayed session");
+    assert_eq!(
+        replayed.status,
+        SessionStatus::Running,
+        "a running row with a queued job is left for its redelivery"
     );
     assert_eq!(
-        failed.transcript.entries.last().map(Entry::role),
-        Some("tool")
+        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
+            .await
+            .len(),
+        1,
+        "the original job is still the only one"
     );
 
     let waiting = super::load(&fixture.state, fixture.tenant_id, waiting_id)
@@ -1395,6 +1389,30 @@ async fn lease_as(pool: &PgPool, session_id: Uuid, owner: Uuid, expired: bool) {
     .expect("a lease");
 }
 
+/// The replay counter of a session row, read straight from the database.
+async fn replays_of(pool: &PgPool, session_id: Uuid) -> i32 {
+    sqlx::query_scalar!(
+        r#"SELECT replay_attempts FROM agent_sessions WHERE id = $1"#,
+        session_id
+    )
+    .fetch_one(pool)
+    .await
+    .expect("the session row")
+}
+
+/// Claims a session and unwraps the claimed row, for the tests that expect the
+/// claim to succeed.
+async fn claimed(fixture: &Fixture, session_id: Uuid) -> super::SessionRow {
+    match super::claim(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a claim")
+    {
+        super::ClaimOutcome::Claimed(row) => row,
+        super::ClaimOutcome::Refused => panic!("the session is claimable, got a refusal"),
+        super::ClaimOutcome::Poisoned(_) => panic!("the session is claimable, got a poison"),
+    }
+}
+
 #[tokio::test]
 async fn an_armed_claim_adopts_the_lease_and_keeps_its_execution() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
@@ -1404,10 +1422,7 @@ async fn an_armed_claim_adopts_the_lease_and_keeps_its_execution() {
     let (armed_execution, _, _) = lease_of(&fixture.pool, session_id).await;
     let armed_execution = armed_execution.expect("the waking transaction mints an execution id");
 
-    let claimed = super::claim(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a claim")
-        .expect("an armed session is claimable");
+    let claimed = claimed(&fixture, session_id).await;
     assert_eq!(claimed.status, SessionStatus::Running);
     assert_eq!(
         claimed.execution_id,
@@ -1425,6 +1440,11 @@ async fn an_armed_claim_adopts_the_lease_and_keeps_its_execution() {
         expires.expect("a claim sets the deadline") > chrono::Utc::now(),
         "the adopted lease is fresh"
     );
+    assert_eq!(
+        replays_of(&fixture.pool, session_id).await,
+        0,
+        "an adoption is the first claim of the execution, not a replay"
+    );
 }
 
 #[tokio::test]
@@ -1439,7 +1459,7 @@ async fn an_idle_session_is_not_claimable() {
         .await
         .expect("a claim");
     assert!(
-        claimed.is_none(),
+        matches!(claimed, super::ClaimOutcome::Refused),
         "every job is enqueued by a transaction that already armed its row: a job that finds an idle row is stale and must not start a new execution"
     );
 }
@@ -1454,10 +1474,7 @@ async fn a_running_session_with_an_expired_lease_is_handed_over_keeping_its_exec
     let execution_id = execution_id.expect("the waking transaction mints an execution id");
     lease_as(&fixture.pool, session_id, Uuid::new_v4(), true).await;
 
-    let claimed = super::claim(&fixture.state, fixture.tenant_id, session_id)
-        .await
-        .expect("a claim")
-        .expect("an expired lease is handable over");
+    let claimed = claimed(&fixture, session_id).await;
     assert_eq!(
         claimed.execution_id,
         Some(execution_id),
@@ -1472,6 +1489,11 @@ async fn a_running_session_with_an_expired_lease_is_handed_over_keeping_its_exec
     assert!(
         expires.expect("a deadline") > chrono::Utc::now(),
         "the taken-over lease is fresh"
+    );
+    assert_eq!(
+        replays_of(&fixture.pool, session_id).await,
+        1,
+        "the handover counts one replay against the poison pill"
     );
 }
 
@@ -1488,7 +1510,7 @@ async fn a_running_session_with_a_fresh_lease_refuses_the_claim() {
         .await
         .expect("a claim");
     assert!(
-        claimed.is_none(),
+        matches!(claimed, super::ClaimOutcome::Refused),
         "a fresh lease means another worker owns the session"
     );
     let (_, owner, _) = lease_of(&fixture.pool, session_id).await;
@@ -1500,13 +1522,15 @@ async fn a_running_session_with_a_fresh_lease_refuses_the_claim() {
 }
 
 #[tokio::test]
-async fn a_finish_carrying_a_stale_execution_id_does_not_touch_the_row() {
+async fn a_finish_carrying_a_stale_execution_id_or_owner_does_not_touch_the_row() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
     let session_id = fixture.mention_without_start("hello <@agent>").await;
-    let (execution_id, _, _) = lease_of(&fixture.pool, session_id).await;
-    let execution_id = execution_id.expect("an execution id");
+    let claimed = claimed(&fixture, session_id).await;
+    let execution_id = claimed
+        .execution_id
+        .expect("a claimed session carries an execution id");
 
     let stale = super::finish(
         &fixture.state,
@@ -1519,6 +1543,22 @@ async fn a_finish_carrying_a_stale_execution_id_does_not_touch_the_row() {
     .await
     .expect("a finish");
     assert!(stale.is_none(), "a stale execution id is fenced out");
+
+    let other = fixture.second_state();
+    let foreign = super::finish(
+        &other,
+        fixture.tenant_id,
+        session_id,
+        execution_id,
+        SessionStatus::Done,
+        None,
+    )
+    .await
+    .expect("a finish");
+    assert!(
+        foreign.is_none(),
+        "a relay keeps the same execution id, so the owner fence is what fences off the previous incarnation"
+    );
     let row = sqlx::query!(
         r#"SELECT status AS "status: SessionStatus", execution_id FROM agent_sessions WHERE id = $1"#,
         session_id
@@ -1550,6 +1590,7 @@ async fn the_heartbeat_renews_the_lease_for_the_whole_execution() {
         owner: Uuid::new_v4(),
         ttl: chrono::Duration::seconds(30),
         heartbeat: chrono::Duration::milliseconds(100),
+        max_replays: 3,
     };
     let Some(fixture) = fixture_with_lease(Some(gate.clone()), Vec::new(), lease).await else {
         return;
@@ -1584,7 +1625,7 @@ async fn the_heartbeat_renews_the_lease_for_the_whole_execution() {
 }
 
 #[tokio::test]
-async fn the_reconciliation_leaves_fresh_leases_and_fails_orphaned_ones() {
+async fn the_reconciliation_leaves_fresh_leases_and_queued_jobs_and_reenqueues_the_rest() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
@@ -1598,13 +1639,14 @@ async fn the_reconciliation_leaves_fresh_leases_and_fails_orphaned_ones() {
     let other_worker = Uuid::new_v4();
     lease_as(&fixture.pool, fresh_id, other_worker, false).await;
     lease_as(&fixture.pool, expired_id, other_worker, true).await;
+    crate::queue::delete_queue_rows(&fixture.pool, &fixture.state.queue, bare_id).await;
 
-    let reconciled = reconcile(&fixture.pool, Some(fixture.tenant_id))
+    let reconciled = reconcile(&fixture.pool, &fixture.state.queue, Some(fixture.tenant_id))
         .await
         .expect("a reconciliation");
     assert_eq!(
-        reconciled, 2,
-        "the expired lease and the lease-less row are orphaned; the fresh lease is left to its worker"
+        reconciled, 1,
+        "only the lease-less row without a job is re-enqueued: the fresh lease is left to its worker, and the expired-lease row still holds its job"
     );
 
     let fresh = super::load(&fixture.state, fixture.tenant_id, fresh_id)
@@ -1618,20 +1660,37 @@ async fn the_reconciliation_leaves_fresh_leases_and_fails_orphaned_ones() {
     let (_, owner, _) = lease_of(&fixture.pool, fresh_id).await;
     assert_eq!(owner, Some(other_worker), "the fresh lease is untouched");
 
-    for (session_id, lease) in [
-        (expired_id, "an expired lease"),
-        (bare_id, "no lease at all"),
-    ] {
-        let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+    let expired = super::load(&fixture.state, fixture.tenant_id, expired_id)
+        .await
+        .expect("the expired session");
+    assert_eq!(
+        expired.status,
+        SessionStatus::Running,
+        "an orphaned row whose job still exists is left for the redelivery"
+    );
+    assert_eq!(
+        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, expired_id)
             .await
-            .expect("the swept session");
-        assert_eq!(
-            session.status,
-            SessionStatus::Failed,
-            "a running session with {lease} is orphaned and failed at boot"
-        );
-        assert_eq!(session.error_code.as_deref(), Some("session.interrupted"));
-    }
+            .len(),
+        1,
+        "the expired-lease row keeps its original job, not a duplicate"
+    );
+
+    let bare = super::load(&fixture.state, fixture.tenant_id, bare_id)
+        .await
+        .expect("the re-enqueued session");
+    assert_eq!(
+        bare.status,
+        SessionStatus::Running,
+        "a re-enqueued row stays running: the relay resumes it, nothing fails it"
+    );
+    let rows = crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, bare_id).await;
+    assert_eq!(rows.len(), 1, "the jobless row got exactly one new job");
+    assert_eq!(
+        rows[0].1["attempt"],
+        serde_json::json!(1),
+        "the re-enqueued job carries the replay it arms"
+    );
 }
 
 #[tokio::test]
@@ -2761,4 +2820,577 @@ async fn solo_all_a_stop_aborts_a_streaming_execution() {
         }
     }
     gate.notify_one();
+}
+
+/// Roadmap step 6 (D6), boot replay end to end: an orphaned `running` row whose
+/// job the queue lost is re-enqueued by the boot reconciliation, and a worker
+/// relays the execution through the claim handover — same `execution_id`, one
+/// replay counted, work finished, nothing user-visible failed.
+#[tokio::test]
+async fn a_boot_replay_reenqueues_an_orphaned_row_and_a_worker_relays_it() {
+    let Some(mut fixture) = build_fixture(
+        None,
+        vec![vec![publish_call("call_1", "the api is down")]],
+        test_lease(),
+        None,
+    )
+    .await
+    else {
+        return;
+    };
+    let dead_worker = Uuid::new_v4();
+    let session_id = arm_leased(
+        &fixture,
+        "hello <@agent>",
+        dead_worker,
+        "now() - interval '1 minute'",
+    )
+    .await;
+    let (armed_execution, _, _) = lease_of(&fixture.pool, session_id).await;
+    let armed_execution = armed_execution.expect("the waking transaction minted an execution id");
+    crate::queue::delete_queue_rows(&fixture.pool, &fixture.state.queue, session_id).await;
+
+    let reenqueued = reconcile(&fixture.pool, &fixture.state.queue, Some(fixture.tenant_id))
+        .await
+        .expect("a reconciliation");
+    assert_eq!(reenqueued, 1, "the jobless orphaned row is re-enqueued");
+    let rows = crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        rows[0].1["attempt"],
+        serde_json::json!(1),
+        "the re-enqueued job carries the replay it arms"
+    );
+
+    fixture.start_worker(test_worker_config());
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(
+        session.status,
+        SessionStatus::Done,
+        "the relayed execution finished its work"
+    );
+    let (execution_id, owner, _) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        execution_id,
+        Some(armed_execution),
+        "the handover relays the same execution, it is not a new one"
+    );
+    assert_eq!(
+        owner,
+        Some(fixture.state.lease.owner),
+        "the relaying worker took over the lease"
+    );
+    assert_eq!(
+        replays_of(&fixture.pool, session_id).await,
+        1,
+        "the handover counted one replay against the poison pill"
+    );
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the api is down".to_string()],
+        "the relayed execution published its answer"
+    );
+    fixture.wait_for_job_gone(session_id).await;
+    let events = fixture.wait_for_events(session_id, 5).await;
+    assert!(
+        events
+            .iter()
+            .any(|(event_type, _, _)| event_type == "recovering"),
+        "the boot re-enqueue is logged as a recovery: {events:?}"
+    );
+}
+
+/// Roadmap step 6, dedup story: if a re-enqueue ever duplicates an existing
+/// job, the duplicates self-resolve — the claim refuses the second job while
+/// the first execution holds a fresh lease, and the worker deletes it as stale
+/// once the session is closed. One execution runs, never two.
+#[tokio::test]
+async fn a_duplicate_job_self_resolves_through_the_claim_guards() {
+    let Some(mut fixture) = build_fixture(None, Vec::new(), test_lease(), None).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let mut tx = fixture.pool.begin().await.expect("a transaction");
+    crate::queue::enqueue(
+        &mut tx,
+        &fixture.state.queue,
+        &crate::queue::WakeJob {
+            tenant_id: fixture.tenant_id,
+            session_id,
+            attempt: 1,
+        },
+    )
+    .await
+    .expect("a duplicate job");
+    tx.commit().await.expect("a commit");
+    assert_eq!(
+        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
+            .await
+            .len(),
+        2,
+        "the scene holds two jobs for one session"
+    );
+
+    fixture.start_worker(crate::worker::WorkerConfig {
+        visibility_timeout: Duration::from_secs(1),
+        visibility_heartbeat: Duration::from_millis(500),
+        poll: Duration::from_millis(20),
+    });
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    fixture.wait_for_job_gone(session_id).await;
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        2,
+        "exactly one execution ran: the duplicate was refused, then deleted as stale"
+    );
+    assert_eq!(
+        replays_of(&fixture.pool, session_id).await,
+        0,
+        "the duplicate never handed over: it was refused on the fresh lease"
+    );
+}
+
+/// Roadmap step 6 (D6), poison pill boundary: handovers increment
+/// `replay_attempts`, and the claim that would exceed the bound fails the
+/// session with `session.replay_exhausted` instead of relaying it — fail-fast,
+/// no extra queue cycle.
+#[tokio::test]
+async fn the_poison_pill_fails_the_session_at_the_claim_that_would_exceed_the_bound() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let (armed_execution, _, _) = lease_of(&fixture.pool, session_id).await;
+    let armed_execution = armed_execution.expect("an execution id");
+    let max = fixture.state.lease.max_replays;
+
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET replay_attempts = $2 WHERE id = $1"#,
+        session_id,
+        i32::try_from(max).expect("a small bound") - 1
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a replay count");
+    lease_as(&fixture.pool, session_id, Uuid::new_v4(), true).await;
+
+    let handed_over = claimed(&fixture, session_id).await;
+    assert_eq!(
+        handed_over.execution_id,
+        Some(armed_execution),
+        "the last allowed handover still relays the same execution"
+    );
+    assert_eq!(
+        replays_of(&fixture.pool, session_id).await,
+        i32::try_from(max).expect("a small bound"),
+        "the handover incremented the replay counter to the bound"
+    );
+
+    lease_as(&fixture.pool, session_id, fixture.state.lease.owner, true).await;
+    let poisoned = super::claim(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a claim");
+    let super::ClaimOutcome::Poisoned(session) = poisoned else {
+        panic!("the claim that would exceed the bound poisons the session");
+    };
+    assert_eq!(session.status, SessionStatus::Failed);
+    assert_eq!(
+        session.error_code.as_deref(),
+        Some("session.replay_exhausted")
+    );
+    assert_eq!(
+        session.error_message.as_deref(),
+        Some("the session was interrupted too many times and could not be replayed"),
+        "a clean English detail, never a raw error"
+    );
+    assert_eq!(
+        replays_of(&fixture.pool, session_id).await,
+        i32::try_from(max).expect("a small bound"),
+        "the poison does not count itself as a replay"
+    );
+    let (_, owner, _) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        owner,
+        Some(fixture.state.lease.owner),
+        "the poison takes no lease: no execution starts"
+    );
+
+    let again = super::claim(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a claim");
+    assert!(
+        matches!(again, super::ClaimOutcome::Refused),
+        "a failed session is never handed over again"
+    );
+}
+
+/// Roadmap step 6 (D6), poison pill end to end: the worker dequeues the job of
+/// an exhausted session, the claim fails it, the room is notified through the
+/// WS fan-out, the job is consumed, and no further handover occurs — a stale
+/// job for the failed session is deleted without starting an execution.
+#[tokio::test]
+async fn a_poisoned_claim_notifies_the_room_and_consumes_the_job() {
+    let Some(mut fixture) = fixture_with_worker(None, Vec::new(), test_worker_config()).await
+    else {
+        return;
+    };
+    let api = fixture.second_state();
+    fixture.listen_ws(api.clone()).await;
+    let mut room = api.ws_hub.subscribe(fixture.channel_id);
+
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    sqlx::query!(
+        r#"UPDATE agent_sessions SET replay_attempts = $2 WHERE id = $1"#,
+        session_id,
+        i32::try_from(fixture.state.lease.max_replays).expect("a small bound")
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a replay count");
+    lease_as(&fixture.pool, session_id, Uuid::new_v4(), true).await;
+
+    let session = fixture.wait_for(session_id, &[SessionStatus::Failed]).await;
+    assert_eq!(
+        session.error_code.as_deref(),
+        Some("session.replay_exhausted")
+    );
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        0,
+        "no execution ever started"
+    );
+    fixture.wait_for_job_gone(session_id).await;
+
+    let frame = next_frame(&mut room).await;
+    let event: WsEvent = serde_json::from_str(&frame).expect("a ws event");
+    match event {
+        WsEvent::SessionUpdated {
+            session: pushed, ..
+        } => {
+            assert_eq!(pushed.id, session_id);
+            assert_eq!(pushed.status, SessionStatus::Failed);
+            assert_eq!(
+                pushed.error_code.as_deref(),
+                Some("session.replay_exhausted"),
+                "the room learns the failure through the notify"
+            );
+        }
+        other => panic!("expected a session_updated frame, got {other:?}"),
+    }
+
+    let mut tx = fixture.pool.begin().await.expect("a transaction");
+    crate::queue::enqueue(
+        &mut tx,
+        &fixture.state.queue,
+        &crate::queue::WakeJob {
+            tenant_id: fixture.tenant_id,
+            session_id,
+            attempt: 4,
+        },
+    )
+    .await
+    .expect("a stale job");
+    tx.commit().await.expect("a commit");
+    fixture.wait_for_job_gone(session_id).await;
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        0,
+        "a stale job for the failed session is deleted, never executed"
+    );
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    assert_eq!(session.status, SessionStatus::Failed);
+    assert_eq!(
+        session.error_code.as_deref(),
+        Some("session.replay_exhausted"),
+        "no further handover overwrote the failure"
+    );
+}
+
+/// Roadmap step 6 (D6): replay triggers only on infra interruption, never on a
+/// self-failed execution — the `finish()` path writes `failed`, the
+/// reconciliation only re-enqueues `running` rows, and a stale job finding the
+/// failed row is deleted without re-running it.
+#[tokio::test]
+async fn a_self_failed_execution_is_never_replayed() {
+    let forever: Vec<Vec<ChatToolCall>> = (0..20)
+        .map(|turn| {
+            vec![ChatToolCall {
+                id: format!("call_{turn}"),
+                name: "nonexistent".to_string(),
+                arguments: "{}".to_string(),
+            }]
+        })
+        .collect();
+    let Some(fixture) = fixture_with_worker(None, forever, test_worker_config()).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("loop forever <@agent>").await;
+    let session = fixture.wait_for(session_id, &[SessionStatus::Failed]).await;
+    assert_eq!(
+        session.error_code.as_deref(),
+        Some("session.too_many_steps"),
+        "the execution failed itself through the finish path"
+    );
+    fixture.wait_for_job_gone(session_id).await;
+    let calls = fixture.calls.load(Ordering::SeqCst);
+
+    let reenqueued = reconcile(&fixture.pool, &fixture.state.queue, Some(fixture.tenant_id))
+        .await
+        .expect("a reconciliation");
+    assert_eq!(
+        reenqueued, 0,
+        "the boot reconciliation only re-enqueues running rows"
+    );
+    assert!(
+        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
+            .await
+            .is_empty(),
+        "no job was re-enqueued for the self-failed session"
+    );
+
+    let mut tx = fixture.pool.begin().await.expect("a transaction");
+    crate::queue::enqueue(
+        &mut tx,
+        &fixture.state.queue,
+        &crate::queue::WakeJob {
+            tenant_id: fixture.tenant_id,
+            session_id,
+            attempt: 2,
+        },
+    )
+    .await
+    .expect("a stale job");
+    tx.commit().await.expect("a commit");
+    fixture.wait_for_job_gone(session_id).await;
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        calls,
+        "the stale job was deleted without re-running the failed execution"
+    );
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    assert_eq!(session.status, SessionStatus::Failed);
+    assert_eq!(
+        session.error_code.as_deref(),
+        Some("session.too_many_steps")
+    );
+}
+
+/// Roadmap step 6 (D6), graceful release unit: releasing a held lease zeroes
+/// the row's lease deadline and the message's visibility timeout, fenced by
+/// `execution_id` and `lease_owner`.
+#[tokio::test]
+async fn a_release_zeroes_the_lease_deadline_and_the_message_visibility() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let claimed = claimed(&fixture, session_id).await;
+    let execution_id = claimed
+        .execution_id
+        .expect("a claimed session carries an execution id");
+    let rows = crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id).await;
+    let msg_id = rows[0].0;
+
+    let released = crate::worker::release_lease(
+        &fixture.state,
+        session_id,
+        fixture.tenant_id,
+        execution_id,
+        msg_id,
+    )
+    .await;
+    assert!(released, "the held lease is released");
+    let (_, owner, expires) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        owner,
+        Some(fixture.state.lease.owner),
+        "the release keeps the owner: the next claim hands over, not adopts"
+    );
+    assert!(
+        expires.expect("a deadline") <= chrono::Utc::now(),
+        "the lease deadline is zeroed for a near-instant handover"
+    );
+    assert!(
+        crate::queue::visibility_of(&fixture.pool, &fixture.state.queue, msg_id).await
+            <= chrono::Utc::now(),
+        "the message visibility is zeroed for an immediate redelivery"
+    );
+
+    let fenced = crate::worker::release_lease(
+        &fixture.state,
+        session_id,
+        fixture.tenant_id,
+        Uuid::new_v4(),
+        msg_id,
+    )
+    .await;
+    assert!(
+        !fenced,
+        "a release carrying a stale execution id touches nothing"
+    );
+}
+
+/// The scene of a deploy: a worker holding an execution blocked on the gate,
+/// then the shutdown signal. The worker loop is started with a triggerable
+/// shutdown, the execution is in flight, the trigger stops the loop and
+/// releases the held lease. Returns the scene once the loop has stopped.
+struct DeployScene {
+    fixture: Fixture,
+    gate: Arc<Notify>,
+    session_id: Uuid,
+    armed_execution: Uuid,
+    msg_id: i64,
+}
+
+async fn deploy_scene() -> Option<DeployScene> {
+    let gate = Arc::new(Notify::new());
+    let lease = super::Lease {
+        owner: Uuid::new_v4(),
+        ttl: chrono::Duration::seconds(30),
+        heartbeat: chrono::Duration::seconds(3600),
+        max_replays: 3,
+    };
+    let config = crate::worker::WorkerConfig {
+        visibility_timeout: Duration::from_secs(60),
+        visibility_heartbeat: Duration::from_secs(3600),
+        poll: Duration::from_millis(20),
+    };
+    let fixture = build_fixture(
+        Some(gate.clone()),
+        vec![vec![publish_call("call_1", "the api is down")]],
+        lease,
+        None,
+    )
+    .await?;
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+    let first = {
+        let state = fixture.state.clone();
+        tokio::spawn(async move {
+            let _ = crate::worker::run_until(state, config, async move {
+                let _ = stop_rx.await;
+            })
+            .await;
+        })
+    };
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let (armed_execution, _, _) = lease_of(&fixture.pool, session_id).await;
+    let armed_execution = armed_execution.expect("an execution id");
+    fixture.wait_for_calls(1).await;
+    let rows = crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id).await;
+    let msg_id = rows[0].0;
+    stop_tx.send(()).expect("the shutdown signal");
+    first.await.expect("the worker loop stops");
+    Some(DeployScene {
+        fixture,
+        gate,
+        session_id,
+        armed_execution,
+        msg_id,
+    })
+}
+
+/// Roadmap step 6 (D6), deploy semantics end to end: the shutdown signal stops
+/// the worker loop, the release zeroes the held lease and the message
+/// visibility, and a second worker relays the interrupted execution through
+/// the claim handover — same `execution_id`, one replay counted, the late
+/// finish of the interrupted incarnation fenced off. A deploy is a brief
+/// interruption plus an automatic relay, not a user-visible failure.
+#[tokio::test]
+async fn a_shutdown_releases_the_lease_and_a_second_worker_relays_the_execution() {
+    let Some(scene) = deploy_scene().await else {
+        return;
+    };
+    let DeployScene {
+        fixture,
+        gate,
+        session_id,
+        armed_execution,
+        msg_id,
+    } = scene;
+    let (_, _, expires) = lease_of(&fixture.pool, session_id).await;
+    assert!(
+        expires.expect("a deadline") <= chrono::Utc::now(),
+        "the shutdown zeroed the held lease"
+    );
+    assert!(
+        crate::queue::visibility_of(&fixture.pool, &fixture.state.queue, msg_id).await
+            <= chrono::Utc::now(),
+        "the shutdown zeroed the message visibility"
+    );
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    assert_eq!(
+        session.status,
+        SessionStatus::Running,
+        "the interrupted execution wrote no outcome"
+    );
+
+    let second_state = fixture.second_state();
+    let second_owner = second_state.lease.owner;
+    let second = {
+        tokio::spawn(async move {
+            let _ = crate::worker::run_until(
+                second_state,
+                test_worker_config(),
+                std::future::pending::<()>(),
+            )
+            .await;
+        })
+    };
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(
+        session.status,
+        SessionStatus::Done,
+        "the relayed execution finished its work"
+    );
+    let (execution_id, owner, _) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        execution_id,
+        Some(armed_execution),
+        "the relay keeps the same execution"
+    );
+    assert_eq!(
+        owner,
+        Some(second_owner),
+        "the second worker took over the lease"
+    );
+    assert_eq!(
+        replays_of(&fixture.pool, session_id).await,
+        1,
+        "the handover counted one replay"
+    );
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the api is down".to_string()],
+        "the relayed execution published its answer"
+    );
+
+    gate.notify_one();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    assert_eq!(
+        session.status,
+        SessionStatus::Done,
+        "the interrupted incarnation's late finish is fenced off"
+    );
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the api is down".to_string()],
+        "no second message was published"
+    );
+    second.abort();
 }

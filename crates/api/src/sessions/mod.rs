@@ -46,8 +46,8 @@ use crate::routes::AppState;
 /// here — the fence every execution threads — and it is never mapped into the
 /// public `Session`: the lease columns are engine state, and the other three
 /// (`lease_owner`, `lease_expires_at`, `replay_attempts`) are written by the
-/// claims, adoptions and heartbeats and read by the reconciliation and the
-/// tests straight from the database.
+/// claims, adoptions and heartbeats, enforced by the claim (the poison pill,
+/// D6) and read by the reconciliation and the tests straight from the database.
 pub(crate) struct SessionRow {
     pub id: Uuid,
     pub tenant_id: Uuid,
@@ -160,19 +160,49 @@ pub(crate) async fn broadcast(state: &AppState, session: &Session) {
     crate::notify::emit_session_updated(state, session).await;
 }
 
-/// Claims a session for an execution: one guarded `UPDATE` with two branches
-/// (docs/architecture-execution.md, D5), both keeping the `execution_id` the
-/// row already carries.
+/// The outcome of one claim (docs/architecture-execution.md, D5 and D6). Every
+/// outcome is explicit so the worker cannot mistake a refused or poisoned claim
+/// for a claimed execution.
+pub(crate) enum ClaimOutcome {
+    /// The execution is this process's: the row carries its `execution_id`.
+    Claimed(SessionRow),
+    /// Another worker holds a fresh lease, or the row is idle: no execution
+    /// starts. The worker keeps or deletes the job by the row's status.
+    Refused,
+    /// The poison pill (D6): the handover would exceed the replay bound, so the
+    /// session is failed with `session.replay_exhausted` and the room is
+    /// notified. The job is consumed — no redelivery may retry a failed session.
+    Poisoned(Session),
+}
+
+/// The clean English detail of a poisoned session. The desktop shows only the
+/// translated `error_code`; this rides along for logs and tests.
+const REPLAY_EXHAUSTED: &str =
+    "the session was interrupted too many times and could not be replayed";
+
+/// Claims a session for an execution: two guarded `UPDATE`s (docs/architecture-
+/// execution.md, D5 and D6), each re-checked against the latest row version
+/// under the row lock, so the pair is race-safe at N workers.
 ///
-/// (a) **Adopt**: a `running` row with no lease owner is *armed* — the transaction
+/// (a) **Poison pill** (first `UPDATE`): a `running` row whose lease EXPIRED
+/// and whose `replay_attempts` already reached the bound (`Lease::max_replays`)
+/// is failed with `session.replay_exhausted` instead of being handed over —
+/// fail-fast at claim time, no extra queue cycle. The room is notified through
+/// the WS fan-out and a `session/finished` event is logged, like any close.
+///
+/// (b) **Adopt**: a `running` row with no lease owner is *armed* — the transaction
 /// that woke it (a mention, a note, an answer) wrote it `running` with a fresh
 /// `execution_id` and enqueued its wake job in the same transaction. The worker
 /// that dequeues the job adopts it: this process takes the lease and runs that
-/// execution.
+/// execution. The replay counter is untouched: an adoption is not a replay.
 ///
-/// (b) **Handover**: a `running` row whose lease EXPIRED is handed over: the
-/// SAME `execution_id` is kept — a relay continues the execution, it is not a
-/// new one — and this process takes over the lease.
+/// (c) **Handover**: a `running` row whose lease EXPIRED and whose replay count
+/// is still under the bound is handed over: the SAME `execution_id` is kept — a
+/// relay continues the execution, it is not a new one — this process takes over
+/// the lease, and `replay_attempts` is incremented. The handover that would
+/// exceed the bound never reaches this branch: (a) failed the row first, and
+/// this `UPDATE`'s own guard refuses it too, so no race between the two
+/// statements can slip a replay past the bound.
 ///
 /// A `running` row with a fresh lease returns no row: someone owns it. An idle
 /// row (`done`, `cancelled`, `failed`) is **not** claimable either: every job is
@@ -180,24 +210,62 @@ pub(crate) async fn broadcast(state: &AppState, session: &Session) {
 /// idle row is stale — its execution finished, was cancelled, or waits for a
 /// person — and the worker deletes it instead of starting a new execution (see
 /// [`crate::worker`]). This is what keeps a redelivered job from resurrecting a
-/// cancelled session or re-running a finished one.
-///
-/// Returns the row with its `execution_id`, so the caller can thread it into
-/// the execution and the fenced `finish`.
+/// cancelled session or re-running a finished one, and what makes a duplicated
+/// job self-resolve (roadmap step 6).
 pub(crate) async fn claim(
     state: &AppState,
     tenant_id: Uuid,
     session_id: Uuid,
-) -> AppResult<Option<SessionRow>> {
+) -> AppResult<ClaimOutcome> {
+    let max_replays = i32::try_from(state.lease.max_replays).unwrap_or(i32::MAX);
+    let poisoned = sqlx::query_as!(
+        SessionRow,
+        r#"UPDATE agent_sessions
+           SET status = 'failed', error_code = $3, error_message = $4, last_activity_at = now()
+           WHERE id = $1 AND tenant_id = $2 AND status = 'running'
+             AND lease_owner IS NOT NULL AND lease_expires_at < now()
+             AND replay_attempts >= $5
+           RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
+                     kind, status AS "status: SessionStatus", error_code, error_message,
+                     pending_inputs AS "pending_inputs: Json<Transcript>",
+                     transcript AS "transcript: Json<Transcript>",
+                     system_prompt, last_activity_at, created_at, archived_at, execution_id"#,
+        session_id,
+        tenant_id,
+        ErrorCode::ReplayExhausted.as_str(),
+        REPLAY_EXHAUSTED,
+        max_replays
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(AppError::Database)?;
+    if let Some(row) = poisoned {
+        let session = Session::from(row);
+        tracing::warn!(
+            %session_id,
+            replays = state.lease.max_replays,
+            "the replay bound is exhausted; the session is failed instead of relayed"
+        );
+        if let Err(error) = wake::log_finished(state, &session).await {
+            tracing::error!(
+                error = %error,
+                %session_id,
+                "could not log the finished session"
+            );
+        }
+        broadcast(state, &session).await;
+        return Ok(ClaimOutcome::Poisoned(session));
+    }
     let row = sqlx::query_as!(
         SessionRow,
         r#"UPDATE agent_sessions
            SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now(),
                execution_id = COALESCE(execution_id, uuidv7()),
                lease_owner = $3,
-               lease_expires_at = now() + $4
+               lease_expires_at = now() + $4,
+               replay_attempts = replay_attempts + CASE WHEN lease_owner IS NOT NULL THEN 1 ELSE 0 END
            WHERE id = $1 AND tenant_id = $2 AND status = 'running'
-             AND (lease_owner IS NULL OR lease_expires_at < now())
+             AND (lease_owner IS NULL OR (lease_expires_at < now() AND replay_attempts < $5))
            RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",
@@ -206,20 +274,27 @@ pub(crate) async fn claim(
         session_id,
         tenant_id,
         state.lease.owner,
-        state.lease.ttl_interval()
+        state.lease.ttl_interval(),
+        max_replays
     )
     .fetch_optional(&state.pool)
     .await
     .map_err(AppError::Database)?;
-    Ok(row)
+    Ok(match row {
+        Some(row) => ClaimOutcome::Claimed(row),
+        None => ClaimOutcome::Refused,
+    })
 }
 
-/// Closes an execution. Guarded by `running` AND fenced by `execution_id`: a
-/// late finish from a dead worker can never overwrite a newer execution, and a
-/// late `done` can never overwrite a `cancelled` written by a stop. The lease
-/// columns are left for the next claim to overwrite. A close that happens logs
-/// a `session/finished` event; a logging failure is traced, never propagated:
-/// observability must not change the outcome it observes.
+/// Closes an execution. Guarded by `running` and fenced by `execution_id` AND
+/// `lease_owner`: a late finish from a dead worker can never overwrite a newer
+/// execution, and — because a relay hands over the SAME `execution_id` (D5) —
+/// the owner fence is what fences off the previous incarnation of a relayed
+/// execution once the handover took the lease. A late `done` can never overwrite
+/// a `cancelled` written by a stop. The lease columns are left for the next
+/// claim to overwrite. A close that happens logs a `session/finished` event; a
+/// logging failure is traced, never propagated: observability must not change
+/// the outcome it observes.
 pub(crate) async fn finish(
     state: &AppState,
     tenant_id: Uuid,
@@ -237,6 +312,7 @@ pub(crate) async fn finish(
         r#"UPDATE agent_sessions
            SET status = $4, error_code = $5, error_message = $6, last_activity_at = now()
            WHERE id = $1 AND tenant_id = $2 AND status = 'running' AND execution_id = $3
+             AND lease_owner = $7
            RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",
@@ -247,7 +323,8 @@ pub(crate) async fn finish(
         execution_id,
         status as SessionStatus,
         error_code,
-        error_message
+        error_message,
+        state.lease.owner
     )
     .fetch_optional(&state.pool)
     .await

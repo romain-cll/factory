@@ -25,8 +25,10 @@ use shared::error::{AppError, AppResult};
 pub const QUEUE: &str = "session_wake";
 
 /// The payload of one wake job: who to wake, and which attempt of the execution
-/// this is. The attempt counter stays 1 until roadmap step 6 introduces
-/// replays.
+/// this job carries. The original wake of an execution is attempt 1; a boot
+/// re-enqueue (roadmap step 6) carries the replay it arms, `replay_attempts + 1`.
+/// The counter is informational — the poison pill is enforced on the session
+/// row at claim time, never from the payload — and logged at dequeue.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WakeJob {
     pub tenant_id: Uuid,
@@ -115,6 +117,31 @@ pub async fn delete(pool: &PgPool, queue: &str, msg_id: i64) -> AppResult<()> {
     Ok(())
 }
 
+/// Whether the queue still holds any job for a session, visible or in-flight.
+/// Reads the queue table directly rather than `pgmq.read`: a read only sees
+/// visible messages, and an in-flight job of a dead worker is exactly the job
+/// a boot reconciliation must not duplicate (roadmap step 6). The table name
+/// derives from the queue name, which is a deployment constant
+/// ([`QUEUE`]) or a per-fixture test name — never user input — so the dynamic
+/// SQL cannot be injected; pgmq exposes no function that lists a queue's
+/// messages without consuming their visibility.
+pub async fn has_job(
+    conn: &mut sqlx::PgConnection,
+    queue: &str,
+    session_id: Uuid,
+) -> AppResult<bool> {
+    use sqlx::Row;
+    let sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM pgmq.q_{queue} WHERE message->>'session_id' = $1) AS \"exists\""
+    );
+    let row = sqlx::query(&sql)
+        .bind(session_id.to_string())
+        .fetch_one(conn)
+        .await
+        .map_err(AppError::Database)?;
+    row.try_get::<bool, _>("exists").map_err(AppError::Database)
+}
+
 /// Installs the pgmq extension and creates the wake queue, idempotently
 /// (`pgmq.create` skips the tables that already exist). Boot-time setup, run by
 /// every role: without the queue no wake can be enqueued, so a failure here is
@@ -179,6 +206,24 @@ pub(crate) async fn delete_queue_rows(pool: &PgPool, queue: &str, session_id: Uu
             .await
             .expect("a queue row delete");
     }
+}
+
+/// The visibility deadline of one queued message, read from the queue table.
+/// Test-only: asserting a release zeroed it never consumes the message.
+#[cfg(test)]
+pub(crate) async fn visibility_of(
+    pool: &PgPool,
+    queue: &str,
+    msg_id: i64,
+) -> chrono::DateTime<chrono::Utc> {
+    use sqlx::Row;
+    let sql = format!("SELECT vt FROM pgmq.q_{queue} WHERE msg_id = $1");
+    let row = sqlx::query(&sql)
+        .bind(msg_id)
+        .fetch_one(pool)
+        .await
+        .expect("the queue row");
+    row.get::<chrono::DateTime<chrono::Utc>, _>("vt")
 }
 
 #[cfg(test)]

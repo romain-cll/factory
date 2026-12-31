@@ -39,6 +39,7 @@ const errors: Record<ErrorCode, string> = {
   'session.interrupted': 'La session a été interrompue par un redémarrage',
   'session.missing_destination': 'La session n’a trouvé aucun thread où répondre',
   'session.too_many_steps': 'La session a dépassé son nombre d’étapes sans répondre',
+  'session.replay_exhausted': 'La session a été interrompue trop de fois et n’a pas pu reprendre',
   'channel.not_found': 'Salon introuvable',
   'provider.unknown': 'Fournisseur inconnu',
   'provider.call_failed': 'Lappel au modèle a échoué',

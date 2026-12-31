@@ -79,6 +79,7 @@ pub async fn answer(
         r#"UPDATE agent_sessions
            SET transcript = $3, status = 'running', error_code = NULL, error_message = NULL,
                execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL,
+               replay_attempts = 0,
                last_activity_at = now()
            WHERE id = $1 AND tenant_id = $2"#,
         session_id,
