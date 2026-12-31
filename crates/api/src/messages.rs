@@ -1,12 +1,12 @@
 //! The one door out: every message — human or agent, reply, root or question —
 //! is posted through this module. `post` runs inside the caller's transaction:
-//! the channel check, the insert, the `message/posted` log event and the mention
-//! wake all commit together, so a message never exists without its log and its
-//! wakes. `announce` runs after the commit: the WebSocket push, then starting
-//! the sessions the mentions woke. A mention wakes an agent only when it is an
-//! effective member of the channel (see `membership`), and at most
-//! `limits.max_agent_mentions` agents per message, resolved from the settings
-//! rows over the message's channel chain.
+//! the channel check, the insert, the `message/posted` log event, the mention
+//! wake and **the durable enqueue of every woken session** all commit together,
+//! so a message never exists without its log, its wakes and their queued jobs
+//! (decision D1). `announce` runs after the commit: the WebSocket push. A
+//! mention wakes an agent only when it is an effective member of the channel
+//! (see `membership`), and at most `limits.max_agent_mentions` agents per
+//! message, resolved from the settings rows over the message's channel chain.
 
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -17,7 +17,6 @@ use shared::settings::SettingKey;
 use shared::types::{Message, WsEvent};
 
 use crate::membership;
-use crate::queue::JobQueue;
 use crate::routes::AppState;
 use crate::sessions;
 use crate::ws;
@@ -46,18 +45,20 @@ pub struct NewMessage<'a> {
     pub body: &'a str,
 }
 
-/// What one post left behind: the message row and the sessions to start once
-/// the transaction is committed.
+/// What one post left behind: the message row. The sessions a mention armed
+/// were enqueued inside the transaction; the worker role starts them from the
+/// queue, so the poster does not track them anymore.
 pub struct Posted {
     pub message: Message,
-    pub woken: Vec<Uuid>,
 }
 
 /// Writes one message inside the caller's transaction: channel check, insert,
-/// log event, then the mention wake — membership-checked and capped. Returns
-/// the message and the sessions to start after the commit.
+/// log event, then the mention wake — membership-checked and capped — with the
+/// durable enqueue of every session the mention armed, in the same transaction.
+/// Returns the message.
 pub async fn post(
     tx: &mut Transaction<'_, Postgres>,
+    queue: &str,
     tenant_id: Uuid,
     new: NewMessage<'_>,
 ) -> AppResult<Posted> {
@@ -121,7 +122,6 @@ pub async fn post(
     .map_err(AppError::Database)?;
 
     let mention_cap = mention_cap(tx, tenant_id, new.channel_id, channel.parent_id).await?;
-    let mut woken = Vec::new();
     for agent_id in extract_mentions(new.body, mention_cap) {
         if !agent_can_be_woken(tx, tenant_id, new.channel_id, agent_id).await? {
             continue;
@@ -129,10 +129,10 @@ pub async fn post(
         if let Some(session_id) =
             sessions::enqueue_mention(&mut *tx, tenant_id, agent_id, &message).await?
         {
-            woken.push(session_id);
+            sessions::enqueue_wake(&mut *tx, queue, tenant_id, session_id).await?;
         }
     }
-    Ok(Posted { message, woken })
+    Ok(Posted { message })
 }
 
 /// The cap of agent mentions one message wakes, resolved from the settings rows
@@ -162,21 +162,11 @@ async fn mention_cap(
     ))
 }
 
-/// After the commit: push the message to the channel room, then queue the
-/// sessions the mentions woke for the dispatcher task, which starts them. A
-/// running execution never starts a session directly: that would make the
-/// engine's futures reference themselves through the spawn bound. A queue
-/// failure is logged, never propagated: the message is already posted.
-///
-/// Each queued wake logs a `session/queued` event before the push, so its
-/// timestamp always precedes the `session/started` the dispatcher writes, however
-/// fast it drains the queue; a logging failure is traced, never propagated.
-///
-/// When shadow mode is on (`FACTORY_QUEUE_SHADOW`), each wake is also enqueued to
-/// the durable queue — best-effort, traced, never propagated — while only the
-/// in-process push starts the execution (roadmap step 2). The attempt counter is
-/// 1: replays do not exist yet (roadmap step 6).
-pub async fn announce(state: &AppState, posted: &Posted) {
+/// After the commit: push the message to the channel room. The wakes themselves
+/// were enqueued to the durable queue inside the posting transaction (D1); the
+/// worker role dequeues them and starts the executions, so nothing here starts
+/// a session anymore.
+pub fn announce(state: &AppState, posted: &Posted) {
     ws::push_event(
         &state.ws_hub,
         posted.message.channel_id,
@@ -185,45 +175,6 @@ pub async fn announce(state: &AppState, posted: &Posted) {
             message: posted.message.clone(),
         },
     );
-    for session_id in &posted.woken {
-        let tenant_id = posted.message.tenant_id;
-        if let Err(error) = sessions::log_event_of(
-            state,
-            tenant_id,
-            *session_id,
-            "session",
-            "queued",
-            serde_json::json!({}),
-        )
-        .await
-        {
-            tracing::error!(error = %error, %session_id, "could not log the queued wake");
-        }
-        let job = crate::queue::WakeJob {
-            tenant_id,
-            session_id: *session_id,
-            attempt: 1,
-        };
-        if let Err(error) = state.in_process.send(&job, None).await {
-            tracing::error!(error = %error, %session_id, "the start queue is closed; a mention wake was dropped");
-        }
-        if let Some(shadow) = &state.shadow_queue {
-            match shadow.send(&job, None).await {
-                Ok(()) => tracing::info!(
-                    %tenant_id,
-                    %session_id,
-                    queue = crate::queue::QUEUE,
-                    "shadow wake enqueued to the durable queue"
-                ),
-                Err(error) => tracing::warn!(
-                    error = %error,
-                    %tenant_id,
-                    %session_id,
-                    "shadow wake enqueue failed; the execution is unaffected"
-                ),
-            }
-        }
-    }
 }
 
 /// An agent is woken by a mention only when it exists, is not archived, and is
@@ -333,11 +284,18 @@ mod db_tests {
     use super::*;
     use sqlx::PgPool;
 
-    async fn test_pool() -> Option<PgPool> {
+    struct TestDb {
+        pool: PgPool,
+        queue: String,
+    }
+
+    async fn test_pool() -> Option<TestDb> {
         let url = std::env::var("FACTORY_TEST_DATABASE_URL").ok()?;
         let pool = PgPool::connect(&url).await.ok()?;
         sqlx::migrate!("../../migrations").run(&pool).await.ok()?;
-        Some(pool)
+        let queue = format!("wake_msg_{}", &Uuid::new_v4().simple().to_string()[..12]);
+        crate::queue::ensure_pgmq(&pool, &queue).await.ok()?;
+        Some(TestDb { pool, queue })
     }
 
     async fn new_workspace(pool: &PgPool, name: &str) -> Uuid {
@@ -438,9 +396,10 @@ mod db_tests {
     }
 
     /// Posts one root message mentioning every agent and returns how many
-    /// sessions the mentions woke.
+    /// sessions the mentions armed, counted on the rows after the commit.
     async fn post_and_count_woken(
         pool: &PgPool,
+        queue: &str,
         tenant_id: Uuid,
         channel_id: Uuid,
         account_id: Uuid,
@@ -454,6 +413,7 @@ mod db_tests {
         let mut tx = pool.begin().await.expect("tx");
         let posted = post(
             &mut tx,
+            queue,
             tenant_id,
             NewMessage {
                 channel_id,
@@ -466,12 +426,22 @@ mod db_tests {
         .await
         .expect("post");
         tx.commit().await.expect("commit");
-        posted.woken.len()
+        let root_id = posted.message.id;
+        let count = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM agent_sessions
+               WHERE tenant_id = $1 AND thread_root_id = $2"#,
+            tenant_id,
+            root_id
+        )
+        .fetch_one(pool)
+        .await
+        .expect("the armed sessions");
+        usize::try_from(count).expect("a count that fits usize")
     }
 
     #[tokio::test]
     async fn the_mention_cap_resolves_over_the_channel_chain() {
-        let Some(pool) = test_pool().await else {
+        let Some(TestDb { pool, queue }) = test_pool().await else {
             return;
         };
         let tenant_id = new_workspace(&pool, "mention-cap-test").await;
@@ -487,28 +457,28 @@ mod db_tests {
         put_cap(&pool, tenant_id, Some(category_id), 2).await;
         put_cap(&pool, tenant_id, Some(channel_id), 1).await;
         assert_eq!(
-            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            post_and_count_woken(&pool, &queue, tenant_id, channel_id, account_id, &members).await,
             1,
             "the channel row is the most specific rung"
         );
 
         delete_cap(&pool, tenant_id, Some(channel_id)).await;
         assert_eq!(
-            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            post_and_count_woken(&pool, &queue, tenant_id, channel_id, account_id, &members).await,
             2,
             "without a channel row the category row wins"
         );
 
         delete_cap(&pool, tenant_id, Some(category_id)).await;
         assert_eq!(
-            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            post_and_count_woken(&pool, &queue, tenant_id, channel_id, account_id, &members).await,
             4,
             "without a category row the workspace row wins"
         );
 
         delete_cap(&pool, tenant_id, None).await;
         assert_eq!(
-            post_and_count_woken(&pool, tenant_id, channel_id, account_id, &members).await,
+            post_and_count_woken(&pool, &queue, tenant_id, channel_id, account_id, &members).await,
             3,
             "without any row the defensive fallback applies (hand-edited database)"
         );

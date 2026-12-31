@@ -84,12 +84,13 @@ pub fn instructions_fingerprint(instructions: &str) -> String {
 }
 
 /// Builds the request the provider receives: the system message assembled from
-/// what the session knows, then the transcript, entry by entry.
+/// what the session knows, then the transcript, entry by entry. Marker entries
+/// are internal bookkeeping and never reach the provider (D7).
 #[must_use]
 pub fn project(transcript: &Transcript, prompt: &SessionPrompt) -> ChatRequest {
     let mut messages = Vec::with_capacity(transcript.entries.len() + 1);
     messages.push(ChatMessage::system(system_text(prompt)));
-    messages.extend(transcript.entries.iter().map(message_of));
+    messages.extend(transcript.entries.iter().filter_map(message_of));
     ChatRequest {
         model: prompt.model.to_string(),
         messages,
@@ -108,25 +109,27 @@ fn system_text(prompt: &SessionPrompt) -> String {
     format!("{}\n\n{destination}", prompt.instructions)
 }
 
-fn message_of(entry: &Entry) -> ChatMessage {
+fn message_of(entry: &Entry) -> Option<ChatMessage> {
     match entry {
-        Entry::User { text, .. } => ChatMessage::user(text),
-        Entry::Assistant { text, calls, .. } => {
-            ChatMessage::assistant(text, calls.iter().map(call_of).collect())
-        }
+        Entry::User { text, .. } => Some(ChatMessage::user(text)),
+        Entry::Assistant { text, calls, .. } => Some(ChatMessage::assistant(
+            text,
+            calls.iter().map(call_of).collect(),
+        )),
         Entry::Tool {
             call_id,
             content,
             is_error,
             ..
-        } => ChatMessage::tool(
+        } => Some(ChatMessage::tool(
             call_id,
             if *is_error {
                 format!("{ERROR_PREFIX}{content}")
             } else {
                 content.clone()
             },
-        ),
+        )),
+        Entry::Marker { .. } => None,
     }
 }
 
@@ -331,6 +334,26 @@ mod tests {
             5,
             "only the transcript is projected"
         );
+    }
+
+    #[test]
+    fn a_marker_never_reaches_the_provider() {
+        let mut transcript = transcript_with_two_calls();
+        transcript.entries.push(Entry::Marker {
+            id: Uuid::new_v4(),
+            at: at(4),
+            execution_id: Uuid::new_v4(),
+            kind: crate::transcript::MarkerKind::Published,
+        });
+        let request = project(&transcript, &prompt());
+        assert_eq!(
+            request.messages.len(),
+            5,
+            "the marker projects to no message at all"
+        );
+        let serialized = serde_json::to_string(&request).unwrap();
+        assert!(!serialized.contains("marker"));
+        assert!(!serialized.contains("published"));
     }
 
     #[test]

@@ -256,6 +256,7 @@ pub async fn post_message(
     let mut tx = state.pool.begin().await.map_err(AppError::Database)?;
     let posted = messages::post(
         &mut tx,
+        &state.queue,
         tenant_id,
         NewMessage {
             channel_id,
@@ -267,6 +268,6 @@ pub async fn post_message(
     )
     .await?;
     tx.commit().await.map_err(AppError::Database)?;
-    messages::announce(&state, &posted).await;
+    messages::announce(&state, &posted);
     Ok(Json(posted.message))
 }

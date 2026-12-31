@@ -36,6 +36,16 @@ pub struct ToolCall {
     pub args: serde_json::Value,
 }
 
+/// The kind of an internal marker entry. Markers are bookkeeping the engine
+/// writes about its own executions; they are never projected to a provider and
+/// never rendered (docs/architecture-execution.md, D7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkerKind {
+    /// The execution already published its one message in the thread.
+    Published,
+}
+
 /// One entry of the conversation. `id` is the `message_id` when the entry came
 /// from the thread and a fresh uuid otherwise: one field for provenance and
 /// deduplication, so "already integrated?" is an id comparison.
@@ -71,20 +81,38 @@ pub enum Entry {
         content: String,
         is_error: bool,
     },
+    /// Internal bookkeeping, exempt from the ordering invariants: the fact
+    /// that an execution already published its message. Keyed by
+    /// `execution_id` so a relayed execution — a handover keeps the same id
+    /// (D5-b) — still sees the marker the dead incarnation wrote.
+    Marker {
+        #[schema(value_type = uuid::Uuid)]
+        id: Uuid,
+        at: DateTime<Utc>,
+        #[schema(value_type = uuid::Uuid)]
+        execution_id: Uuid,
+        kind: MarkerKind,
+    },
 }
 
 impl Entry {
     #[must_use]
     pub fn id(&self) -> Uuid {
         match self {
-            Self::User { id, .. } | Self::Assistant { id, .. } | Self::Tool { id, .. } => *id,
+            Self::User { id, .. }
+            | Self::Assistant { id, .. }
+            | Self::Tool { id, .. }
+            | Self::Marker { id, .. } => *id,
         }
     }
 
     #[must_use]
     pub fn at(&self) -> DateTime<Utc> {
         match self {
-            Self::User { at, .. } | Self::Assistant { at, .. } | Self::Tool { at, .. } => *at,
+            Self::User { at, .. }
+            | Self::Assistant { at, .. }
+            | Self::Tool { at, .. }
+            | Self::Marker { at, .. } => *at,
         }
     }
 
@@ -94,6 +122,7 @@ impl Entry {
             Self::User { .. } => "user",
             Self::Assistant { .. } => "assistant",
             Self::Tool { .. } => "tool",
+            Self::Marker { .. } => "marker",
         }
     }
 }
@@ -129,7 +158,9 @@ impl Transcript {
     /// document comes back from the database, and by every test.
     ///
     /// A call still waiting is legal, but only as the last thing in the document:
-    /// that is the shape of a session blocked on a question.
+    /// that is the shape of a session blocked on a question. Marker entries are
+    /// internal bookkeeping and are transparent to every invariant: they are
+    /// accepted anywhere and never break the pairing of calls and results.
     ///
     /// # Errors
     /// Returns the first broken invariant: unknown version, duplicated entry or
@@ -157,32 +188,44 @@ impl Transcript {
                             return Err(TranscriptError::DuplicateCall(call.id.clone()));
                         }
                     }
+                    let mut cursor = index + 1;
                     let mut answered = 0;
                     for call in requested {
-                        match self.entries.get(index + 1 + answered) {
-                            Some(Entry::Tool { call_id, .. }) if call_id == &call.id => {
-                                answered += 1;
+                        loop {
+                            match self.entries.get(cursor) {
+                                Some(Entry::Marker { .. }) => cursor += 1,
+                                Some(Entry::Tool { call_id, .. }) if call_id == &call.id => {
+                                    answered += 1;
+                                    cursor += 1;
+                                    break;
+                                }
+                                Some(Entry::Tool { call_id, .. }) => {
+                                    return Err(TranscriptError::OutOfOrderResult {
+                                        expected: call.id.clone(),
+                                        found: call_id.clone(),
+                                    });
+                                }
+                                _ => break,
                             }
-                            Some(Entry::Tool { call_id, .. }) => {
-                                return Err(TranscriptError::OutOfOrderResult {
-                                    expected: call.id.clone(),
-                                    found: call_id.clone(),
-                                });
-                            }
-                            _ => break,
                         }
                     }
                     if let Some(open) = requested.get(answered) {
-                        if index + 1 + answered != self.entries.len() {
+                        let rest = &self.entries[cursor..];
+                        if rest
+                            .iter()
+                            .any(|entry| !matches!(entry, Entry::Marker { .. }))
+                        {
                             return Err(TranscriptError::MissingResult(open.id.clone()));
                         }
+                        index = self.entries.len();
+                    } else {
+                        index = cursor;
                     }
-                    index += 1 + answered;
                 }
                 Entry::Tool { call_id, .. } => {
                     return Err(TranscriptError::OrphanResult(call_id.clone()));
                 }
-                Entry::User { .. } => index += 1,
+                Entry::User { .. } | Entry::Marker { .. } => index += 1,
             }
         }
         Ok(())
@@ -197,17 +240,35 @@ impl Transcript {
             .iter()
             .filter_map(|entry| match entry {
                 Entry::Tool { call_id, .. } => Some(call_id.as_str()),
-                Entry::User { .. } | Entry::Assistant { .. } => None,
+                Entry::User { .. } | Entry::Assistant { .. } | Entry::Marker { .. } => None,
             })
             .collect();
         self.entries
             .iter()
             .flat_map(|entry| match entry {
                 Entry::Assistant { calls, .. } => calls.as_slice(),
-                Entry::User { .. } | Entry::Tool { .. } => &[],
+                Entry::User { .. } | Entry::Tool { .. } | Entry::Marker { .. } => &[],
             })
             .filter(|call| !answered.contains(call.id.as_str()))
             .collect()
+    }
+
+    /// Whether an execution already published its message: the guard of the
+    /// publish tool, read from the transcript instead of process memory, so a
+    /// relayed execution (same `execution_id`) still refuses a second message
+    /// (docs/architecture-execution.md, D7).
+    #[must_use]
+    pub fn has_published_marker(&self, execution_id: Uuid) -> bool {
+        self.entries.iter().any(|entry| {
+            matches!(
+                entry,
+                Entry::Marker {
+                    execution_id: id,
+                    kind: MarkerKind::Published,
+                    ..
+                } if *id == execution_id
+            )
+        })
     }
 
     /// Appends the result of a call. Results must arrive in the order the calls
@@ -561,7 +622,7 @@ mod tests {
             .iter()
             .filter_map(|entry| match entry {
                 Entry::User { text, .. } => Some(text.as_str()),
-                Entry::Assistant { .. } | Entry::Tool { .. } => None,
+                Entry::Assistant { .. } | Entry::Tool { .. } | Entry::Marker { .. } => None,
             })
             .collect();
         assert_eq!(texts, vec!["first", "second"], "the queue keeps its order");
@@ -655,5 +716,68 @@ mod tests {
         let back: Transcript = serde_json::from_str(&json).unwrap();
         assert_eq!(back, transcript);
         assert!(back.validate().is_ok());
+    }
+
+    fn marker(execution_id: Uuid) -> Entry {
+        Entry::Marker {
+            id: Uuid::new_v4(),
+            at: at(5),
+            execution_id,
+            kind: MarkerKind::Published,
+        }
+    }
+
+    #[test]
+    fn a_marker_serializes_with_its_role_and_round_trips() {
+        let execution_id = Uuid::new_v4();
+        let entry = marker(execution_id);
+        let json = serde_json::to_value(&entry).unwrap();
+        assert_eq!(json["role"], "marker");
+        assert_eq!(json["kind"], "published");
+        assert_eq!(json["execution_id"], serde_json::json!(execution_id));
+        let back: Entry = serde_json::from_value(json).unwrap();
+        assert_eq!(back, entry);
+        assert_eq!(back.role(), "marker");
+    }
+
+    #[test]
+    fn validate_accepts_markers_anywhere() {
+        let execution_id = Uuid::new_v4();
+        let mut transcript = asked(vec![call("c1", "read_thread"), call("c2", "read_thread")]);
+        transcript.entries.insert(1, marker(execution_id));
+        transcript
+            .record_result("c1", ToolResult::ok("first"), Uuid::new_v4(), at(2))
+            .unwrap();
+        transcript.entries.insert(3, marker(execution_id));
+        transcript
+            .record_result("c2", ToolResult::ok("second"), Uuid::new_v4(), at(3))
+            .unwrap();
+        transcript.entries.push(marker(execution_id));
+        assert!(
+            transcript.validate().is_ok(),
+            "markers between the calls and their results, and at the end: {:?}",
+            transcript.validate()
+        );
+    }
+
+    #[test]
+    fn validate_accepts_a_marker_after_an_open_call() {
+        let mut transcript = asked(vec![call("c1", "read_thread")]);
+        transcript.entries.push(marker(Uuid::new_v4()));
+        assert!(transcript.validate().is_ok());
+        assert_eq!(transcript.unanswered_calls().len(), 1);
+    }
+
+    #[test]
+    fn the_published_marker_is_keyed_by_the_execution_id() {
+        let execution_id = Uuid::new_v4();
+        let mut transcript = Transcript::new();
+        assert!(!transcript.has_published_marker(execution_id));
+        transcript.entries.push(marker(execution_id));
+        assert!(transcript.has_published_marker(execution_id));
+        assert!(
+            !transcript.has_published_marker(Uuid::new_v4()),
+            "another execution is not guarded by this marker"
+        );
     }
 }

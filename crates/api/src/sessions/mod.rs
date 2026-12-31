@@ -22,11 +22,11 @@ pub use inputs::remove_input;
 pub use lease::Lease;
 pub use question::wait_for_a_person;
 pub use stop::{stop, Stops};
-pub use wake::{append_note, dispatch_starts, enqueue_mention, wake, StartRequest};
+pub use wake::{append_note, enqueue_mention};
 
 pub(crate) use lease::spawn_heartbeat;
-
-pub(crate) use wake::log_event_of;
+pub(crate) use wake::enqueue_wake;
+pub(crate) use wake::{log_event, log_event_of};
 
 pub(crate) use execute::first_line;
 
@@ -168,19 +168,29 @@ pub(crate) fn broadcast(state: &AppState, session: &Session) {
 }
 
 /// Claims a session for an execution: one guarded `UPDATE` with two branches
-/// (docs/architecture-execution.md, D5). (a) An idle session (`done`,
-/// `cancelled`, `failed`) starts a NEW execution: a fresh `execution_id`, the
-/// lease of this process. (b) A `running` session whose lease EXPIRED is handed
-/// over: the SAME `execution_id` is kept — a relay continues the execution, it
-/// is not a new one — and this process takes over the lease. A `running`
-/// session with a fresh lease returns no row: someone owns it. A `running`
-/// session with no lease yet (the window between the transaction that woke it
-/// and the dispatcher's adoption) is not claimable either: only the dispatcher
-/// adopts it, so a note written in that window cannot start a second execution.
+/// (docs/architecture-execution.md, D5), both keeping the `execution_id` the
+/// row already carries.
+///
+/// (a) **Adopt**: a `running` row with no lease owner is *armed* — the transaction
+/// that woke it (a mention, a note, an answer) wrote it `running` with a fresh
+/// `execution_id` and enqueued its wake job in the same transaction. The worker
+/// that dequeues the job adopts it: this process takes the lease and runs that
+/// execution.
+///
+/// (b) **Handover**: a `running` row whose lease EXPIRED is handed over: the
+/// SAME `execution_id` is kept — a relay continues the execution, it is not a
+/// new one — and this process takes over the lease.
+///
+/// A `running` row with a fresh lease returns no row: someone owns it. An idle
+/// row (`done`, `cancelled`, `failed`) is **not** claimable either: every job is
+/// enqueued by a transaction that already armed its row, so a job that finds an
+/// idle row is stale — its execution finished, was cancelled, or waits for a
+/// person — and the worker deletes it instead of starting a new execution (see
+/// [`crate::worker`]). This is what keeps a redelivered job from resurrecting a
+/// cancelled session or re-running a finished one.
 ///
 /// Returns the row with its `execution_id`, so the caller can thread it into
-/// the execution and the fenced `finish`. Still N=1 (roadmap step 3): one
-/// process holds every lease, so branch (b) is exercised but never contended.
+/// the execution and the fenced `finish`.
 pub(crate) async fn claim(
     state: &AppState,
     tenant_id: Uuid,
@@ -190,17 +200,11 @@ pub(crate) async fn claim(
         SessionRow,
         r#"UPDATE agent_sessions
            SET status = 'running', error_code = NULL, error_message = NULL, last_activity_at = now(),
-               execution_id = CASE
-                   WHEN status = 'running' AND execution_id IS NOT NULL THEN execution_id
-                   ELSE uuidv7()
-               END,
+               execution_id = COALESCE(execution_id, uuidv7()),
                lease_owner = $3,
                lease_expires_at = now() + $4
-           WHERE id = $1 AND tenant_id = $2
-             AND (
-                 status IN ('done', 'cancelled', 'failed')
-                 OR (status = 'running' AND lease_expires_at < now())
-             )
+           WHERE id = $1 AND tenant_id = $2 AND status = 'running'
+             AND (lease_owner IS NULL OR lease_expires_at < now())
            RETURNING id, tenant_id, channel_id, thread_root_id, agent_id, parent_session_id, trace_id,
                      kind, status AS "status: SessionStatus", error_code, error_message,
                      pending_inputs AS "pending_inputs: Json<Transcript>",

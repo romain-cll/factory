@@ -25,8 +25,7 @@ use shared::tool::{ToolLocation, ToolResult};
 use shared::transcript::{Entry, ToolCall, Transcript};
 use shared::types::{Session, SessionStatus, WsEvent};
 
-use super::wake::start;
-use super::{enqueue_mention, reconcile, remove_input};
+use super::{enqueue_mention, enqueue_wake, reconcile, remove_input};
 use crate::auth::LogSender;
 use crate::models::{Capability, Gateway, HttpClient, ModelProvider};
 use crate::routes::AppState;
@@ -116,6 +115,15 @@ struct Fixture {
     root_id: Uuid,
     calls: Arc<AtomicUsize>,
     requests: Arc<Mutex<Vec<Vec<ChatMessage>>>>,
+    worker: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.abort();
+        }
+    }
 }
 
 /// Writes the rows of one test: a workspace, its owner, an agent, a channel, the
@@ -212,6 +220,37 @@ async fn fixture_with_lease(
     script: Vec<Vec<ChatToolCall>>,
     lease: super::Lease,
 ) -> Option<Fixture> {
+    build_fixture(gate, script, lease, None).await
+}
+
+/// The fixture with the worker role running, for the tests that exercise the
+/// queue end to end: the wake jobs are dequeued, claimed and executed by the
+/// loop, exactly like the solo deployment.
+async fn fixture_with_worker(
+    gate: Option<Arc<Notify>>,
+    script: Vec<Vec<ChatToolCall>>,
+    config: crate::worker::WorkerConfig,
+) -> Option<Fixture> {
+    build_fixture(gate, script, test_lease(), Some(config)).await
+}
+
+/// The worker timings of a test: a fast poll so a wake is dequeued quickly, and
+/// a visibility timeout far above any test execution so a job is never
+/// redelivered mid-test unless the test asks for it.
+fn test_worker_config() -> crate::worker::WorkerConfig {
+    crate::worker::WorkerConfig {
+        visibility_timeout: Duration::from_secs(60),
+        visibility_heartbeat: Duration::from_secs(5),
+        poll: Duration::from_millis(20),
+    }
+}
+
+async fn build_fixture(
+    gate: Option<Arc<Notify>>,
+    script: Vec<Vec<ChatToolCall>>,
+    lease: super::Lease,
+    worker_config: Option<crate::worker::WorkerConfig>,
+) -> Option<Fixture> {
     let Ok(url) = std::env::var("FACTORY_TEST_DATABASE_URL") else {
         return None;
     };
@@ -240,7 +279,10 @@ async fn fixture_with_lease(
         gate,
         script: Arc::new(Mutex::new(script.into())),
     })]);
-    let (starts_tx, starts_rx) = tokio::sync::mpsc::channel(64);
+    let queue = format!("wake_t_{}", &Uuid::new_v4().simple().to_string()[..12]);
+    crate::queue::ensure_pgmq(&pool, &queue)
+        .await
+        .expect("the pgmq queue");
     let state = AppState {
         pool: pool.clone(),
         email_sender: Arc::new(LogSender),
@@ -250,11 +292,15 @@ async fn fixture_with_lease(
         gateway,
         ws_hub: WsHub::default(),
         stops: super::Stops::default(),
-        in_process: crate::queue::InProcess::new(starts_tx),
-        shadow_queue: None,
         lease,
+        queue,
     };
-    tokio::spawn(super::dispatch_starts(state.clone(), starts_rx));
+    let worker = worker_config.map(|config| {
+        let worker_state = state.clone();
+        tokio::spawn(async move {
+            let _ = crate::worker::run(worker_state, config).await;
+        })
+    });
     Some(Fixture {
         state,
         pool,
@@ -265,13 +311,20 @@ async fn fixture_with_lease(
         root_id: ids.root,
         calls,
         requests,
+        worker,
     })
 }
 
 impl Fixture {
-    /// Opens a session without starting its execution: the shape a restart finds,
-    /// where the row says `running` and nobody holds it.
-    async fn mention_without_start(&self, body: &str) -> Uuid {
+    /// Inserts one message and arms the mention inside one transaction, the way
+    /// `messages::post` does: the input queued, the row armed (`running`, fresh
+    /// execution id, no lease) and the wake job enqueued, all before the commit.
+    /// Returns the message and the armed session, if the mention armed one.
+    async fn arm(
+        &self,
+        thread_root_id: Option<Uuid>,
+        body: &str,
+    ) -> (shared::types::Message, Option<Uuid>) {
         let mut tx = self.pool.begin().await.expect("a transaction");
         let message = sqlx::query_as!(
             shared::types::Message,
@@ -281,7 +334,7 @@ impl Fixture {
                          actor_agent_id, kind, body, payload, external_origin, created_at"#,
             self.tenant_id,
             self.channel_id,
-            self.root_id,
+            thread_root_id,
             self.account_id,
             body
         )
@@ -291,95 +344,68 @@ impl Fixture {
         let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
             .await
             .expect("a queue entry");
+        if let Some(session_id) = opened {
+            enqueue_wake(&mut tx, &self.state.queue, self.tenant_id, session_id)
+                .await
+                .expect("a wake job");
+        }
         tx.commit().await.expect("a commit");
-        let session_id = self.session_id(opened, self.root_id).await;
-        session_id
+        (message, opened)
+    }
+
+    /// Adopts an armed session and runs its execution: the steps the worker
+    /// takes after dequeuing the wake job. The tests that do not run a worker
+    /// loop drive the same steps directly.
+    async fn adopt_and_run(&self, session_id: Uuid) {
+        let row = super::claim(&self.state, self.tenant_id, session_id)
+            .await
+            .expect("a claim")
+            .expect("an armed session is claimable");
+        let execution_id = row
+            .execution_id
+            .expect("a claimed session carries an execution id");
+        let session = Session::from(row);
+        crate::worker::announce_started(&self.state, &session)
+            .await
+            .expect("the started event");
+        let state = self.state.clone();
+        let tenant_id = self.tenant_id;
+        tokio::spawn(async move {
+            super::execute_session(state, tenant_id, session_id, execution_id).await;
+        });
+    }
+
+    /// Opens a session without starting its execution: the shape a restart finds,
+    /// where the row says `running`, nobody holds the lease yet and the wake job
+    /// waits in the queue.
+    async fn mention_without_start(&self, body: &str) -> Uuid {
+        let (_, opened) = self.arm(Some(self.root_id), body).await;
+        self.session_id(opened, self.root_id).await
     }
 
     async fn mention_in_new_thread_without_start(&self, body: &str) -> Uuid {
-        let mut tx = self.pool.begin().await.expect("a transaction");
-        let root = sqlx::query_as!(
-            shared::types::Message,
-            r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
-               VALUES ($1, $2, $3, 'text', $4)
-               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
-            self.tenant_id,
-            self.channel_id,
-            self.account_id,
-            body
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .expect("a root message");
-        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &root)
-            .await
-            .expect("a queue entry");
-        tx.commit().await.expect("a commit");
-        self.session_id(opened, root.id).await
+        let (message, opened) = self.arm(None, body).await;
+        self.session_id(opened, message.id).await
     }
 
     /// Posts a root message in the channel and mentions the agent there, which
-    /// opens a session in a new thread.
+    /// opens a session in a new thread, then adopts it and runs the execution.
     async fn mention_in_new_thread(&self, body: &str) -> Uuid {
-        let mut tx = self.pool.begin().await.expect("a transaction");
-        let root = sqlx::query_as!(
-            shared::types::Message,
-            r#"INSERT INTO messages (tenant_id, channel_id, actor_account_id, kind, body)
-               VALUES ($1, $2, $3, 'text', $4)
-               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
-            self.tenant_id,
-            self.channel_id,
-            self.account_id,
-            body
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .expect("a root message");
-        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &root)
-            .await
-            .expect("a queue entry");
-        tx.commit().await.expect("a commit");
-        let session_id = self.session_id(opened, self.root_id).await;
-        start(&self.state, self.tenant_id, session_id)
-            .await
-            .expect("a start");
+        let (message, opened) = self.arm(None, body).await;
+        let session_id = self.session_id(opened, message.id).await;
+        self.adopt_and_run(session_id).await;
         session_id
     }
 
     /// Posts a message in the thread that mentions the agent, in one transaction,
-    /// and returns the session it landed in.
+    /// then adopts the session and runs its execution.
     async fn mention(&self, body: &str) -> Uuid {
-        let mut tx = self.pool.begin().await.expect("a transaction");
-        let message = sqlx::query_as!(
-            shared::types::Message,
-            r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
-               VALUES ($1, $2, $3, $4, 'text', $5)
-               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
-            self.tenant_id,
-            self.channel_id,
-            self.root_id,
-            self.account_id,
-            body
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .expect("a message");
-        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
-            .await
-            .expect("a queue entry");
-        tx.commit().await.expect("a commit");
-        match opened {
-            Some(session_id) => {
-                start(&self.state, self.tenant_id, session_id)
-                    .await
-                    .expect("a start");
-                session_id
-            }
-            None => self.session_id(None, self.root_id).await,
+        let (_, opened) = self.arm(Some(self.root_id), body).await;
+        let session_id = self.session_id(opened, self.root_id).await;
+        if opened.is_some() {
+            self.adopt_and_run(session_id).await;
         }
+        session_id
     }
 
     async fn session_id(&self, opened: Option<Uuid>, thread_root_id: Uuid) -> Uuid {
@@ -487,33 +513,16 @@ impl Fixture {
         }
     }
 
-    /// Mentions the agent in the thread, then announces the wake like the posting
-    /// path does once its transaction is committed: the queue push, and the
-    /// dispatcher task starts the session.
+    /// Mentions the agent in the thread, then announces the message like the
+    /// posting path does once its transaction is committed, and adopts the
+    /// armed session the way the worker would after dequeuing the job.
     async fn mention_announced(&self, body: &str) -> Uuid {
-        let mut tx = self.pool.begin().await.expect("a transaction");
-        let message = sqlx::query_as!(
-            shared::types::Message,
-            r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
-               VALUES ($1, $2, $3, $4, 'text', $5)
-               RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
-                         actor_agent_id, kind, body, payload, external_origin, created_at"#,
-            self.tenant_id,
-            self.channel_id,
-            self.root_id,
-            self.account_id,
-            body
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .expect("a message");
-        let opened = enqueue_mention(&mut tx, self.tenant_id, self.agent_id, &message)
-            .await
-            .expect("a queue entry");
-        tx.commit().await.expect("a commit");
-        let woken: Vec<Uuid> = opened.into_iter().collect();
+        let (message, opened) = self.arm(Some(self.root_id), body).await;
         let session_id = self.session_id(opened, self.root_id).await;
-        crate::messages::announce(&self.state, &crate::messages::Posted { message, woken }).await;
+        crate::messages::announce(&self.state, &crate::messages::Posted { message });
+        if opened.is_some() {
+            self.adopt_and_run(session_id).await;
+        }
         session_id
     }
 }
@@ -605,8 +614,8 @@ async fn a_mention_runs_one_turn_and_publishes_the_answer_in_the_thread() {
     assert_eq!(session.status, SessionStatus::Done);
     assert_eq!(
         roles(&session.transcript),
-        vec!["user", "assistant", "tool", "assistant"],
-        "the publish turn, then the turn that ends the execution without a reminder"
+        vec!["user", "marker", "assistant", "tool", "assistant"],
+        "the publish turn writes its marker before the turn is recorded, then the turn that ends the execution without a reminder"
     );
     assert!(session.pending_inputs.is_empty(), "the queue was drained");
     assert!(session.transcript.validate().is_ok());
@@ -677,73 +686,9 @@ async fn a_wake_announced_after_the_commit_logs_queued_started_and_finished() {
     );
 }
 
-/// Shadow mode (roadmap step 2): the wake is enqueued to the durable pgmq queue
-/// while the in-process path still executes, and the payload matches the job.
-#[tokio::test]
-async fn a_shadow_wake_enqueues_to_pgmq_while_the_in_process_path_executes() {
-    let Some(mut fixture) = fixture(None, Vec::new()).await else {
-        return;
-    };
-    crate::queue::ensure_pgmq(&fixture.pool)
-        .await
-        .expect("the pgmq queue");
-    fixture.state.shadow_queue = Some(crate::queue::Pgmq::new(fixture.pool.clone()));
-
-    let session_id = fixture
-        .mention_announced("which service is down? <@agent>")
-        .await;
-    let session = fixture
-        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
-        .await;
-    assert_eq!(
-        session.status,
-        SessionStatus::Done,
-        "the in-process path still executes the wake"
-    );
-
-    let rows = crate::queue::shadow_rows(&fixture.pool, session_id).await;
-    assert_eq!(
-        rows.len(),
-        1,
-        "the same wake is also enqueued to the durable queue"
-    );
-    assert_eq!(
-        rows[0].1,
-        serde_json::json!({
-            "tenant_id": fixture.tenant_id,
-            "session_id": session_id,
-            "attempt": 1,
-        }),
-        "the shadow payload is the validated job shape"
-    );
-    crate::queue::delete_shadow_rows(&fixture.pool, session_id).await;
-}
-
-/// The flag off changes nothing: the execution runs as before and the durable
-/// queue stays empty for the wake.
-#[tokio::test]
-async fn a_wake_without_the_shadow_flag_enqueues_nothing_to_pgmq() {
-    let Some(fixture) = fixture(None, Vec::new()).await else {
-        return;
-    };
-    crate::queue::ensure_pgmq(&fixture.pool)
-        .await
-        .expect("the pgmq queue");
-
-    let session_id = fixture
-        .mention_announced("which service is down? <@agent>")
-        .await;
-    let session = fixture
-        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
-        .await;
-    assert_eq!(session.status, SessionStatus::Done);
-    assert!(
-        crate::queue::shadow_rows(&fixture.pool, session_id)
-            .await
-            .is_empty(),
-        "shadow mode is off: nothing reaches the durable queue"
-    );
-}
+/// Shadow mode (roadmap step 2) ended with step 4: the wake is enqueued to the
+/// durable queue inside the message transaction, and the worker role dequeues
+/// it. The queue behavior is tested end to end by the worker tests below.
 
 #[tokio::test]
 async fn a_stopped_session_logs_a_finished_event() {
@@ -756,14 +701,18 @@ async fn a_stopped_session_logs_a_finished_event() {
         .expect("a stop");
     assert_eq!(stopped.status, SessionStatus::Cancelled);
 
-    let events = fixture.wait_for_events(session_id, 1).await;
+    let events = fixture.wait_for_events(session_id, 2).await;
+    let types: Vec<&str> = events
+        .iter()
+        .map(|(event_type, _, _)| event_type.as_str())
+        .collect();
     assert_eq!(
-        events.len(),
-        1,
-        "no execution ever started, so only the close is logged"
+        types,
+        vec!["queued", "finished"],
+        "the wake was queued in the arming transaction, and no execution ever started, so only the close follows"
     );
-    assert_eq!(events[0].0, "finished");
-    assert_eq!(events[0].1["status"], serde_json::json!("cancelled"));
+    assert_eq!(events[1].0, "finished");
+    assert_eq!(events[1].1["status"], serde_json::json!("cancelled"));
 }
 
 #[tokio::test]
@@ -1117,6 +1066,12 @@ async fn a_question_stops_the_session_and_the_answer_resumes_it() {
     )
     .await
     .expect("an answer");
+    assert_eq!(
+        resumed.status,
+        SessionStatus::Running,
+        "the answer arms the session in its own transaction"
+    );
+    fixture.adopt_and_run(session_id).await;
     let done = fixture
         .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
         .await;
@@ -1167,7 +1122,7 @@ async fn the_reader_tool_never_leaves_the_thread_of_its_session() {
         state: &fixture.state,
         session: &session,
         tenant_id: fixture.tenant_id,
-        already_published: false,
+        execution_id: Uuid::new_v4(),
         tool_output_chars: 20_000,
     };
     let call = ToolCall {
@@ -1349,27 +1304,26 @@ async fn lease_as(pool: &PgPool, session_id: Uuid, owner: Uuid, expired: bool) {
 }
 
 #[tokio::test]
-async fn an_idle_claim_mints_a_new_execution_and_takes_the_lease() {
+async fn an_armed_claim_adopts_the_lease_and_keeps_its_execution() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
-    let session_id = fixture.mention("first <@agent>").await;
-    fixture.wait_for(session_id, &[SessionStatus::Done]).await;
-    let (first_execution, _, _) = lease_of(&fixture.pool, session_id).await;
-    let first_execution = first_execution.expect("the finished execution left its id");
+    let session_id = fixture.mention_without_start("hello <@agent>").await;
+    let (armed_execution, _, _) = lease_of(&fixture.pool, session_id).await;
+    let armed_execution = armed_execution.expect("the waking transaction mints an execution id");
 
     let claimed = super::claim(&fixture.state, fixture.tenant_id, session_id)
         .await
         .expect("a claim")
-        .expect("an idle session is claimable");
+        .expect("an armed session is claimable");
     assert_eq!(claimed.status, SessionStatus::Running);
-    let minted = claimed.execution_id.expect("a claim mints an execution id");
-    assert_ne!(
-        minted, first_execution,
-        "an idle claim starts a new execution, not a relay of the old one"
+    assert_eq!(
+        claimed.execution_id,
+        Some(armed_execution),
+        "the adoption runs the execution the waking transaction armed, not a new one"
     );
     let (execution_id, owner, expires) = lease_of(&fixture.pool, session_id).await;
-    assert_eq!(execution_id, Some(minted));
+    assert_eq!(execution_id, Some(armed_execution));
     assert_eq!(
         owner,
         Some(fixture.state.lease.owner),
@@ -1377,7 +1331,24 @@ async fn an_idle_claim_mints_a_new_execution_and_takes_the_lease() {
     );
     assert!(
         expires.expect("a claim sets the deadline") > chrono::Utc::now(),
-        "the claimed lease is fresh"
+        "the adopted lease is fresh"
+    );
+}
+
+#[tokio::test]
+async fn an_idle_session_is_not_claimable() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session_id = fixture.mention("first <@agent>").await;
+    fixture.wait_for(session_id, &[SessionStatus::Done]).await;
+
+    let claimed = super::claim(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("a claim");
+    assert!(
+        claimed.is_none(),
+        "every job is enqueued by a transaction that already armed its row: a job that finds an idle row is stale and must not start a new execution"
     );
 }
 
@@ -1521,7 +1492,7 @@ async fn the_heartbeat_renews_the_lease_for_the_whole_execution() {
 }
 
 #[tokio::test]
-async fn the_reconciliation_fails_every_running_session_regardless_of_its_lease() {
+async fn the_reconciliation_leaves_fresh_leases_and_fails_orphaned_ones() {
     let Some(fixture) = fixture(None, Vec::new()).await else {
         return;
     };
@@ -1540,12 +1511,22 @@ async fn the_reconciliation_fails_every_running_session_regardless_of_its_lease(
         .await
         .expect("a reconciliation");
     assert_eq!(
-        reconciled, 3,
-        "at N=1 every running session is swept, whatever its lease"
+        reconciled, 2,
+        "the expired lease and the lease-less row are orphaned; the fresh lease is left to its worker"
     );
 
+    let fresh = super::load(&fixture.state, fixture.tenant_id, fresh_id)
+        .await
+        .expect("the fresh session");
+    assert_eq!(
+        fresh.status,
+        SessionStatus::Running,
+        "a running session with a fresh lease is left untouched: a live worker may hold it"
+    );
+    let (_, owner, _) = lease_of(&fixture.pool, fresh_id).await;
+    assert_eq!(owner, Some(other_worker), "the fresh lease is untouched");
+
     for (session_id, lease) in [
-        (fresh_id, "a fresh lease"),
         (expired_id, "an expired lease"),
         (bare_id, "no lease at all"),
     ] {
@@ -1555,7 +1536,7 @@ async fn the_reconciliation_fails_every_running_session_regardless_of_its_lease(
         assert_eq!(
             session.status,
             SessionStatus::Failed,
-            "a running session with {lease} is failed at boot: no executor holds it at N=1"
+            "a running session with {lease} is orphaned and failed at boot"
         );
         assert_eq!(session.error_code.as_deref(), Some("session.interrupted"));
     }
@@ -1832,7 +1813,7 @@ async fn run_tool(
         state: &fixture.state,
         session,
         tenant_id: fixture.tenant_id,
-        already_published: false,
+        execution_id: Uuid::new_v4(),
         tool_output_chars: 20_000,
     };
     let call = ToolCall {
@@ -2099,4 +2080,372 @@ async fn the_thread_listing_reads_a_member_channel_and_refuses_the_others() {
         "{}",
         refused.content
     );
+}
+
+/// Arms a session and gives it another worker's lease inside the same
+/// transaction as the wake enqueue, so the job only becomes visible once the
+/// lease is already set: the shape a redelivered job finds after a crash.
+async fn arm_leased(fixture: &Fixture, body: &str, owner: Uuid, lease_sql: &str) -> Uuid {
+    let mut tx = fixture.pool.begin().await.expect("a transaction");
+    let message = sqlx::query_as!(
+        shared::types::Message,
+        r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
+           VALUES ($1, $2, $3, $4, 'text', $5)
+           RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                     actor_agent_id, kind, body, payload, external_origin, created_at"#,
+        fixture.tenant_id,
+        fixture.channel_id,
+        fixture.root_id,
+        fixture.account_id,
+        body
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .expect("a message");
+    let opened = enqueue_mention(&mut tx, fixture.tenant_id, fixture.agent_id, &message)
+        .await
+        .expect("a queue entry");
+    let session_id = opened.expect("the mention arms a session");
+    let sql = format!(
+        "UPDATE agent_sessions SET lease_owner = $2, lease_expires_at = {lease_sql} WHERE id = $1"
+    );
+    sqlx::query(&sql)
+        .bind(session_id)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await
+        .expect("a lease");
+    enqueue_wake(&mut tx, &fixture.state.queue, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake job");
+    tx.commit().await.expect("a commit");
+    session_id
+}
+
+/// The worker role end to end, through the real posting path: a mention posts
+/// in its transaction with the wake job enqueued, the worker dequeues it,
+/// claims the armed session, executes, and removes the job.
+#[tokio::test]
+async fn a_worker_dequeues_the_wake_executes_and_removes_the_job() {
+    let Some(fixture) = fixture_with_worker(
+        None,
+        vec![vec![publish_call("call_1", "the api is down")]],
+        test_worker_config(),
+    )
+    .await
+    else {
+        return;
+    };
+    sqlx::query!(
+        r#"INSERT INTO channel_members (tenant_id, channel_id, agent_id) VALUES ($1, $2, $3)"#,
+        fixture.tenant_id,
+        fixture.channel_id,
+        fixture.agent_id
+    )
+    .execute(&fixture.pool)
+    .await
+    .expect("a membership");
+
+    let mut tx = fixture.pool.begin().await.expect("a transaction");
+    let posted = crate::messages::post(
+        &mut tx,
+        &fixture.state.queue,
+        fixture.tenant_id,
+        crate::messages::NewMessage {
+            channel_id: fixture.channel_id,
+            thread_root_id: Some(fixture.root_id),
+            author: crate::messages::Author::Account(fixture.account_id),
+            kind: "text",
+            body: &format!("which service is down? <@{}>", fixture.agent_id),
+        },
+    )
+    .await
+    .expect("a post");
+    tx.commit().await.expect("a commit");
+    crate::messages::announce(&fixture.state, &posted);
+
+    let session_id = session_of(&fixture, fixture.agent_id)
+        .await
+        .expect("the mention armed a session");
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(session.status, SessionStatus::Done);
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the api is down".to_string()],
+        "the solo default end to end: a mention is answered in the thread"
+    );
+    assert!(
+        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
+            .await
+            .is_empty(),
+        "the job was removed when the execution ended"
+    );
+
+    let events = fixture.wait_for_events(session_id, 4).await;
+    let types: Vec<&str> = events
+        .iter()
+        .map(|(event_type, _, _)| event_type.as_str())
+        .collect();
+    assert_eq!(
+        types,
+        vec!["queued", "dequeued", "started", "finished"],
+        "the wake is queued in the message transaction, dequeued by the worker, started, then finished"
+    );
+}
+
+/// Decision D1: the wake job is enqueued inside the message transaction, so a
+/// rolled back message leaves neither a session nor a job, and a committed one
+/// leaves both.
+#[tokio::test]
+async fn a_rolled_back_message_leaves_no_job_and_no_session() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let body = "which service is down? <@agent>";
+
+    let mut tx = fixture.pool.begin().await.expect("a transaction");
+    let message = sqlx::query_as!(
+        shared::types::Message,
+        r#"INSERT INTO messages (tenant_id, channel_id, thread_root_id, actor_account_id, kind, body)
+           VALUES ($1, $2, $3, $4, 'text', $5)
+           RETURNING id, tenant_id, channel_id, thread_root_id, session_id, actor_account_id,
+                     actor_agent_id, kind, body, payload, external_origin, created_at"#,
+        fixture.tenant_id,
+        fixture.channel_id,
+        fixture.root_id,
+        fixture.account_id,
+        body
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .expect("a message");
+    let opened = enqueue_mention(&mut tx, fixture.tenant_id, fixture.agent_id, &message)
+        .await
+        .expect("a queue entry");
+    let session_id = opened.expect("the mention arms a session");
+    enqueue_wake(&mut tx, &fixture.state.queue, fixture.tenant_id, session_id)
+        .await
+        .expect("a wake job");
+    tx.rollback().await.expect("a rollback");
+
+    assert!(
+        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
+            .await
+            .is_empty(),
+        "a rolled back enqueue never happened"
+    );
+    let sessions = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM agent_sessions WHERE id = $1"#,
+        session_id
+    )
+    .fetch_one(&fixture.pool)
+    .await
+    .expect("a count");
+    assert_eq!(sessions, 0, "a rolled back arming never happened");
+
+    let session_id = fixture.mention_without_start(body).await;
+    let rows = crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id).await;
+    assert_eq!(rows.len(), 1, "a committed wake leaves its job");
+    assert_eq!(
+        rows[0].1,
+        serde_json::json!({
+            "tenant_id": fixture.tenant_id,
+            "session_id": session_id,
+            "attempt": 1,
+        }),
+        "the payload is the validated job shape"
+    );
+}
+
+/// A refused claim — the session runs under another worker's fresh lease —
+/// never deletes the job and never starts an execution: the visibility timeout
+/// redelivers it until the lease expires.
+#[tokio::test]
+async fn a_refused_claim_leaves_the_job_for_the_visibility_retry() {
+    let config = crate::worker::WorkerConfig {
+        visibility_timeout: Duration::from_secs(1),
+        visibility_heartbeat: Duration::from_millis(500),
+        poll: Duration::from_millis(20),
+    };
+    let Some(fixture) = fixture_with_worker(None, Vec::new(), config).await else {
+        return;
+    };
+    let other_worker = Uuid::new_v4();
+    let session_id = arm_leased(
+        &fixture,
+        "hello <@agent>",
+        other_worker,
+        "now() + interval '1 minute'",
+    )
+    .await;
+
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+
+    let session = super::load(&fixture.state, fixture.tenant_id, session_id)
+        .await
+        .expect("the session");
+    assert_eq!(
+        session.status,
+        SessionStatus::Running,
+        "the refused claim changed nothing"
+    );
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        0,
+        "no execution ran while another worker holds the fresh lease"
+    );
+    let rows = crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id).await;
+    assert_eq!(
+        rows.len(),
+        1,
+        "the refused job stays queued for the visibility timeout to retry"
+    );
+    let (_, owner, _) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        owner,
+        Some(other_worker),
+        "the other worker's lease is intact"
+    );
+}
+
+/// The solo restart interaction: the previous incarnation died holding a fresh
+/// lease, so the boot reconciliation left the row `running`. The queued job
+/// redelivers, the claim refuses while the lease is fresh, and hands the same
+/// execution over once it expires — the recovery path, end to end.
+#[tokio::test]
+async fn a_dead_workers_fresh_lease_is_recovered_by_redelivery_and_handover() {
+    let config = crate::worker::WorkerConfig {
+        visibility_timeout: Duration::from_secs(1),
+        visibility_heartbeat: Duration::from_millis(500),
+        poll: Duration::from_millis(20),
+    };
+    let Some(fixture) = fixture_with_worker(
+        None,
+        vec![vec![publish_call("call_1", "the api is down")]],
+        config,
+    )
+    .await
+    else {
+        return;
+    };
+    let dead_worker = Uuid::new_v4();
+    let session_id = arm_leased(
+        &fixture,
+        "hello <@agent>",
+        dead_worker,
+        "now() + interval '2 seconds'",
+    )
+    .await;
+    let (armed_execution, _, _) = lease_of(&fixture.pool, session_id).await;
+    let armed_execution = armed_execution.expect("the waking transaction minted an execution id");
+
+    let session = fixture
+        .wait_for(session_id, &[SessionStatus::Done, SessionStatus::Failed])
+        .await;
+    assert_eq!(
+        session.status,
+        SessionStatus::Done,
+        "the redelivered job handed the execution over once the dead worker's lease expired"
+    );
+    let (execution_id, owner, _) = lease_of(&fixture.pool, session_id).await;
+    assert_eq!(
+        execution_id,
+        Some(armed_execution),
+        "the handover relays the same execution, it is not a new one"
+    );
+    assert_eq!(
+        owner,
+        Some(fixture.state.lease.owner),
+        "the recovering worker took over the lease"
+    );
+    assert_eq!(
+        fixture.answers(session_id).await,
+        vec!["the api is down".to_string()],
+        "the relayed execution finished its work"
+    );
+    assert!(
+        crate::queue::queue_rows(&fixture.pool, &fixture.state.queue, session_id)
+            .await
+            .is_empty(),
+        "the job was removed when the relayed execution ended"
+    );
+}
+
+/// Runs the publish tool in a fresh tool context — what a new incarnation of an
+/// execution has — and returns what the model would read.
+async fn run_publish(
+    fixture: &Fixture,
+    session: &Session,
+    execution_id: Uuid,
+) -> crate::tools::Outcome {
+    let context = crate::tools::ToolContext {
+        state: &fixture.state,
+        session,
+        tenant_id: fixture.tenant_id,
+        execution_id,
+        tool_output_chars: 20_000,
+    };
+    let call = ToolCall {
+        id: "call_1".to_string(),
+        name: crate::tools::PUBLISH_TOOL.to_string(),
+        args: serde_json::json!({ "message": "the api is down" }),
+    };
+    crate::tools::dispatch(&context, &call).await
+}
+
+/// Decision D7: the one-message-per-execution guard is a transcript marker
+/// keyed by the execution id, so it survives a relay handover — a new execution
+/// context with the same execution id is still refused — while a genuinely new
+/// execution may publish again.
+#[tokio::test]
+async fn a_publish_marker_survives_a_relayed_execution() {
+    let Some(fixture) = fixture(None, Vec::new()).await else {
+        return;
+    };
+    let session = loaded_session(&fixture).await;
+    let execution_id = Uuid::new_v4();
+
+    let first = run_publish(&fixture, &session, execution_id).await;
+    assert!(
+        matches!(first, crate::tools::Outcome::Published(_)),
+        "the first incarnation publishes"
+    );
+
+    let relayed = run_publish(&fixture, &session, execution_id).await;
+    match relayed {
+        crate::tools::Outcome::Result(result) => {
+            assert!(result.is_error, "the relayed execution is refused");
+            assert!(
+                result.content.contains("already published"),
+                "the model is told why: {}",
+                result.content
+            );
+        }
+        _ => panic!("a relayed execution must not publish a second message"),
+    }
+
+    let next = run_publish(&fixture, &session, Uuid::new_v4()).await;
+    assert!(
+        matches!(next, crate::tools::Outcome::Published(_)),
+        "a new execution id is a new execution and may publish"
+    );
+    assert_eq!(
+        fixture.answers(session.id).await.len(),
+        2,
+        "one message per execution, not one per incarnation"
+    );
+
+    let after = super::load(&fixture.state, fixture.tenant_id, session.id)
+        .await
+        .expect("the session");
+    assert!(after.transcript.validate().is_ok());
+    let markers = after
+        .transcript
+        .entries
+        .iter()
+        .filter(|entry| matches!(entry, Entry::Marker { .. }))
+        .count();
+    assert_eq!(markers, 2, "one marker per publishing execution");
 }

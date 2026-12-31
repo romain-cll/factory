@@ -101,6 +101,7 @@ export function SessionPanel({
               )
             }
             if (entry.role === 'tool') return null
+            if (entry.role === 'marker') return null
             const batch = entry.calls ?? []
             return (
               <div key={entry.id} className="flex flex-col gap-(--inset-sm)">

@@ -2,7 +2,9 @@
 //! becomes the result of the open call, and the question message in the thread
 //! keeps it in its own payload, in the same transaction. One message carries the
 //! exchange, so the thread shows a question and its answer in the same place.
-//! The session then resumes with a fresh execution.
+//! The session is armed in the same transaction — `running`, a fresh
+//! `execution_id`, no lease — and its wake job is enqueued before the commit,
+//! so the answer and the resumption of the session are atomic (decision D1).
 
 use chrono::Utc;
 use sqlx::types::Json;
@@ -17,7 +19,8 @@ use super::{document, load, wake};
 use crate::routes::AppState;
 use crate::ws;
 
-/// Resolves the pending call of a session in `waiting_user`, then wakes it.
+/// Resolves the pending call of a session in `waiting_user`, arms it for its
+/// next execution and enqueues the wake job, all in one transaction.
 pub async fn answer(
     state: &AppState,
     tenant_id: Uuid,
@@ -75,7 +78,8 @@ pub async fn answer(
         .map_err(|e| AppError::Internal(format!("invalid transcript: {e}")))?;
     sqlx::query!(
         r#"UPDATE agent_sessions
-           SET transcript = $3, status = 'done', error_code = NULL, error_message = NULL,
+           SET transcript = $3, status = 'running', error_code = NULL, error_message = NULL,
+               execution_id = uuidv7(), lease_owner = NULL, lease_expires_at = NULL,
                last_activity_at = now()
            WHERE id = $1 AND tenant_id = $2"#,
         session_id,
@@ -96,6 +100,7 @@ pub async fn answer(
         &text,
     )
     .await?;
+    wake::enqueue_wake(&mut tx, &state.queue, tenant_id, session_id).await?;
     tx.commit().await.map_err(AppError::Database)?;
 
     if let Some(message) = written {
@@ -108,7 +113,6 @@ pub async fn answer(
             },
         );
     }
-    wake(state, tenant_id, session_id).await?;
     load(state, tenant_id, session_id).await
 }
 
