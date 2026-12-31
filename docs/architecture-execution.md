@@ -1,6 +1,6 @@
 # Execution architecture — durable queue, workers, leases
 
-Status: validated design (decided with Romain on 2026-12-30), **fully implemented** — roadmap steps 1–6 merged (PRs #54–#61, 2026-12-31), step 7 (this PR) carries the [self-host runbook](./self-hosting.md). Amendments are dated inline.
+Status: validated design (decided with Romain on 2026-12-30), **fully implemented** — roadmap steps 1–7 merged (PRs #54–#62, 2026-12-31), including the [self-host runbook](./self-hosting.md). Amendments are dated inline.
 Companion documents: [data-model.md](./data-model.md) (the map of every table and column, updated first), [priorisation.md](./priorisation.md), [self-hosting.md](./self-hosting.md) (the operational runbook).
 
 This document describes how session executions are queued, claimed, run and recovered. It replaces the in-process wake path shipped with the messaging block (PR #51) and revises two data-model decisions: the queue technology (R16) and the "no fencing token" rule.
@@ -18,9 +18,9 @@ Two consequences drive every decision below:
 1. The unit of work is a long-lived, mostly-idle future holding an open provider stream — not a short CPU-bound task.
 2. Losing or duplicating an execution is user-visible (a lost answer, a double-published message), so correctness lives in the database, not in process memory.
 
-## 2. Why the current in-process architecture hits its limits
+## 2. Why the previous in-process architecture hit its limits
 
-Today (PR #51, on `main`): the transaction that writes a message also appends to `agent_sessions.pending_inputs` and sets status `running`; then `announce()` (`crates/api/src/messages.rs`) pushes a `StartRequest` into an in-process `tokio::sync::mpsc::channel(64)`; a dedicated serial task `dispatch_starts` (`crates/api/src/sessions/wake.rs`) drains it and `tokio::spawn`s `execute_session`. The dispatcher exists because starting a session from *inside* an execution (an agent mentions another agent via the `publish` tool → `announce` → wake) would make the engine's futures self-referential and break their `Send` bound. `claim()` (`crates/api/src/sessions/mod.rs`) is a single guarded `UPDATE ... WHERE status IN ('done','cancelled','failed')` that acts as the lock enforcing one execution at a time. Boot reconciliation (`crates/api/src/sessions/boot.rs`) turns any `running` session at restart into `failed(interrupted)`. Stop uses an in-memory `Stops` registry of oneshot channels; WS rooms are in-process broadcast maps; the `publish` tool's one-message-per-execution guard is an in-memory flag (`already_published` in `crates/api/src/tools/mod.rs`).
+Before this design (state at PR #51, replaced by roadmap steps 1–4): the transaction that writes a message also appends to `agent_sessions.pending_inputs` and sets status `running`; then `announce()` (`crates/api/src/messages.rs`) pushes a `StartRequest` into an in-process `tokio::sync::mpsc::channel(64)`; a dedicated serial task `dispatch_starts` (`crates/api/src/sessions/wake.rs`) drains it and `tokio::spawn`s `execute_session`. The dispatcher exists because starting a session from *inside* an execution (an agent mentions another agent via the `publish` tool → `announce` → wake) would make the engine's futures self-referential and break their `Send` bound. `claim()` (`crates/api/src/sessions/mod.rs`) is a single guarded `UPDATE ... WHERE status IN ('done','cancelled','failed')` that acts as the lock enforcing one execution at a time. Boot reconciliation (`crates/api/src/sessions/boot.rs`) turns any `running` session at restart into `failed(interrupted)`. Stop uses an in-memory `Stops` registry of oneshot channels; WS rooms are in-process broadcast maps; the `publish` tool's one-message-per-execution guard is an in-memory flag (`already_published` in `crates/api/src/tools/mod.rs`).
 
 This works at N=1 process and breaks structurally beyond it:
 
